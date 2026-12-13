@@ -52,6 +52,16 @@ export const documentsDriver: DocumentsStorageDriver = {
     writeAllSync(list);
   },
 
+  async upsertMany(docs: ScannedDocument[]): Promise<void> {
+    const map = new Map<string, ScannedDocument>();
+    for (const existing of readAllSync()) map.set(existing.id, existing);
+    for (const incoming of docs) map.set(incoming.id, incoming);
+    const merged = Array.from(map.values()).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+    writeAllSync(merged);
+  },
+
   async remove(id: string): Promise<void> {
     writeAllSync(readAllSync().filter((d) => d.id !== id));
   },

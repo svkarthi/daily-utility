@@ -17,6 +17,7 @@ import { ToastProvider } from './src/core/components/ToastProvider';
 import { ErrorBoundary } from './src/core/monitoring/ErrorBoundary';
 import { initMonitoring } from './src/core/monitoring/sentry';
 import RootNavigator from './src/core/navigation/RootNavigator';
+import { AppLockGate } from './src/core/security/AppLockGate';
 import { bootstrapLocalDatabases, persistor, store } from './src/core/store';
 import { colors, ThemeProvider, useTheme } from './src/core/theme';
 
@@ -51,7 +52,9 @@ function AppShell() {
       >
         <SafeAreaProvider>
           <ToastProvider>
-            <RootNavigator />
+            <AppLockGate>
+              <RootNavigator />
+            </AppLockGate>
             <StatusBar style="light" />
           </ToastProvider>
         </SafeAreaProvider>

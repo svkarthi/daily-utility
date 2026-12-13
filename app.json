@@ -3,7 +3,7 @@
     "name": "Daily Utility",
     "slug": "daily-utility",
     "scheme": "dailyutility",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "splash": {
@@ -18,13 +18,14 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocationWhenInUseUsageDescription": "Daily Utility uses your current location to save places you visit so you can navigate back to them anytime.",
-        "NSCameraUsageDescription": "Attach a landmark or gate photo to your saved places.",
-        "NSPhotoLibraryUsageDescription": "Choose a photo from your library to attach to a saved place."
+        "NSCameraUsageDescription": "Attach a landmark photo or scan physical documents.",
+        "NSPhotoLibraryUsageDescription": "Choose photos or screenshots from your library.",
+        "NSFaceIDUsageDescription": "Unlock Daily Utility with Face ID."
       }
     },
     "android": {
       "package": "com.svkarthi.dailyutility",
-      "versionCode": 5,
+      "versionCode": 6,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -48,6 +49,12 @@
       "expo-sqlite",
       "expo-font",
       "expo-sharing",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock Daily Utility with Face ID."
+        }
+      ],
       [
         "expo-image-picker",
         {

@@ -14,6 +14,7 @@ export type AuthSession = {
 export type SyncSummary = {
   pushed: number;
   pulled: number;
+  deleted: number;
   mergedPlaces: SavedPlace[];
   syncedAt: string;
 };
@@ -124,14 +125,17 @@ type RemotePlaceRow = {
 };
 
 /**
- * Last-Write-Wins merge between local and remote places (pure function, easily testable).
+ * Last-Write-Wins merge between local and remote places, respecting locally deleted tombstones
+ * so deleted places never zombie-resurrect from the cloud.
  */
 export function mergePlacesLastWriteWins(
   local: SavedPlace[],
   remote: SavedPlace[],
+  deletedIds: string[] = [],
 ): { merged: SavedPlace[]; toPush: SavedPlace[]; pulledCount: number } {
-  const localMap = new Map(local.map((p) => [p.id, p]));
-  const remoteMap = new Map(remote.map((p) => [p.id, p]));
+  const tombstoneSet = new Set(deletedIds);
+  const localMap = new Map(local.filter((p) => !tombstoneSet.has(p.id)).map((p) => [p.id, p]));
+  const remoteMap = new Map(remote.filter((p) => !tombstoneSet.has(p.id)).map((p) => [p.id, p]));
   const allIds = new Set([...localMap.keys(), ...remoteMap.keys()]);
 
   const merged: SavedPlace[] = [];
@@ -169,6 +173,7 @@ export async function syncPlacesWithCloud(
   config: SupabaseConfig,
   session: AuthSession,
   localPlaces: SavedPlace[],
+  pendingDeletedPlaceIds: string[] = [],
 ): Promise<SyncSummary> {
   if (!isSupabaseConfigured(config)) {
     throw new Error('Supabase is not configured.');
@@ -180,14 +185,29 @@ export async function syncPlacesWithCloud(
     'Content-Type': 'application/json',
   };
 
-  // 1. Pull remote rows owned by this user
+  // 1. Propagate local deletions first so deleted items never resurrect
+  let deleted = 0;
+  if (pendingDeletedPlaceIds.length > 0) {
+    const inClause = pendingDeletedPlaceIds.map((id) => `"${id.replace(/"/g, '')}"`).join(',');
+    const delRes = await fetch(
+      `${config.url}/rest/v1/saved_places?user_id=eq.${encodeURIComponent(session.userId)}&id=in.(${encodeURIComponent(inClause)})`,
+      { method: 'DELETE', headers },
+    );
+    if (delRes.ok) {
+      deleted = pendingDeletedPlaceIds.length;
+    }
+  }
+
+  // 2. Pull remote rows owned by this user
   const pullRes = await fetch(
     `${config.url}/rest/v1/saved_places?user_id=eq.${encodeURIComponent(session.userId)}&select=*`,
     { headers },
   );
 
   if (!pullRes.ok) {
-    throw new Error(`Cloud sync pull failed (HTTP ${pullRes.status}). Make sure supabase/schema.sql is applied.`);
+    throw new Error(
+      `Cloud sync pull failed (HTTP ${pullRes.status}). Make sure supabase/schema.sql is applied.`,
+    );
   }
 
   const remoteRows = (await pullRes.json()) as RemotePlaceRow[];
@@ -209,11 +229,15 @@ export async function syncPlacesWithCloud(
     syncedAt: new Date().toISOString(),
   }));
 
-  // 2. Last-Write-Wins merge
-  const { merged, toPush, pulledCount } = mergePlacesLastWriteWins(localPlaces, remotePlaces);
+  // 3. Last-Write-Wins merge respecting tombstones
+  const { merged, toPush, pulledCount } = mergePlacesLastWriteWins(
+    localPlaces,
+    remotePlaces,
+    pendingDeletedPlaceIds,
+  );
   const syncedAt = new Date().toISOString();
 
-  // 3. Push delta rows to Supabase
+  // 4. Push delta rows to Supabase
   if (toPush.length > 0) {
     const payload: RemotePlaceRow[] = toPush.map((p) => ({
       id: p.id,
@@ -250,6 +274,7 @@ export async function syncPlacesWithCloud(
   return {
     pushed: toPush.length,
     pulled: pulledCount,
+    deleted,
     mergedPlaces: merged.map((p) => ({ ...p, syncedAt })),
     syncedAt,
   };

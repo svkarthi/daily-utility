@@ -119,6 +119,29 @@ export const documentsDriver: DocumentsStorageDriver = {
     );
   },
 
+  async upsertMany(docs: ScannedDocument[]): Promise<void> {
+    const db = await getDb();
+    await db.withTransactionAsync(async () => {
+      for (const doc of docs) {
+        await db.runAsync(
+          `INSERT OR REPLACE INTO documents (
+            id, title, category, layout, notes, ocr_text, pages_json, is_favorite, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          doc.id,
+          doc.title,
+          doc.category,
+          doc.layout ?? 'standard',
+          doc.notes ?? null,
+          doc.ocrText ?? null,
+          JSON.stringify(doc.pages),
+          doc.isFavorite ? 1 : 0,
+          doc.createdAt,
+          doc.updatedAt,
+        );
+      }
+    });
+  },
+
   async remove(id: string): Promise<void> {
     const db = await getDb();
     await db.runAsync('DELETE FROM documents WHERE id = ?', id);

@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
+import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -40,6 +41,7 @@ export default function DocumentDetailScreen() {
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   if (!doc) {
     return (
@@ -254,13 +256,15 @@ export default function DocumentDetailScreen() {
                 />
               </View>
             </View>
-            <PagePreviewImage
-              uri={page.uri}
-              filter={page.filter}
-              rotation={page.rotation}
-              annotations={page.annotations}
-              height={340}
-            />
+            <Pressable onPress={() => setLightboxIndex(index)}>
+              <PagePreviewImage
+                uri={page.uri}
+                filter={page.filter}
+                rotation={page.rotation}
+                annotations={page.annotations}
+                height={340}
+              />
+            </Pressable>
           </Card>
         ))}
       </View>
@@ -286,6 +290,17 @@ export default function DocumentDetailScreen() {
         busy={exporting}
         onClose={() => setExportSheetOpen(false)}
         onExport={(quality, layout) => void handleRunExport(quality, layout)}
+      />
+
+      <ImageLightboxModal
+        visible={lightboxIndex !== null}
+        title={doc.title}
+        initialIndex={lightboxIndex ?? 0}
+        images={doc.pages.map((p, i) => ({
+          uri: p.uri,
+          label: `Page ${i + 1} of ${doc.pages.length} · Double-tap or use 2×/3× to zoom`,
+        }))}
+        onClose={() => setLightboxIndex(null)}
       />
 
       <ConfirmSheet

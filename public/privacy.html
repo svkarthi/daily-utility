@@ -7,45 +7,92 @@
     <style>
       body {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        max-width: 720px;
+        max-width: 760px;
         margin: 40px auto;
         padding: 0 20px;
-        line-height: 1.6;
+        line-height: 1.65;
         color: #0f172a;
-        background: #f8fafc;
+        background: #f4f6fa;
       }
-      h1, h2 { color: #1e3a5f; }
+      h1, h2 { color: #162d4c; }
+      h2 { margin-top: 24px; font-size: 1.15rem; }
       .card {
         background: #ffffff;
         border: 1px solid #e2e8f0;
-        border-radius: 12px;
-        padding: 24px;
+        border-radius: 16px;
+        padding: 28px;
       }
+      ul { padding-left: 20px; }
+      li { margin-bottom: 6px; }
     </style>
   </head>
   <body>
     <div class="card">
       <h1>Daily Utility — Privacy Policy</h1>
       <p><strong>Last updated:</strong> December 13, 2026</p>
-      <h2>1. Data Storage</h2>
       <p>
-        Daily Utility is an offline-first application. All saved places, notes, coordinates,
-        and settings are stored exclusively on your device. We do not collect, transmit, or
-        sell your personal data on external servers.
+        Daily Utility ("the App") is a privacy-first, offline-first personal utility suite
+        containing <strong>Saved Places</strong>, <strong>Doc Scanner</strong>, and
+        <strong>Snap Vault</strong>.
       </p>
-      <h2>2. Location Permission</h2>
+
+      <h2>1. Local-First Data Storage</h2>
       <p>
-        Location access (foreground only) is requested solely when you choose to save or
-        refresh your current GPS position inside the Saved Places sub-app. Background
-        location tracking is never used.
+        By default, all data you create in the App — including saved GPS places, notes,
+        scanned document pages, e-signatures, organized screenshots, tags, and extracted text —
+        is stored locally on your device using SQLite and private application file storage.
+        We do not operate advertising SDKs, analytics trackers, or sell user data.
       </p>
-      <h2>3. Third-Party Services</h2>
+
+      <h2>2. Permissions Used &amp; Purpose</h2>
+      <ul>
+        <li>
+          <strong>Location (Foreground Only):</strong> Requested only when you capture or
+          refresh your current GPS position or sort places by distance inside <em>Saved Places</em>.
+          Background location tracking is explicitly disabled.
+        </li>
+        <li>
+          <strong>Camera &amp; Photo Library:</strong> Requested only when you scan physical
+          documents in <em>Doc Scanner</em>, attach a landmark photo in <em>Saved Places</em>,
+          or import screenshots/photos into <em>Snap Vault</em>.
+        </li>
+        <li>
+          <strong>Biometric Authentication (Optional):</strong> If you enable App Lock in
+          Settings, your device's operating system verifies your Fingerprint, Face ID, or
+          device credential locally. Biometric data never leaves your device hardware.
+        </li>
+      </ul>
+
+      <h2>3. On-Device Text Recognition (OCR)</h2>
       <p>
-        When you tap "Navigate" or "Share", Daily Utility opens your chosen maps app or
-        system share sheet with the coordinates you selected.
+        When you tap "Extract Text (OCR)" on a scanned document or screenshot, text recognition
+        runs locally on your device (via Google Play Services ML Kit on Android, Apple Vision on
+        iOS, or WebAssembly in the browser). Your document images are never uploaded to external
+        OCR servers.
       </p>
-      <h2>4. Contact</h2>
-      <p>For questions about this policy, please open an issue on the GitHub repository.</p>
+
+      <h2>4. Optional User-Configured Cloud Sync &amp; Crash Reporting</h2>
+      <p>
+        Daily Utility works 100% offline without an account. If you voluntarily configure your
+        own Supabase project credentials in Settings and sign in, your synced records are
+        transmitted directly over HTTPS to that Supabase project. If crash monitoring (Sentry)
+        is enabled in a build, anonymized crash stack traces may be transmitted solely to fix
+        application crashes.
+      </p>
+
+      <h2>5. Data Export &amp; Deletion</h2>
+      <p>
+        You have full control over your data at all times. You can export a full JSON backup or
+        permanently delete individual items or all suite data (including local image files)
+        directly from <strong>Settings → Suite Database &amp; Backups → Clear All Suite Data</strong>,
+        or by uninstalling the App.
+      </p>
+
+      <h2>6. Contact</h2>
+      <p>
+        For questions regarding this Privacy Policy, please open an issue at
+        <a href="https://github.com/svkarthi/daily-utility">github.com/svkarthi/daily-utility</a>.
+      </p>
     </div>
   </body>
 </html>

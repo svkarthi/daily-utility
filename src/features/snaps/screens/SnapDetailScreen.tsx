@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
+import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -32,6 +33,7 @@ export default function SnapDetailScreen() {
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   if (!snap) {
     return (
@@ -102,14 +104,23 @@ export default function SnapDetailScreen() {
         { backgroundColor: colors.bg, paddingBottom: bottomInset },
       ]}
     >
-      <View
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Inspect full-screen"
+        onPress={() => setLightboxOpen(true)}
         style={[
           styles.photoStage,
           { backgroundColor: colors.card, borderColor: colors.border },
         ]}
       >
         <Image source={{ uri: snap.imageUri }} resizeMode="contain" style={styles.photo} />
-      </View>
+        <View style={styles.zoomHint}>
+          <MaterialCommunityIcons name="magnify-plus-outline" size={14} color="#FFFFFF" />
+          <AppText size={11} semibold color="#FFFFFF">
+            Tap to zoom
+          </AppText>
+        </View>
+      </Pressable>
 
       <Card style={styles.headerCard}>
         <View style={styles.topRow}>
@@ -229,6 +240,13 @@ export default function SnapDetailScreen() {
         />
       </View>
 
+      <ImageLightboxModal
+        visible={lightboxOpen}
+        title={snap.title}
+        images={[{ uri: snap.imageUri }]}
+        onClose={() => setLightboxOpen(false)}
+      />
+
       <ConfirmSheet
         visible={confirmDeleteOpen}
         title="Delete screenshot / photo?"
@@ -258,6 +276,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     overflow: 'hidden',
+    position: 'relative',
+  },
+  zoomHint: {
+    position: 'absolute',
+    bottom: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
   photo: { width: '100%', height: '100%' },
   headerCard: { gap: spacing.sm + 4 },

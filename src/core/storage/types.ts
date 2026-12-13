@@ -17,6 +17,7 @@ export type DocumentsStorageDriver = {
   readonly engine: StorageEngine;
   loadAll(): Promise<ScannedDocument[]>;
   upsert(doc: ScannedDocument): Promise<void>;
+  upsertMany(docs: ScannedDocument[]): Promise<void>;
   remove(id: string): Promise<void>;
   clear(): Promise<void>;
 };

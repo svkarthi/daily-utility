@@ -77,7 +77,7 @@ export default function HomeScreen() {
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Search across all apps (places, people, notes)..."
+          placeholder="Search places, scans, screenshots, #tags or OCR text..."
           placeholderTextColor={colors.muted}
           style={[styles.searchInput, { color: colors.text }]}
           returnKeyType="search"
@@ -106,7 +106,7 @@ export default function HomeScreen() {
                 No matches for “{query.trim()}”
               </AppText>
               <AppText size={12} color={colors.muted}>
-                Try searching by place name, person, landmark, or category.
+                Try searching by place name, scanned PDF text, screenshot #tag, or person.
               </AppText>
             </Card>
           ) : (
@@ -167,7 +167,11 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            <View style={styles.quickActionRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.quickActionRow}
+            >
               {quickActions.map((action) => (
                 <Pressable
                   key={action.id}
@@ -196,7 +200,7 @@ export default function HomeScreen() {
                   </AppText>
                 </Pressable>
               ))}
-            </View>
+            </ScrollView>
           </Card>
 
           {/* Registered Sub-Apps Grid */}
@@ -355,8 +359,8 @@ const styles = StyleSheet.create({
   heroSub: { marginTop: 4, lineHeight: 19 },
   quickActionRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: spacing.sm,
+    paddingVertical: 2,
   },
   heroBtn: {
     flexDirection: 'row',

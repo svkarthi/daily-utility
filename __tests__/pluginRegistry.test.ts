@@ -17,6 +17,11 @@ const mockState: RootState = {
       userId: null,
       accessToken: null,
       lastSyncedAt: null,
+      pendingDeletedPlaceIds: [],
+    },
+    security: {
+      lockEnabled: false,
+      fallbackPin: null,
     },
     savedSignatureSvg: null,
   },

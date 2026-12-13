@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
+import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -34,6 +35,7 @@ export default function PlaceDetailScreen() {
   const place = useAppSelector((s) => s.places.items.find((p) => p.id === route.params.placeId));
   const mapApp = useAppSelector((s) => s.settings.mapApp);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   if (!place) {
     return (
@@ -83,7 +85,9 @@ export default function PlaceDetailScreen() {
       ]}
     >
       {place.photoUri ? (
-        <Image source={{ uri: place.photoUri }} style={styles.heroPhoto} />
+        <Pressable onPress={() => setLightboxOpen(true)}>
+          <Image source={{ uri: place.photoUri }} style={styles.heroPhoto} />
+        </Pressable>
       ) : null}
 
       <Card style={styles.headerCard}>
@@ -232,6 +236,15 @@ export default function PlaceDetailScreen() {
           onPress={() => setConfirmDeleteOpen(true)}
         />
       </View>
+
+      {place.photoUri ? (
+        <ImageLightboxModal
+          visible={lightboxOpen}
+          title={place.name}
+          images={[{ uri: place.photoUri, label: 'Landmark / Gate Photo' }]}
+          onClose={() => setLightboxOpen(false)}
+        />
+      ) : null}
 
       <ConfirmSheet
         visible={confirmDeleteOpen}

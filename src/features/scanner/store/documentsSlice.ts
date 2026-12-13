@@ -109,6 +109,18 @@ const documentsSlice = createSlice({
         doc.updatedAt = new Date().toISOString();
       }
     },
+    importDocuments(state, action: PayloadAction<ScannedDocument[]>) {
+      const byId = new Map(state.items.map((d) => [d.id, d]));
+      for (const incoming of action.payload) {
+        const existing = byId.get(incoming.id);
+        if (!existing || incoming.updatedAt >= existing.updatedAt) {
+          byId.set(incoming.id, incoming);
+        }
+      }
+      state.items = Array.from(byId.values()).sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      );
+    },
     clearAllDocuments(state) {
       state.items = [];
     },
@@ -122,6 +134,7 @@ export const {
   setDocumentOcrText,
   deleteDocument,
   toggleDocumentFavorite,
+  importDocuments,
   clearAllDocuments,
 } = documentsSlice.actions;
 export default documentsSlice.reducer;

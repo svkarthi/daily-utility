@@ -134,6 +134,18 @@ const snapsSlice = createSlice({
         snap.updatedAt = new Date().toISOString();
       }
     },
+    importSnaps(state, action: PayloadAction<SavedSnap[]>) {
+      const byId = new Map(state.items.map((s) => [s.id, s]));
+      for (const incoming of action.payload) {
+        const existing = byId.get(incoming.id);
+        if (!existing || incoming.updatedAt >= existing.updatedAt) {
+          byId.set(incoming.id, incoming);
+        }
+      }
+      state.items = Array.from(byId.values()).sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      );
+    },
     clearAllSnaps(state) {
       state.items = [];
     },
@@ -148,6 +160,7 @@ export const {
   setSnapOcrText,
   deleteSnap,
   toggleSnapFavorite,
+  importSnaps,
   clearAllSnaps,
 } = snapsSlice.actions;
 export default snapsSlice.reducer;

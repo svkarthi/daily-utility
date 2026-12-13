@@ -23,10 +23,12 @@ A modular, commercial-grade React Native (Expo + TypeScript) suite of everyday m
   * **Screenshots & Photos Organizer:** Batch-import screenshots or capture photos into permanent local storage with a responsive visual grid
   * **Smart Collections & `#tags`:** Organize UPI payment proofs, tickets/PNRs, Wi-Fi codes, shopping finds, and ideas with favorites and popular tag pills
   * **Offline OCR Search:** Extract text inside screenshots (UTR numbers, PNRs, passwords) with 1-tap Copy and cross-app **Home Universal Search**
-* **Production-Grade Persistence & Optional Sync:**
-  * **SQLite (`expo-sqlite`)** on Android & iOS with WAL mode, indexes, and automatic migration from legacy AsyncStorage; **Browser Storage** adapter on Web
-  * **JSON Backup Export & Validated Restore** in Settings
-  * **Optional Supabase Cloud Sync** (Last-Write-Wins merge + ready-to-apply `supabase/schema.sql` with RLS)
+* **Production-Grade Persistence, Security & Optional Sync:**
+  * **Biometric & PIN App Lock:** Optional Fingerprint / Face ID + 4-digit backup PIN lock (`expo-local-authentication`) protecting sensitive scans, screenshots, and places
+  * **SQLite (`expo-sqlite`)** on Android & iOS with WAL mode, indexes, automatic schema migrations, and automatic disk image cleanup on delete/clear; **Browser Storage** adapter on Web
+  * **Full-Suite JSON Backup & Validated Restore** (`places` + `documents` + `snaps`) in Settings
+  * **Full-Screen Zoomable Lightbox** (`1× / 2× / 3×` zoom + double-tap) across scanned pages, screenshots, and landmark photos
+  * **Optional Supabase Cloud Sync** (Last-Write-Wins merge + delete tombstones + ready-to-apply `supabase/schema.sql` with RLS)
 * **Android Home Screen Widget & Deep Links:**
   * Custom `dailyutility://places/save` deep link + Expo Config Plugin (`plugins/withQuickPinWidget.js`) generating a native Android **"Pin Current Spot"** widget on prebuild.
 * **Observability:** React `ErrorBoundary` + `@sentry/react-native` hook (activates when `EXPO_PUBLIC_SENTRY_DSN` is provided).

@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import Constants from 'expo-constants';
 import { useState } from 'react';
 import {
   ScrollView,
@@ -14,15 +15,26 @@ import {
   importPlaces,
   replaceAllPlaces,
 } from '../../features/places/store/placesSlice';
-import { parsePlacesBackup, serializePlacesBackup } from '../../features/places/utils/backup';
 import { buildGoogleMapsUrl } from '../../features/places/utils/maps';
+import {
+  clearAllDocuments,
+  importDocuments,
+} from '../../features/scanner/store/documentsSlice';
+import {
+  clearAllSnaps,
+  importSnaps,
+} from '../../features/snaps/store/snapsSlice';
+import { parseSuiteBackup, serializeSuiteBackup } from '../backup/suiteBackup';
 import { BottomSheetModal, ConfirmSheet } from '../components/BottomSheetModal';
 import { useToast } from '../components/ToastProvider';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '../components/ui';
 import { captureError, isMonitoringEnabled } from '../monitoring/sentry';
+import { canUseBiometricAuth } from '../security/biometricAuth';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import {
   clearCloudSession,
+  clearPendingDeletedPlaceIds,
+  setAppLock,
   setCloudCredentials,
   setCloudSession,
   setLastSyncedAt,
@@ -44,17 +56,27 @@ export default function SettingsScreen() {
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
 
+  const appVersion = Constants.expoConfig?.version ?? '1.5.0';
+
   const mapApp = useAppSelector((s) => s.settings.mapApp);
   const themeMode = useAppSelector((s) => s.settings.themeMode);
   const cloudSync = useAppSelector((s) => s.settings.cloudSync);
+  const security = useAppSelector((s) => s.settings.security);
+
   const places = useAppSelector((s) => s.places.items);
+  const documents = useAppSelector((s) => s.documents.items);
+  const snaps = useAppSelector((s) => s.snaps.items);
   const storageEngine = useAppSelector((s) => s.places.storageEngine);
+
+  const totalItems = places.length + documents.length + snaps.length;
 
   // Modals
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [importSheetOpen, setImportSheetOpen] = useState(false);
   const [importJsonText, setImportJsonText] = useState('');
   const [cloudSheetOpen, setCloudSheetOpen] = useState(false);
+  const [lockSheetOpen, setLockSheetOpen] = useState(false);
+  const [pinDraft, setPinDraft] = useState('');
 
   // Cloud auth / config local state
   const [supabaseUrl, setSupabaseUrl] = useState(cloudSync.supabaseUrl);
@@ -73,40 +95,91 @@ export default function SettingsScreen() {
     showToast(pref === 'google' ? 'Using Google Maps' : 'Using system default maps', 'info');
   };
 
-  const handleCopyJsonBackup = async () => {
-    if (places.length === 0) {
-      showToast('Save at least one place first', 'info');
+  const handleEnableLock = async () => {
+    const cleanPin = pinDraft.trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      showToast('Enter a 4-digit numeric PIN', 'error');
       return;
     }
-    const json = serializePlacesBackup(places);
+    const bioAvailable = await canUseBiometricAuth();
+    dispatch(setAppLock({ lockEnabled: true, fallbackPin: cleanPin }));
+    setPinDraft('');
+    setLockSheetOpen(false);
+    showToast(
+      bioAvailable
+        ? 'App Lock enabled (Biometrics + 4-digit PIN)'
+        : 'App Lock enabled (4-digit PIN)',
+      'success',
+    );
+  };
+
+  const handleDisableLock = () => {
+    dispatch(setAppLock({ lockEnabled: false, fallbackPin: null }));
+    showToast('App Lock disabled', 'info');
+  };
+
+  const handleCopyJsonBackup = async () => {
+    if (totalItems === 0) {
+      showToast('Save at least one item first', 'info');
+      return;
+    }
+    const json = serializeSuiteBackup({ places, documents, snaps });
     await Clipboard.setStringAsync(json);
-    showToast(`Copied JSON backup (${places.length} places)`, 'success');
+    showToast(
+      `Copied suite backup (${places.length} places · ${documents.length} docs · ${snaps.length} snaps)`,
+      'success',
+    );
   };
 
   const handleShareTextBackup = async () => {
-    if (places.length === 0) {
-      showToast('Save at least one place first', 'info');
+    if (totalItems === 0) {
+      showToast('Save at least one item first', 'info');
       return;
     }
 
-    const summary = places
-      .map((p, idx) =>
-        [
-          `${idx + 1}. ${p.name} (${p.category})`,
-          p.person ? `   Person: ${p.person}` : null,
-          p.address ? `   Address: ${p.address}` : null,
-          p.notes ? `   Notes: ${p.notes}` : null,
-          `   Map: ${buildGoogleMapsUrl(p.latitude, p.longitude, p.name)}`,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      )
-      .join('\n\n');
+    const blocks: string[] = [];
+
+    if (places.length > 0) {
+      const placeLines = places
+        .map((p, idx) =>
+          [
+            `${idx + 1}. ${p.name} (${p.category})`,
+            p.person ? `   Person: ${p.person}` : null,
+            p.address ? `   Address: ${p.address}` : null,
+            p.notes ? `   Notes: ${p.notes}` : null,
+            `   Map: ${buildGoogleMapsUrl(p.latitude, p.longitude, p.name)}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        )
+        .join('\n\n');
+      blocks.push(`SAVED PLACES (${places.length})\n${placeLines}`);
+    }
+
+    if (documents.length > 0) {
+      const docLines = documents
+        .map(
+          (d, idx) =>
+            `${idx + 1}. ${d.title} (${d.category}, ${d.pages.length} ${d.pages.length === 1 ? 'page' : 'pages'})${d.notes ? ` — ${d.notes}` : ''}`,
+        )
+        .join('\n');
+      blocks.push(`SCANNED DOCUMENTS (${documents.length})\n${docLines}`);
+    }
+
+    if (snaps.length > 0) {
+      const snapLines = snaps
+        .map(
+          (s, idx) =>
+            `${idx + 1}. ${s.title} (${s.collection})${s.tags.length > 0 ? ` [${s.tags.map((t) => `#${t}`).join(' ')}]` : ''}`,
+        )
+        .join('\n');
+      blocks.push(`SNAP VAULT (${snaps.length})\n${snapLines}`);
+    }
 
     try {
       await Share.share({
-        title: 'Daily Utility — Saved Places Backup',
-        message: `My Saved Places (${places.length})\n\n${summary}`,
+        title: 'Daily Utility — Suite Summary',
+        message: `Daily Utility Backup Summary\n\n${blocks.join('\n\n---\n\n')}`,
       });
     } catch {
       showToast('Share cancelled', 'info');
@@ -125,16 +198,26 @@ export default function SettingsScreen() {
 
   const handleImportJson = () => {
     try {
-      const { places: imported, skippedCount } = parsePlacesBackup(importJsonText);
-      if (imported.length === 0) {
-        showToast('No valid places found in JSON', 'error');
+      const {
+        places: inPlaces,
+        documents: inDocs,
+        snaps: inSnaps,
+        skippedCount,
+      } = parseSuiteBackup(importJsonText);
+      const importedTotal = inPlaces.length + inDocs.length + inSnaps.length;
+
+      if (importedTotal === 0) {
+        showToast('No valid records found in backup JSON', 'error');
         return;
       }
-      dispatch(importPlaces(imported));
+      if (inPlaces.length > 0) dispatch(importPlaces(inPlaces));
+      if (inDocs.length > 0) dispatch(importDocuments(inDocs));
+      if (inSnaps.length > 0) dispatch(importSnaps(inSnaps));
+
       setImportSheetOpen(false);
       setImportJsonText('');
       showToast(
-        `Imported ${imported.length} place${imported.length === 1 ? '' : 's'}${skippedCount > 0 ? ` (${skippedCount} skipped)` : ''}`,
+        `Restored ${importedTotal} item${importedTotal === 1 ? '' : 's'}${skippedCount > 0 ? ` (${skippedCount} skipped)` : ''}`,
         'success',
       );
     } catch (err) {
@@ -197,10 +280,15 @@ export default function SettingsScreen() {
           email: cloudSync.userEmail,
         },
         places,
+        cloudSync.pendingDeletedPlaceIds ?? [],
       );
       dispatch(replaceAllPlaces(result.mergedPlaces));
+      dispatch(clearPendingDeletedPlaceIds());
       dispatch(setLastSyncedAt(result.syncedAt));
-      showToast(`Synced! ↑${result.pushed} pushed · ↓${result.pulled} pulled`, 'success');
+      showToast(
+        `Synced! ↑${result.pushed} pushed · ↓${result.pulled} pulled${result.deleted > 0 ? ` · ✕${result.deleted} deleted` : ''}`,
+        'success',
+      );
     } catch (err) {
       captureError(err, 'cloudSync.sync');
       showToast(err instanceof Error ? err.message : 'Cloud sync failed', 'error');
@@ -210,6 +298,7 @@ export default function SettingsScreen() {
   };
 
   const isSignedIn = Boolean(cloudSync.userEmail && cloudSync.accessToken);
+  const lockEnabled = Boolean(security?.lockEnabled);
 
   return (
     <ScrollView
@@ -246,6 +335,40 @@ export default function SettingsScreen() {
             onPress={() => handleSelectTheme('dark')}
           />
         </View>
+      </Card>
+
+      {/* Privacy & Biometric App Lock */}
+      <Card style={styles.section}>
+        <View style={styles.rowBetween}>
+          <AppText bold size={16} color={colors.primaryDark}>
+            Privacy & Biometric Lock
+          </AppText>
+          <Chip
+            label={lockEnabled ? 'Protected' : 'Unlocked'}
+            icon={lockEnabled ? 'shield-lock-outline' : 'lock-open-outline'}
+            color={lockEnabled ? colors.success : colors.muted}
+            bg={lockEnabled ? colors.successBg : colors.surface}
+          />
+        </View>
+        <AppText size={13} color={colors.muted}>
+          Protect your scanned IDs, payment screenshots, and saved locations with Fingerprint / Face
+          ID and a 4-digit backup PIN whenever the app opens.
+        </AppText>
+        {lockEnabled ? (
+          <AppButton
+            label="Disable App Lock"
+            icon="lock-open-variant-outline"
+            variant="secondary"
+            onPress={handleDisableLock}
+          />
+        ) : (
+          <AppButton
+            label="Enable Biometric / PIN Lock"
+            icon="fingerprint"
+            variant="secondary"
+            onPress={() => setLockSheetOpen(true)}
+          />
+        )}
       </Card>
 
       {/* Navigation App */}
@@ -319,49 +442,51 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
-      {/* Storage & JSON Backup/Restore */}
+      {/* Suite-Wide Database & Backups */}
       <Card style={styles.section}>
         <View style={styles.rowBetween}>
           <AppText bold size={16} color={colors.primaryDark}>
-            Local Database & Backups
+            Suite Database & Backups
           </AppText>
           <Chip
-            label={storageEngine === 'sqlite' ? 'SQLite' : 'Browser DB'}
+            label={storageEngine === 'sqlite' ? 'SQLite WAL' : 'Browser DB'}
             color={colors.primary}
             bg={colors.primaryBg}
           />
         </View>
         <AppText size={13} color={colors.muted}>
-          {places.length} saved {places.length === 1 ? 'place' : 'places'} stored locally. Export
-          JSON to back up or move to a new phone, and restore anytime.
+          {places.length} {places.length === 1 ? 'place' : 'places'} · {documents.length}{' '}
+          {documents.length === 1 ? 'document' : 'documents'} · {snaps.length}{' '}
+          {snaps.length === 1 ? 'snap' : 'snaps'} stored locally. Export a unified JSON backup or
+          restore anytime.
         </AppText>
         <View style={styles.buttonStack}>
           <AppButton
-            label="Copy JSON Backup"
+            label="Copy Full Suite JSON Backup"
             icon="code-json"
             variant="secondary"
             onPress={() => void handleCopyJsonBackup()}
-            disabled={places.length === 0}
+            disabled={totalItems === 0}
           />
           <AppButton
-            label="Import / Restore JSON Backup"
+            label="Import / Restore Suite JSON Backup"
             icon="database-import-outline"
             variant="secondary"
             onPress={() => setImportSheetOpen(true)}
           />
           <AppButton
-            label="Share Readable Summary"
+            label="Share Readable Suite Summary"
             icon="export-variant"
             variant="secondary"
             onPress={() => void handleShareTextBackup()}
-            disabled={places.length === 0}
+            disabled={totalItems === 0}
           />
           <AppButton
-            label="Clear All Saved Places"
+            label="Clear All Suite Data"
             icon="trash-can-outline"
             variant="danger"
             onPress={() => setConfirmClearOpen(true)}
-            disabled={places.length === 0}
+            disabled={totalItems === 0}
           />
         </View>
       </Card>
@@ -381,34 +506,70 @@ export default function SettingsScreen() {
         <View style={styles.diagRow}>
           <MaterialCommunityIcons name="shield-check-outline" size={18} color={colors.primary} />
           <AppText size={13} color={colors.muted} style={styles.flex}>
-            Crash monitoring (Sentry): {isMonitoringEnabled() ? 'Active' : 'Ready (set EXPO_PUBLIC_SENTRY_DSN)'}
+            Crash monitoring (Sentry):{' '}
+            {isMonitoringEnabled() ? 'Active' : 'Ready (set EXPO_PUBLIC_SENTRY_DSN)'}
           </AppText>
         </View>
         <AppText size={12} color={colors.muted}>
-          Daily Utility v1.1.0 · Modular React Native & Expo Suite
+          Daily Utility v{appVersion} · Modular React Native & Expo Suite
         </AppText>
       </Card>
 
-      {/* Confirm Clear Sheet */}
+      {/* Confirm Clear Suite Sheet */}
       <ConfirmSheet
         visible={confirmClearOpen}
-        title="Delete all saved places?"
-        message={`This will permanently remove all ${places.length} saved places from this device's local database.`}
-        confirmLabel="Delete All"
+        title="Delete all local suite data?"
+        message={`This will permanently remove ${places.length} places, ${documents.length} scanned documents, and ${snaps.length} screenshots (along with their stored image files) from this device.`}
+        confirmLabel="Delete Everything"
         destructive
         onCancel={() => setConfirmClearOpen(false)}
         onConfirm={() => {
           dispatch(clearAllPlaces());
+          dispatch(clearAllDocuments());
+          dispatch(clearAllSnaps());
           setConfirmClearOpen(false);
-          showToast('All saved places cleared', 'info');
+          showToast('All local suite data & image files cleared', 'info');
         }}
       />
+
+      {/* Setup App Lock Sheet */}
+      <BottomSheetModal
+        visible={lockSheetOpen}
+        title="Set Up App Lock"
+        subtitle="Set a 4-digit PIN. On mobile devices with Fingerprint or Face ID enrolled, biometrics will be prompted automatically first."
+        onClose={() => setLockSheetOpen(false)}
+      >
+        <View style={styles.field}>
+          <AppText size={12} bold color={colors.primaryDark}>
+            4-Digit Backup PIN
+          </AppText>
+          <TextInput
+            value={pinDraft}
+            onChangeText={(txt) => setPinDraft(txt.replace(/\D/g, '').slice(0, 4))}
+            placeholder="e.g., 2580"
+            placeholderTextColor={colors.muted}
+            keyboardType="number-pad"
+            maxLength={4}
+            secureTextEntry
+            style={[
+              styles.input,
+              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+        </View>
+        <AppButton
+          label="Enable Lock"
+          icon="shield-check-outline"
+          disabled={pinDraft.length !== 4}
+          onPress={() => void handleEnableLock()}
+        />
+      </BottomSheetModal>
 
       {/* Import JSON Sheet */}
       <BottomSheetModal
         visible={importSheetOpen}
-        title="Restore JSON Backup"
-        subtitle="Paste a Daily Utility JSON backup below. Existing places with newer timestamps are preserved."
+        title="Restore Suite JSON Backup"
+        subtitle="Paste a Daily Utility JSON backup (v2 or v3). Places, scanned documents, and snaps are merged safely."
         onClose={() => setImportSheetOpen(false)}
       >
         <AppButton
@@ -420,7 +581,7 @@ export default function SettingsScreen() {
         <TextInput
           value={importJsonText}
           onChangeText={setImportJsonText}
-          placeholder='{"app":"daily-utility","version":2,"places":[...]}'
+          placeholder='{"app":"daily-utility","version":3,"places":[...],"documents":[...],"snaps":[...]}'
           placeholderTextColor={colors.muted}
           multiline
           numberOfLines={6}
@@ -434,7 +595,7 @@ export default function SettingsScreen() {
           ]}
         />
         <AppButton
-          label="Import Places"
+          label="Restore Backup"
           icon="check"
           onPress={handleImportJson}
           disabled={!importJsonText.trim()}
@@ -445,7 +606,7 @@ export default function SettingsScreen() {
       <BottomSheetModal
         visible={cloudSheetOpen}
         title="Connect Cloud Sync"
-        subtitle="Sign in with your Supabase project to sync places across devices."
+        subtitle="Sign in with your Supabase project to sync across devices."
         onClose={() => setCloudSheetOpen(false)}
       >
         <View style={styles.field}>

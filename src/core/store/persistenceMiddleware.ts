@@ -14,43 +14,61 @@ import {
   addDocument,
   clearAllDocuments,
   deleteDocument,
+  importDocuments,
   setDocumentOcrText,
   toggleDocumentFavorite,
   updateDocument,
 } from '../../features/scanner/store/documentsSlice';
 import {
-  addSnap,
   addManySnaps,
+  addSnap,
   clearAllSnaps,
   deleteSnap,
+  importSnaps,
   setSnapOcrText,
   toggleSnapFavorite,
   updateSnap,
 } from '../../features/snaps/store/snapsSlice';
 import { captureError } from '../monitoring/sentry';
 import { documentsDriver } from '../storage/documentsDriver';
+import { clearManagedFolder, deleteManagedFile } from '../storage/fileCleanup';
 import { placesDriver } from '../storage/placesDriver';
 import { snapsDriver } from '../storage/snapsDriver';
 import type { RootState } from './index';
+import { recordDeletedPlaceId } from './settingsSlice';
 
 export const persistenceMiddleware = createListenerMiddleware();
 
-// --- Saved Places write-through ---
+function extractTargetId(action: unknown): string | undefined {
+  if (!action || typeof action !== 'object' || !('payload' in action)) return undefined;
+  const payload = (action as { payload?: unknown }).payload;
+  if (typeof payload === 'string') return payload;
+  if (typeof payload === 'object' && payload !== null && 'id' in payload) {
+    return (payload as { id?: string }).id;
+  }
+  return undefined;
+}
+
+// --- Saved Places write-through + disk file cleanup + cloud tombstone ---
 persistenceMiddleware.startListening({
   matcher: isAnyOf(addPlace, updatePlace, toggleFavorite, recordVisit),
   effect: async (action, api) => {
     try {
+      const prev = api.getOriginalState() as RootState;
       const state = api.getState() as RootState;
-      const payload = 'payload' in action ? action.payload : undefined;
-      const targetId =
-        typeof payload === 'string'
-          ? payload
-          : typeof payload === 'object' && payload !== null && 'id' in payload
-            ? (payload as { id?: string }).id
-            : undefined;
+      const targetId = extractTargetId(action);
       const item = targetId
         ? state.places.items.find((p) => p.id === targetId)
         : state.places.items[0];
+
+      // Unlink replaced/removed landmark photo file
+      if (targetId) {
+        const oldPhoto = prev.places.items.find((p) => p.id === targetId)?.photoUri;
+        if (oldPhoto && oldPhoto !== item?.photoUri) {
+          deleteManagedFile(oldPhoto);
+        }
+      }
+
       if (item) {
         await placesDriver.upsert(item);
       }
@@ -62,8 +80,14 @@ persistenceMiddleware.startListening({
 
 persistenceMiddleware.startListening({
   actionCreator: deletePlace,
-  effect: async (action) => {
+  effect: async (action, api) => {
     try {
+      const prev = api.getOriginalState() as RootState;
+      const deleted = prev.places.items.find((p) => p.id === action.payload);
+      if (deleted?.photoUri) {
+        deleteManagedFile(deleted.photoUri);
+      }
+      api.dispatch(recordDeletedPlaceId(action.payload));
       await placesDriver.remove(action.payload);
     } catch (err) {
       captureError(err, 'sqlite.places.remove');
@@ -73,8 +97,13 @@ persistenceMiddleware.startListening({
 
 persistenceMiddleware.startListening({
   actionCreator: clearAllPlaces,
-  effect: async () => {
+  effect: async (_action, api) => {
     try {
+      const prev = api.getOriginalState() as RootState;
+      for (const p of prev.places.items) {
+        api.dispatch(recordDeletedPlaceId(p.id));
+      }
+      clearManagedFolder('place-photos');
       await placesDriver.clear();
     } catch (err) {
       captureError(err, 'sqlite.places.clear');
@@ -94,22 +123,31 @@ persistenceMiddleware.startListening({
   },
 });
 
-// --- Doc Scanner write-through ---
+// --- Doc Scanner write-through + disk file cleanup ---
 persistenceMiddleware.startListening({
   matcher: isAnyOf(addDocument, updateDocument, toggleDocumentFavorite, setDocumentOcrText),
   effect: async (action, api) => {
     try {
+      const prev = api.getOriginalState() as RootState;
       const state = api.getState() as RootState;
-      const payload = 'payload' in action ? action.payload : undefined;
-      const targetId =
-        typeof payload === 'string'
-          ? payload
-          : typeof payload === 'object' && payload !== null && 'id' in payload
-            ? (payload as { id?: string }).id
-            : undefined;
+      const targetId = extractTargetId(action);
       const doc = targetId
         ? state.documents.items.find((d) => d.id === targetId)
         : state.documents.items[0];
+
+      // Unlink any page images removed during document editing/rotation
+      if (targetId && doc) {
+        const oldDoc = prev.documents.items.find((d) => d.id === targetId);
+        if (oldDoc) {
+          const keptUris = new Set(doc.pages.map((p) => p.uri));
+          for (const oldPage of oldDoc.pages) {
+            if (!keptUris.has(oldPage.uri)) {
+              deleteManagedFile(oldPage.uri);
+            }
+          }
+        }
+      }
+
       if (doc) {
         await documentsDriver.upsert(doc);
       }
@@ -120,9 +158,28 @@ persistenceMiddleware.startListening({
 });
 
 persistenceMiddleware.startListening({
-  actionCreator: deleteDocument,
-  effect: async (action) => {
+  actionCreator: importDocuments,
+  effect: async (_action, api) => {
     try {
+      const state = api.getState() as RootState;
+      await documentsDriver.upsertMany(state.documents.items);
+    } catch (err) {
+      captureError(err, 'sqlite.documents.upsertMany');
+    }
+  },
+});
+
+persistenceMiddleware.startListening({
+  actionCreator: deleteDocument,
+  effect: async (action, api) => {
+    try {
+      const prev = api.getOriginalState() as RootState;
+      const deleted = prev.documents.items.find((d) => d.id === action.payload);
+      if (deleted) {
+        for (const page of deleted.pages) {
+          deleteManagedFile(page.uri);
+        }
+      }
       await documentsDriver.remove(action.payload);
     } catch (err) {
       captureError(err, 'sqlite.documents.remove');
@@ -134,6 +191,7 @@ persistenceMiddleware.startListening({
   actionCreator: clearAllDocuments,
   effect: async () => {
     try {
+      clearManagedFolder('scanned-docs');
       await documentsDriver.clear();
     } catch (err) {
       captureError(err, 'sqlite.documents.clear');
@@ -141,22 +199,25 @@ persistenceMiddleware.startListening({
   },
 });
 
-// --- Snap Vault write-through ---
+// --- Snap Vault write-through + disk file cleanup ---
 persistenceMiddleware.startListening({
   matcher: isAnyOf(addSnap, updateSnap, toggleSnapFavorite, setSnapOcrText),
   effect: async (action, api) => {
     try {
+      const prev = api.getOriginalState() as RootState;
       const state = api.getState() as RootState;
-      const payload = 'payload' in action ? action.payload : undefined;
-      const targetId =
-        typeof payload === 'string'
-          ? payload
-          : typeof payload === 'object' && payload !== null && 'id' in payload
-            ? (payload as { id?: string }).id
-            : undefined;
+      const targetId = extractTargetId(action);
       const snap = targetId
         ? state.snaps.items.find((s) => s.id === targetId)
         : state.snaps.items[0];
+
+      if (targetId) {
+        const oldUri = prev.snaps.items.find((s) => s.id === targetId)?.imageUri;
+        if (oldUri && oldUri !== snap?.imageUri) {
+          deleteManagedFile(oldUri);
+        }
+      }
+
       if (snap) {
         await snapsDriver.upsert(snap);
       }
@@ -167,7 +228,7 @@ persistenceMiddleware.startListening({
 });
 
 persistenceMiddleware.startListening({
-  actionCreator: addManySnaps,
+  matcher: isAnyOf(addManySnaps, importSnaps),
   effect: async (_action, api) => {
     try {
       const state = api.getState() as RootState;
@@ -180,8 +241,13 @@ persistenceMiddleware.startListening({
 
 persistenceMiddleware.startListening({
   actionCreator: deleteSnap,
-  effect: async (action) => {
+  effect: async (action, api) => {
     try {
+      const prev = api.getOriginalState() as RootState;
+      const deleted = prev.snaps.items.find((s) => s.id === action.payload);
+      if (deleted?.imageUri) {
+        deleteManagedFile(deleted.imageUri);
+      }
       await snapsDriver.remove(action.payload);
     } catch (err) {
       captureError(err, 'sqlite.snaps.remove');
@@ -193,6 +259,7 @@ persistenceMiddleware.startListening({
   actionCreator: clearAllSnaps,
   effect: async () => {
     try {
+      clearManagedFolder('snap-vault');
       await snapsDriver.clear();
     } catch (err) {
       captureError(err, 'sqlite.snaps.clear');

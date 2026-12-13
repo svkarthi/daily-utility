@@ -40,6 +40,17 @@ jobs:
         run: |
           npx expo export --platform web
           cp public/privacy.html dist/privacy.html
+          cp public/manifest.json dist/manifest.json
+          cp assets/android-icon-foreground.png dist/icon-512.png
+          cp assets/android-icon-foreground.png dist/icon-192.png
+          node -e '
+            const fs = require("fs");
+            const p = "dist/index.html";
+            let html = fs.readFileSync(p, "utf8");
+            const headTags = "<link rel=\"manifest\" href=\"/daily-utility/manifest.json\" /><meta name=\"theme-color\" content=\"#162D4C\" /><link rel=\"apple-touch-icon\" href=\"/daily-utility/icon-192.png\" />";
+            html = html.replace("</head>", headTags + "</head>");
+            fs.writeFileSync(p, html);
+          '
           touch dist/.nojekyll
           cp dist/index.html dist/404.html
 
