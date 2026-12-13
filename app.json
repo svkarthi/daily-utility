@@ -9,7 +9,7 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#162D4C"
+      "backgroundColor": "#0E1A3B"
     },
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -35,7 +35,7 @@
         "android.permission.ACCESS_BACKGROUND_LOCATION"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#162D4C",
+        "backgroundColor": "#0E1A3B",
         "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false
