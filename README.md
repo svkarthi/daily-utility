@@ -12,6 +12,11 @@ A modular, commercial-grade React Native (Expo + TypeScript) suite of everyday m
   * **Landmark / Gate Photo Attachments** persisted in app document storage
   * **Live Distance Badges** ("850 m", "1.4 km") & sorting by **Recent**, **Nearest**, **Most Visited**, and **A–Z**
   * **1-tap Navigate** (Google Maps or System Maps), **WhatsApp Share**, **Copy Coordinates**, and **Share Link**
+* **Doc Scanner Sub-App (`src/features/scanner/`):**
+  * **Multi-page scanning** via camera or multi-select gallery import
+  * **Enhancement filters** (`Original`, `Crisp Doc`, `B&W`), 90° rotation, and page reordering
+  * **1-tap watermark-free A4 PDF export & share** (`expo-print` + `expo-sharing`)
+  * Offline SQLite storage, category folders (`IDs & Cards`, `Receipts`, `Bills & Tax`, `Medical`, `Work`, `Other`), and full integration with **Home Universal Search**
 * **Production-Grade Persistence & Optional Sync:**
   * **SQLite (`expo-sqlite`)** on Android & iOS with WAL mode, indexes, and automatic migration from legacy AsyncStorage; **Browser Storage** adapter on Web
   * **JSON Backup Export & Validated Restore** in Settings

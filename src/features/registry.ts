@@ -6,6 +6,7 @@ import type {
 } from '@core/plugins/types';
 import type { RootState } from '@core/store';
 import { placesPlugin } from './places/plugin';
+import { scannerPlugin } from './scanner/plugin';
 
 /**
  * All utility sub-apps registered in the Daily Utility suite.
@@ -14,6 +15,7 @@ import { placesPlugin } from './places/plugin';
  */
 export const SUB_APPS: SubAppPlugin[] = [
   placesPlugin,
+  scannerPlugin,
   {
     id: 'quick-notes',
     icon: 'note-text-outline',
@@ -25,13 +27,13 @@ export const SUB_APPS: SubAppPlugin[] = [
     route: null,
   },
   {
-    id: 'daily-tracker',
-    icon: 'wallet-outline',
-    tint: '#0F766E',
-    tintBg: '#CCFBF1',
-    darkTintBg: '#123A38',
-    title: 'Daily Tracker',
-    description: 'Track quick errands, parking timers & daily expenses',
+    id: 'service-book',
+    icon: 'account-wrench-outline',
+    tint: '#D97706',
+    tintBg: '#FEF3C7',
+    darkTintBg: '#422F10',
+    title: 'Service Book',
+    description: 'Handyman, plumber, doctor & local service contacts directory',
     route: null,
   },
 ];

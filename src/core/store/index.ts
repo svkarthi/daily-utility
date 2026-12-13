@@ -12,7 +12,9 @@ import {
 } from 'redux-persist';
 
 import places, { hydratePlaces } from '../../features/places/store/placesSlice';
+import documents, { hydrateDocuments } from '../../features/scanner/store/documentsSlice';
 import { captureError } from '../monitoring/sentry';
+import { documentsDriver } from '../storage/documentsDriver';
 import { placesDriver } from '../storage/placesDriver';
 import { persistenceMiddleware } from './persistenceMiddleware';
 import settings from './settingsSlice';
@@ -20,13 +22,9 @@ import settings from './settingsSlice';
 export const rootReducer = combineReducers({
   settings,
   places,
+  documents,
 });
 
-/**
- * Only lightweight app settings stay in AsyncStorage.
- * Structured sub-app data (Saved Places, future Notes/Expenses) is stored in SQLite
- * on native devices and localStorage on Web via `persistenceMiddleware`.
- */
 const persistedReducer = persistReducer(
   {
     key: 'daily-utility-settings',
@@ -50,13 +48,24 @@ export const store = configureStore({
 export const persistor = persistStore(store);
 
 export async function bootstrapLocalDatabases(): Promise<void> {
-  try {
-    const items = await placesDriver.loadAll();
-    store.dispatch(hydratePlaces({ items, engine: placesDriver.engine }));
-  } catch (err) {
-    captureError(err, 'storage.bootstrap');
-    store.dispatch(hydratePlaces({ items: [], engine: placesDriver.engine }));
-  }
+  await Promise.all([
+    placesDriver
+      .loadAll()
+      .then((items) => store.dispatch(hydratePlaces({ items, engine: placesDriver.engine })))
+      .catch((err) => {
+        captureError(err, 'storage.places.bootstrap');
+        store.dispatch(hydratePlaces({ items: [], engine: placesDriver.engine }));
+      }),
+    documentsDriver
+      .loadAll()
+      .then((items) =>
+        store.dispatch(hydrateDocuments({ items, engine: documentsDriver.engine })),
+      )
+      .catch((err) => {
+        captureError(err, 'storage.documents.bootstrap');
+        store.dispatch(hydrateDocuments({ items: [], engine: documentsDriver.engine }));
+      }),
+  ]);
 }
 
 export type RootState = ReturnType<typeof rootReducer>;

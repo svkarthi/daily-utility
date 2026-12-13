@@ -11,6 +11,7 @@ import { useMemo } from 'react';
 import { Pressable } from 'react-native';
 
 import PlacesNavigator from '../../features/places/navigation/PlacesNavigator';
+import ScannerNavigator from '../../features/scanner/navigation/ScannerNavigator';
 import HomeScreen from '../screens/HomeScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import { useTheme } from '../theme';
@@ -31,6 +32,14 @@ const linking: LinkingOptions<RootStackParamList> = {
           PlacesList: '',
           SavePlace: 'save',
           PlaceDetail: ':placeId',
+        },
+      },
+      Scanner: {
+        path: 'scanner',
+        screens: {
+          ScannerList: '',
+          ScanEditor: 'new',
+          DocumentDetail: ':documentId',
         },
       },
     },
@@ -81,6 +90,7 @@ export default function RootNavigator() {
         />
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
         <Stack.Screen name="Places" component={PlacesNavigator} options={{ headerShown: false }} />
+        <Stack.Screen name="Scanner" component={ScannerNavigator} options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

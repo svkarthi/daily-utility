@@ -49,6 +49,8 @@ export default function HomeScreen() {
   const navigateTarget = (target: PluginRouteTarget) => {
     if (target.route === 'Places') {
       navigation.navigate('Places', target.params);
+    } else if (target.route === 'Scanner') {
+      navigation.navigate('Scanner', target.params);
     } else {
       navigation.navigate('Settings');
     }
