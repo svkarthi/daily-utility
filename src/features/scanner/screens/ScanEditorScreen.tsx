@@ -17,9 +17,13 @@ import {
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
+import { setSavedSignatureSvg } from '@core/store/settingsSlice';
 import { radius, spacing, useTheme } from '@core/theme';
+import ExportPdfSheet from '../components/ExportPdfSheet';
+import PageMarkupModal from '../components/PageMarkupModal';
 import PagePreviewImage from '../components/PagePreviewImage';
 import type { ScannerStackParamList } from '../navigation/types';
+import { extractTextFromPages } from '../services/ocrService';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
 import {
   captureScanPages,
@@ -32,19 +36,22 @@ import {
   DOC_CATEGORIES,
   SCAN_FILTERS,
   type DocCategory,
+  type DocLayout,
+  type PageAnnotation,
+  type PdfQuality,
   type ScanFilter,
   type ScannedDocument,
   type ScannedPage,
 } from '../types';
 import { movePage, nextRotation } from '../utils/docUtils';
 
-function defaultScanTitle(): string {
+function defaultScanTitle(layout: DocLayout): string {
   const today = new Date().toLocaleDateString(undefined, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
   });
-  return `Scan — ${today}`;
+  return layout === 'idCard' ? `ID Card — ${today}` : `Scan — ${today}`;
 }
 
 export default function ScanEditorScreen() {
@@ -57,15 +64,28 @@ export default function ScanEditorScreen() {
 
   const editingId = route.params?.documentId;
   const initialSource = route.params?.initialSource;
+  const initialLayout = route.params?.initialLayout;
   const existing = useAppSelector((s) =>
     editingId ? s.documents.items.find((d) => d.id === editingId) : undefined,
   );
+  const savedSignatureSvg = useAppSelector((s) => s.settings.savedSignatureSvg);
 
   const [title, setTitle] = useState(existing?.title ?? '');
-  const [category, setCategory] = useState<DocCategory>(existing?.category ?? 'receipts');
+  const [layout, setLayout] = useState<DocLayout>(
+    existing?.layout ?? initialLayout ?? 'standard',
+  );
+  const [category, setCategory] = useState<DocCategory>(
+    existing?.category ?? (initialLayout === 'idCard' ? 'ids' : 'receipts'),
+  );
   const [notes, setNotes] = useState(existing?.notes ?? '');
+  const [ocrText, setOcrText] = useState(existing?.ocrText ?? '');
   const [pages, setPages] = useState<ScannedPage[]>(existing?.pages ?? []);
   const [selectedIdx, setSelectedIdx] = useState(0);
+
+  const [markupOpen, setMarkupOpen] = useState(false);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
+  const [exportSheetDoc, setExportSheetDoc] = useState<ScannedDocument | null>(null);
   const [busy, setBusy] = useState(false);
 
   const launchedInitial = useRef(false);
@@ -131,6 +151,18 @@ export default function ScanEditorScreen() {
     showToast('Rotated 90°', 'info');
   };
 
+  const handleApplyAnnotations = (annotations: PageAnnotation[]) => {
+    setPages((prev) =>
+      prev.map((p, idx) => (idx === selectedIdx ? { ...p, annotations } : p)),
+    );
+    showToast(
+      annotations.length > 0
+        ? `Applied ${annotations.length} markup item${annotations.length === 1 ? '' : 's'}`
+        : 'Markup cleared',
+      'success',
+    );
+  };
+
   const handleMove = (direction: 'left' | 'right') => {
     const target = direction === 'left' ? selectedIdx - 1 : selectedIdx + 1;
     if (target < 0 || target >= pages.length) return;
@@ -148,69 +180,110 @@ export default function ScanEditorScreen() {
     showToast('Page removed', 'info');
   };
 
-  const saveDocument = async (alsoExportPdf: boolean) => {
+  const handleRunOcr = async () => {
+    if (pages.length === 0) return;
+    setOcrRunning(true);
+    setOcrStatus('Starting OCR...');
+    try {
+      const text = await extractTextFromPages(pages, (_pct, status) => setOcrStatus(status));
+      if (!text) {
+        showToast('No readable text detected on these pages', 'info');
+      } else {
+        setOcrText(text);
+        showToast('Extracted text offline (OCR)', 'success');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'OCR failed', 'error');
+    } finally {
+      setOcrRunning(false);
+      setOcrStatus('');
+    }
+  };
+
+  const persistCurrentDocument = (): ScannedDocument => {
+    const finalTitle = title.trim() || defaultScanTitle(layout);
+    const now = new Date().toISOString();
+    const docId = existing?.id ?? `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    if (Platform.OS !== 'web') {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+
+    if (existing) {
+      dispatch(
+        updateDocument({
+          id: existing.id,
+          title: finalTitle,
+          category,
+          layout,
+          notes,
+          ocrText,
+          pages,
+        }),
+      );
+    } else {
+      dispatch(
+        addDocument({
+          id: docId,
+          title: finalTitle,
+          category,
+          layout,
+          notes,
+          ocrText,
+          pages,
+        }),
+      );
+    }
+
+    return {
+      id: docId,
+      title: finalTitle,
+      category,
+      layout,
+      notes: notes.trim() || undefined,
+      ocrText: ocrText.trim() || undefined,
+      pages,
+      isFavorite: existing?.isFavorite ?? false,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+  };
+
+  const handleSaveOnly = () => {
     if (pages.length === 0) {
       showToast('Add at least one scanned page first', 'error');
       return;
     }
+    const saved = persistCurrentDocument();
+    showToast(existing ? 'Document updated' : `Saved “${saved.title}”`, 'success');
+    navigation.goBack();
+  };
 
-    const finalTitle = title.trim() || defaultScanTitle();
+  const handleSaveAndOpenExport = () => {
+    if (pages.length === 0) {
+      showToast('Add at least one scanned page first', 'error');
+      return;
+    }
+    const saved = persistCurrentDocument();
+    setExportSheetDoc(saved);
+  };
+
+  const handleExportConfirm = async (quality: PdfQuality, chosenLayout: DocLayout) => {
+    if (!exportSheetDoc) return;
     setBusy(true);
-
     try {
-      if (Platform.OS !== 'web') {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      }
-
-      const now = new Date().toISOString();
-      const docId = existing?.id ?? `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-      if (existing) {
-        dispatch(
-          updateDocument({
-            id: existing.id,
-            title: finalTitle,
-            category,
-            notes,
-            pages,
-          }),
-        );
-      } else {
-        dispatch(
-          addDocument({
-            id: docId,
-            title: finalTitle,
-            category,
-            notes,
-            pages,
-          }),
-        );
-      }
-
-      if (alsoExportPdf) {
-        const docForExport: ScannedDocument = {
-          id: docId,
-          title: finalTitle,
-          category,
-          notes: notes.trim() || undefined,
-          pages,
-          isFavorite: existing?.isFavorite ?? false,
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-        };
-        await exportDocumentAsPdf(docForExport);
-        showToast('Saved & exported watermark-free PDF', 'success');
-      } else {
-        showToast(existing ? 'Document updated' : `Saved “${finalTitle}”`, 'success');
-      }
-
+      await exportDocumentAsPdf(exportSheetDoc, { quality, layout: chosenLayout });
+      setExportSheetDoc(null);
+      showToast('Saved & exported watermark-free PDF', 'success');
       navigation.goBack();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Save failed', 'error');
+      showToast(err instanceof Error ? err.message : 'PDF export failed', 'error');
     } finally {
       setBusy(false);
     }
   };
+
+  const activeMarkupCount = activePage?.annotations?.length ?? 0;
 
   return (
     <KeyboardAvoidingView
@@ -228,11 +301,15 @@ export default function ScanEditorScreen() {
         <Card style={styles.workspaceCard}>
           <View style={styles.rowBetween}>
             <AppText bold size={15} color={colors.primaryDark}>
-              Scanned Pages ({pages.length})
+              {layout === 'idCard' ? 'ID Card Sides' : 'Scanned Pages'} ({pages.length})
             </AppText>
             {activePage ? (
               <AppText size={12} semibold color={colors.muted}>
-                Page {selectedIdx + 1} of {pages.length}
+                {layout === 'idCard' && pages.length <= 2
+                  ? selectedIdx === 0
+                    ? 'Front Side'
+                    : 'Back Side'
+                  : `Page ${selectedIdx + 1} of ${pages.length}`}
               </AppText>
             ) : null}
           </View>
@@ -243,6 +320,7 @@ export default function ScanEditorScreen() {
                 uri={activePage.uri}
                 filter={activePage.filter}
                 rotation={activePage.rotation}
+                annotations={activePage.annotations}
                 height={270}
               />
 
@@ -273,8 +351,18 @@ export default function ScanEditorScreen() {
                 </View>
               </View>
 
-              {/* Page Transform & Reorder Toolbar */}
+              {/* Page Transform, Sign/Redact & Reorder Toolbar */}
               <View style={styles.toolRow}>
+                <Pressable
+                  onPress={() => setMarkupOpen(true)}
+                  style={[styles.toolBtn, { backgroundColor: colors.primaryBg }]}
+                >
+                  <MaterialCommunityIcons name="draw-pen" size={16} color={colors.primary} />
+                  <AppText size={12} bold color={colors.primary}>
+                    Sign / Redact{activeMarkupCount > 0 ? ` (${activeMarkupCount})` : ''}
+                  </AppText>
+                </Pressable>
+
                 <Pressable
                   onPress={() => void handleRotate()}
                   style={[styles.toolBtn, { backgroundColor: colors.surface }]}
@@ -294,9 +382,6 @@ export default function ScanEditorScreen() {
                   ]}
                 >
                   <MaterialCommunityIcons name="arrow-left" size={16} color={colors.primaryDark} />
-                  <AppText size={12} semibold color={colors.primaryDark}>
-                    Move Left
-                  </AppText>
                 </Pressable>
 
                 <Pressable
@@ -311,9 +396,6 @@ export default function ScanEditorScreen() {
                   ]}
                 >
                   <MaterialCommunityIcons name="arrow-right" size={16} color={colors.primaryDark} />
-                  <AppText size={12} semibold color={colors.primaryDark}>
-                    Move Right
-                  </AppText>
                 </Pressable>
 
                 <Pressable
@@ -321,9 +403,6 @@ export default function ScanEditorScreen() {
                   style={[styles.toolBtn, { backgroundColor: colors.dangerBg }]}
                 >
                   <MaterialCommunityIcons name="trash-can-outline" size={16} color={colors.danger} />
-                  <AppText size={12} semibold color={colors.danger}>
-                    Remove
-                  </AppText>
                 </Pressable>
               </View>
 
@@ -349,7 +428,7 @@ export default function ScanEditorScreen() {
                       <Image source={{ uri: p.uri }} style={styles.thumbImg} />
                       <View style={[styles.thumbNum, { backgroundColor: colors.heroBg }]}>
                         <AppText size={10} bold color="#FFFFFF">
-                          {idx + 1}
+                          {layout === 'idCard' && idx < 2 ? (idx === 0 ? 'F' : 'B') : idx + 1}
                         </AppText>
                       </View>
                     </Pressable>
@@ -358,13 +437,26 @@ export default function ScanEditorScreen() {
               ) : null}
             </>
           ) : (
-            <View style={[styles.emptyDrop, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <MaterialCommunityIcons name="file-document-plus-outline" size={34} color={colors.primary} />
+            <View
+              style={[
+                styles.emptyDrop,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name={layout === 'idCard' ? 'card-account-details-outline' : 'file-document-plus-outline'}
+                size={34}
+                color={colors.primary}
+              />
               <AppText semibold size={14} color={colors.primaryDark}>
-                Add one or more pages to scan
+                {layout === 'idCard'
+                  ? 'Scan Front & Back of your ID card'
+                  : 'Add one or more pages to scan'}
               </AppText>
               <AppText size={12} color={colors.muted}>
-                Use Camera for physical documents or Gallery for multi-page imports.
+                {layout === 'idCard'
+                  ? 'Both sides will be placed cleanly on a single A4 PDF sheet.'
+                  : 'Use Camera for auto edge detection or Gallery for multi-page imports.'}
               </AppText>
             </View>
           )}
@@ -389,8 +481,28 @@ export default function ScanEditorScreen() {
           </View>
         </Card>
 
-        {/* Document Metadata */}
+        {/* Document Metadata, Layout & On-Device OCR */}
         <Card style={styles.formCard}>
+          <View style={styles.field}>
+            <AppText size={13} bold color={colors.primaryDark}>
+              PDF Page Layout
+            </AppText>
+            <View style={styles.chipWrap}>
+              <Chip
+                label="Standard (1 per page)"
+                icon="file-document-outline"
+                active={layout === 'standard'}
+                onPress={() => setLayout('standard')}
+              />
+              <Chip
+                label="ID Card (Front + Back on 1)"
+                icon="card-account-details-outline"
+                active={layout === 'idCard'}
+                onPress={() => setLayout('idCard')}
+              />
+            </View>
+          </View>
+
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
               Document Title
@@ -398,7 +510,11 @@ export default function ScanEditorScreen() {
             <TextInput
               value={title}
               onChangeText={setTitle}
-              placeholder="e.g., Car Insurance 2026, Electricity Bill, PAN Card"
+              placeholder={
+                layout === 'idCard'
+                  ? 'e.g., PAN Card, Driving License, Aadhaar'
+                  : 'e.g., Car Insurance 2026, Electricity Bill'
+              }
               placeholderTextColor={colors.muted}
               style={[
                 styles.input,
@@ -426,12 +542,41 @@ export default function ScanEditorScreen() {
 
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
-              Notes / Searchable Tags (optional)
+              Notes / Tags (optional)
             </AppText>
             <TextInput
               value={notes}
               onChangeText={setNotes}
-              placeholder="e.g., Policy #12345, valid until Dec 2027, claim helpline"
+              placeholder="e.g., Policy #12345, valid until Dec 2027"
+              placeholderTextColor={colors.muted}
+              multiline
+              numberOfLines={2}
+              style={[
+                styles.input,
+                styles.multiline,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+              ]}
+            />
+          </View>
+
+          <View style={styles.field}>
+            <View style={styles.rowBetween}>
+              <AppText size={13} bold color={colors.primaryDark}>
+                Extracted Text (Offline OCR)
+              </AppText>
+              <Pressable
+                disabled={ocrRunning || pages.length === 0}
+                onPress={() => void handleRunOcr()}
+              >
+                <AppText size={12} bold color={colors.primary}>
+                  {ocrRunning ? ocrStatus || 'Reading...' : 'Extract Text'}
+                </AppText>
+              </Pressable>
+            </View>
+            <TextInput
+              value={ocrText}
+              onChangeText={setOcrText}
+              placeholder="Tap 'Extract Text' to read words inside this scan for copying & Universal Search"
               placeholderTextColor={colors.muted}
               multiline
               numberOfLines={3}
@@ -446,20 +591,43 @@ export default function ScanEditorScreen() {
 
         <View style={styles.saveStack}>
           <AppButton
-            label={busy ? 'Working...' : existing ? 'Save Changes' : 'Save Document'}
+            label={existing ? 'Save Changes' : 'Save Document'}
             icon="content-save-outline"
-            onPress={() => void saveDocument(false)}
+            onPress={handleSaveOnly}
             disabled={busy || pages.length === 0}
           />
           <AppButton
-            label={busy ? 'Exporting...' : 'Save & Export PDF (No Watermark)'}
+            label="Save & Export PDF (Size / Layout Options)"
             icon="file-pdf-box"
             variant="secondary"
-            onPress={() => void saveDocument(true)}
+            onPress={handleSaveAndOpenExport}
             disabled={busy || pages.length === 0}
           />
         </View>
       </ScrollView>
+
+      <PageMarkupModal
+        visible={markupOpen}
+        page={activePage}
+        savedSignatureSvg={savedSignatureSvg}
+        onSaveSignatureTemplate={(svg) => {
+          dispatch(setSavedSignatureSvg(svg));
+          showToast('Signature saved for reuse', 'success');
+        }}
+        onApplyAnnotations={handleApplyAnnotations}
+        onClose={() => setMarkupOpen(false)}
+      />
+
+      <ExportPdfSheet
+        visible={exportSheetDoc !== null}
+        doc={exportSheetDoc}
+        busy={busy}
+        onClose={() => {
+          setExportSheetDoc(null);
+          navigation.goBack();
+        }}
+        onExport={(quality, chosenLayout) => void handleExportConfirm(quality, chosenLayout)}
+      />
     </KeyboardAvoidingView>
   );
 }

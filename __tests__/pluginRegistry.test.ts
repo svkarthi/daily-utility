@@ -18,6 +18,7 @@ const mockState: RootState = {
       accessToken: null,
       lastSyncedAt: null,
     },
+    savedSignatureSvg: null,
   },
   places: {
     hydrated: true,
@@ -47,7 +48,9 @@ const mockState: RootState = {
         id: 'd1',
         title: 'Ramesh Rental Agreement',
         category: 'work',
+        layout: 'standard',
         notes: 'Signed copy',
+        ocrText: 'Monthly rent agreement Velachery',
         pages: [
           {
             id: 'pg1',

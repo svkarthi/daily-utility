@@ -1,28 +1,38 @@
 import { Image, Platform, StyleSheet, View, type ImageStyle, type StyleProp } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 
 import { radius, useTheme } from '@core/theme';
-import type { PageRotation, ScanFilter } from '../types';
+import type { PageAnnotation, PageRotation, ScanFilter } from '../types';
 import { getCssFilter } from '../utils/docUtils';
 
 type PagePreviewImageProps = {
   uri: string;
   filter: ScanFilter;
   rotation: PageRotation;
+  annotations?: PageAnnotation[];
   height?: number;
   style?: StyleProp<ImageStyle>;
 };
+
+export function SignatureOverlay({ svgMarkup }: { svgMarkup: string }) {
+  if (Platform.OS === 'web') {
+    const dataUri = `data:image/svg+xml;utf8,${encodeURIComponent(svgMarkup)}`;
+    return <Image source={{ uri: dataUri }} resizeMode="contain" style={styles.sigImg} />;
+  }
+  return <SvgXml xml={svgMarkup} width="100%" height="100%" />;
+}
 
 export default function PagePreviewImage({
   uri,
   filter,
   rotation,
+  annotations,
   height = 240,
   style,
 }: PagePreviewImageProps) {
   const { colors } = useTheme();
   const cssFilter = getCssFilter(filter);
 
-  // On web, apply crisp live CSS filter + rotation directly; on native, rotate via transform.
   const webFilterStyle =
     Platform.OS === 'web' && cssFilter !== 'none'
       ? ({ filter: cssFilter } as unknown as ImageStyle)
@@ -44,6 +54,30 @@ export default function PagePreviewImage({
         resizeMode="contain"
         style={[styles.image, webFilterStyle, rotateStyle, style]}
       />
+
+      {annotations && annotations.length > 0 ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {annotations.map((ann) => {
+            const boxStyle = {
+              position: 'absolute' as const,
+              left: `${ann.x * 100}%` as const,
+              top: `${ann.y * 100}%` as const,
+              width: `${ann.width * 100}%` as const,
+              height: `${ann.height * 100}%` as const,
+            };
+
+            if (ann.type === 'redact') {
+              return <View key={ann.id} style={[boxStyle, styles.redactBox]} />;
+            }
+
+            return (
+              <View key={ann.id} style={boxStyle}>
+                <SignatureOverlay svgMarkup={ann.svgMarkup} />
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -56,8 +90,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
   },
   image: {
+    width: '100%',
+    height: '100%',
+  },
+  redactBox: {
+    backgroundColor: '#000000',
+    borderRadius: 2,
+  },
+  sigImg: {
     width: '100%',
     height: '100%',
   },

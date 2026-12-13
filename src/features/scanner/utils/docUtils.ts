@@ -1,4 +1,47 @@
-import type { PageRotation, ScanFilter, ScannedDocument, ScannedPage } from '../types';
+import {
+  PDF_QUALITY_PRESETS,
+  type DocLayout,
+  type PageAnnotation,
+  type PageRotation,
+  type PdfQuality,
+  type ScanFilter,
+  type ScannedDocument,
+  type ScannedPage,
+} from '../types';
+
+export type SignatureStroke = {
+  color: string;
+  points: { x: number; y: number }[];
+};
+
+export function strokeToSvgPath(points: { x: number; y: number }[]): string {
+  if (points.length === 0) return '';
+  if (points.length === 1) {
+    const p = points[0];
+    return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)} L ${(p.x + 0.5).toFixed(1)} ${(p.y + 0.5).toFixed(1)}`;
+  }
+  return points
+    .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ');
+}
+
+export function buildSignatureSvg(
+  strokes: SignatureStroke[],
+  width: number,
+  height: number,
+): string {
+  const safeW = Math.max(1, Math.round(width));
+  const safeH = Math.max(1, Math.round(height));
+  const paths = strokes
+    .filter((s) => s.points.length > 0)
+    .map((s) => {
+      const d = strokeToSvgPath(s.points);
+      return `<path d="${d}" stroke="${s.color}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none" />`;
+    })
+    .join('');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${safeW} ${safeH}">${paths}</svg>`;
+}
 
 export function getCssFilter(filter: ScanFilter): string {
   switch (filter) {
@@ -12,8 +55,7 @@ export function getCssFilter(filter: ScanFilter): string {
 }
 
 export function nextRotation(current: PageRotation): PageRotation {
-  const next = ((current + 90) % 360) as PageRotation;
-  return next;
+  return ((current + 90) % 360) as PageRotation;
 }
 
 export function movePage<T>(list: T[], index: number, direction: 'left' | 'right'): T[] {
@@ -36,6 +78,15 @@ export function sanitizePdfFilename(title: string): string {
   return `${clean || 'Scanned_Document'}.pdf`;
 }
 
+export function estimatePdfSizeLabel(pageCount: number, quality: PdfQuality): string {
+  const preset = PDF_QUALITY_PRESETS[quality];
+  const totalKb = Math.max(40, pageCount * preset.approxKbPerPage);
+  if (totalKb >= 1024) {
+    return `~${(totalKb / 1024).toFixed(1)} MB`;
+  }
+  return `~${totalKb} KB`;
+}
+
 export function filterDocuments(
   docs: ScannedDocument[],
   query: string,
@@ -48,7 +99,9 @@ export function filterDocuments(
     if (categoryFilter !== 'all' && doc.category !== categoryFilter) return false;
     if (!normalized) return true;
 
-    const haystack = [doc.title, doc.notes ?? '', doc.category].join(' ').toLowerCase();
+    const haystack = [doc.title, doc.notes ?? '', doc.ocrText ?? '', doc.category]
+      .join(' ')
+      .toLowerCase();
     return haystack.includes(normalized);
   });
 }
@@ -61,30 +114,86 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function renderAnnotationHtml(ann: PageAnnotation): string {
+  const left = `${(ann.x * 100).toFixed(2)}%`;
+  const top = `${(ann.y * 100).toFixed(2)}%`;
+  const width = `${(ann.width * 100).toFixed(2)}%`;
+  const height = `${(ann.height * 100).toFixed(2)}%`;
+
+  if (ann.type === 'redact') {
+    return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:#000000;border-radius:2px;"></div>`;
+  }
+
+  const encodedSvg = encodeURIComponent(ann.svgMarkup);
+  return `<img src="data:image/svg+xml;utf8,${encodedSvg}" style="position:absolute;left:${left};top:${top};width:${width};height:${height};object-fit:contain;pointer-events:none;" />`;
+}
+
+function renderAnnotatedPageBlock(
+  page: ScannedPage,
+  dataUri: string,
+  cardMode: boolean,
+): string {
+  const cssFilter = getCssFilter(page.filter);
+  const transform = page.rotation ? `rotate(${page.rotation}deg)` : 'none';
+  const rotatedSideways = page.rotation === 90 || page.rotation === 270;
+
+  const imgStyle = [
+    cardMode
+      ? 'width: 100%; height: 100%; object-fit: contain;'
+      : rotatedSideways
+        ? 'max-width: 92vh; max-height: 92vw; object-fit: contain;'
+        : 'width: 100%; height: 100%; object-fit: contain;',
+    cssFilter !== 'none' ? `filter: ${cssFilter}; -webkit-filter: ${cssFilter};` : '',
+    transform !== 'none' ? `transform: ${transform};` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const annotationsHtml = (page.annotations ?? []).map(renderAnnotationHtml).join('');
+
+  return `<div class="${cardMode ? 'card-slot' : 'page-frame'}">
+    <img src="${dataUri}" style="${imgStyle}" />
+    ${annotationsHtml}
+  </div>`;
+}
+
 /**
- * Generates clean, watermark-free multi-page A4 HTML for expo-print PDF export.
+ * Generates clean, watermark-free A4 HTML for expo-print PDF export.
+ * Supports Standard (1 page/sheet) and ID Card Mode (Front + Back stacked on 1 A4 sheet),
+ * with baked-in redaction boxes, vector e-signatures, rotations, and enhance filters.
  */
 export function buildPdfHtml(
   doc: ScannedDocument,
   resolvedPages: { page: ScannedPage; dataUri: string }[],
+  overrideLayout?: DocLayout,
 ): string {
-  const pageBlocks = resolvedPages
-    .map(({ page, dataUri }) => {
-      const cssFilter = getCssFilter(page.filter);
-      const transform = page.rotation ? `rotate(${page.rotation}deg)` : 'none';
-      const rotatedSideways = page.rotation === 90 || page.rotation === 270;
-      const imgStyle = [
-        rotatedSideways ? 'max-width: 92vh; max-height: 92vw;' : 'max-width: 100%; max-height: 100%;',
-        'object-fit: contain;',
-        cssFilter !== 'none' ? `filter: ${cssFilter}; -webkit-filter: ${cssFilter};` : '',
-        transform !== 'none' ? `transform: ${transform};` : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
+  const layout: DocLayout = overrideLayout ?? doc.layout ?? 'standard';
+  let sectionsHtml = '';
 
-      return `<section class="page"><img src="${dataUri}" style="${imgStyle}" /></section>`;
-    })
-    .join('\n');
+  if (layout === 'idCard') {
+    const sheets: string[] = [];
+    for (let i = 0; i < resolvedPages.length; i += 2) {
+      const front = resolvedPages[i];
+      const back = resolvedPages[i + 1];
+      const frontHtml = renderAnnotatedPageBlock(front.page, front.dataUri, true);
+      const backHtml = back ? renderAnnotatedPageBlock(back.page, back.dataUri, true) : '';
+      sheets.push(
+        `<section class="page id-sheet">
+          <div class="id-label">FRONT</div>
+          ${frontHtml}
+          ${back ? `<div class="id-label">BACK</div>${backHtml}` : ''}
+        </section>`,
+      );
+    }
+    sectionsHtml = sheets.join('\n');
+  } else {
+    sectionsHtml = resolvedPages
+      .map(
+        ({ page, dataUri }) =>
+          `<section class="page">${renderAnnotatedPageBlock(page, dataUri, false)}</section>`,
+      )
+      .join('\n');
+  }
 
   return `<!doctype html>
 <html>
@@ -94,11 +203,12 @@ export function buildPdfHtml(
   <style>
     @page { size: A4; margin: 10mm; }
     * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; background: #ffffff; }
+    html, body { margin: 0; padding: 0; background: #ffffff; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
     .page {
       width: 100%;
       height: 100vh;
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
       page-break-after: always;
@@ -109,10 +219,41 @@ export function buildPdfHtml(
       page-break-after: auto;
       break-after: auto;
     }
+    .page-frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .id-sheet {
+      gap: 10px;
+      padding: 16px 24px;
+    }
+    .id-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      color: #64748b;
+    }
+    .card-slot {
+      position: relative;
+      width: 82%;
+      height: 41vh;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 6px;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
   </style>
 </head>
 <body>
-${pageBlocks}
+${sectionsHtml}
 </body>
 </html>`;
 }

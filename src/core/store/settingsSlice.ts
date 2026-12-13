@@ -18,6 +18,7 @@ export type SettingsState = {
   mapApp: MapAppPreference;
   themeMode: ThemeMode;
   cloudSync: CloudSyncSettings;
+  savedSignatureSvg: string | null;
 };
 
 const defaultCloud = getDefaultSupabaseConfig();
@@ -33,6 +34,7 @@ const initialState: SettingsState = {
     accessToken: null,
     lastSyncedAt: null,
   },
+  savedSignatureSvg: null,
 };
 
 const settingsSlice = createSlice({
@@ -68,6 +70,9 @@ const settingsSlice = createSlice({
       state.cloudSync.userId = null;
       state.cloudSync.accessToken = null;
     },
+    setSavedSignatureSvg(state, action: PayloadAction<string | null>) {
+      state.savedSignatureSvg = action.payload;
+    },
   },
 });
 
@@ -78,5 +83,6 @@ export const {
   setCloudSession,
   setLastSyncedAt,
   clearCloudSession,
+  setSavedSignatureSvg,
 } = settingsSlice.actions;
 export default settingsSlice.reducer;

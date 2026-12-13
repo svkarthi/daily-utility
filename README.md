@@ -14,10 +14,11 @@ A modular, commercial-grade React Native (Expo + TypeScript) suite of everyday m
   * **1-tap Navigate** (Google Maps or System Maps), **WhatsApp Share**, **Copy Coordinates**, and **Share Link**
 * **Doc Scanner Sub-App (`src/features/scanner/`):**
   * **Automatic paper corner detection & perspective de-warping** in native builds via Google ML Kit (Android) and Apple VisionKit (iOS), with automatic camera/gallery fallback on Web & Expo Go
-  * **Multi-page scanning** via camera or multi-select gallery import
-  * **Enhancement filters** (`Original`, `Crisp Doc`, `B&W`), 90° rotation, and page reordering
-  * **1-tap watermark-free A4 PDF export & share** (`expo-print` + `expo-sharing`)
-  * Offline SQLite storage, category folders (`IDs & Cards`, `Receipts`, `Bills & Tax`, `Medical`, `Work`, `Other`), and full integration with **Home Universal Search**
+  * **ID Card Mode (2-in-1):** Place Front & Back of an ID card neatly stacked on a single A4 PDF page
+  * **On-Device Offline OCR:** Extract printed text via `expo-text-extractor` (Google ML Kit / Apple Vision) on mobile and `tesseract.js` on Web — 1-tap Copy Text and searchable from Home Universal Search
+  * **E-Signature & Black-Out Redaction:** Draw and save your reusable vector signature once, stamp onto forms, and draw opaque black redaction boxes baked permanently into the exported PDF
+  * **PDF Quality / Size Control:** Choose **Small (<500 KB for portals)**, **Medium**, or **High (Print)** compression with watermark-free A4 PDF export & share (`expo-print` + `expo-sharing`)
+  * **Multi-page scanning** with enhancement filters (`Original`, `Crisp Doc`, `B&W`), 90° rotation, page reordering, and SQLite folder organization
 * **Production-Grade Persistence & Optional Sync:**
   * **SQLite (`expo-sqlite`)** on Android & iOS with WAL mode, indexes, and automatic migration from legacy AsyncStorage; **Browser Storage** adapter on Web
   * **JSON Backup Export & Validated Restore** in Settings

@@ -1,6 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
-import type { DocCategory, ScannedDocument, ScannedPage } from '../types';
+import type { DocCategory, DocLayout, ScannedDocument, ScannedPage } from '../types';
 
 export type DocumentsState = {
   items: ScannedDocument[];
@@ -18,7 +18,9 @@ export type AddDocumentInput = {
   id?: string;
   title: string;
   category: DocCategory;
+  layout?: DocLayout;
   notes?: string;
+  ocrText?: string;
   pages: ScannedPage[];
   isFavorite?: boolean;
 };
@@ -27,7 +29,9 @@ export type UpdateDocumentInput = {
   id: string;
   title: string;
   category: DocCategory;
+  layout?: DocLayout;
   notes?: string;
+  ocrText?: string;
   pages: ScannedPage[];
 };
 
@@ -46,7 +50,10 @@ const documentsSlice = createSlice({
         engine: 'sqlite' | 'localStorage' | 'memory';
       }>,
     ) {
-      state.items = action.payload.items;
+      state.items = action.payload.items.map((d) => ({
+        ...d,
+        layout: d.layout === 'idCard' ? 'idCard' : 'standard',
+      }));
       state.storageEngine = action.payload.engine;
       state.hydrated = true;
     },
@@ -57,7 +64,9 @@ const documentsSlice = createSlice({
         id: input.id ?? generateDocId(),
         title: input.title.trim(),
         category: input.category,
+        layout: input.layout ?? 'standard',
         notes: input.notes?.trim() || undefined,
+        ocrText: input.ocrText?.trim() || undefined,
         pages: input.pages,
         isFavorite: input.isFavorite ?? false,
         createdAt: now,
@@ -73,10 +82,22 @@ const documentsSlice = createSlice({
         ...existing,
         title: action.payload.title.trim(),
         category: action.payload.category,
+        layout: action.payload.layout ?? existing.layout ?? 'standard',
         notes: action.payload.notes?.trim() || undefined,
+        ocrText:
+          action.payload.ocrText !== undefined
+            ? action.payload.ocrText.trim() || undefined
+            : existing.ocrText,
         pages: action.payload.pages,
         updatedAt: new Date().toISOString(),
       };
+    },
+    setDocumentOcrText(state, action: PayloadAction<{ id: string; ocrText: string }>) {
+      const doc = state.items.find((d) => d.id === action.payload.id);
+      if (doc) {
+        doc.ocrText = action.payload.ocrText.trim() || undefined;
+        doc.updatedAt = new Date().toISOString();
+      }
     },
     deleteDocument(state, action: PayloadAction<string>) {
       state.items = state.items.filter((d) => d.id !== action.payload);
@@ -98,6 +119,7 @@ export const {
   hydrateDocuments,
   addDocument,
   updateDocument,
+  setDocumentOcrText,
   deleteDocument,
   toggleDocumentFavorite,
   clearAllDocuments,

@@ -4,7 +4,6 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Image,
   Platform,
@@ -20,11 +19,18 @@ import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
+import ExportPdfSheet from '../components/ExportPdfSheet';
 import type { ScannerStackParamList } from '../navigation/types';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
 import { isAutoCornerScannerAvailable } from '../services/scanImageService';
 import { toggleDocumentFavorite } from '../store/documentsSlice';
-import { DOC_CATEGORIES, getDocCategoryMeta, type ScannedDocument } from '../types';
+import {
+  DOC_CATEGORIES,
+  getDocCategoryMeta,
+  type DocLayout,
+  type PdfQuality,
+  type ScannedDocument,
+} from '../types';
 import { filterDocuments } from '../utils/docUtils';
 
 export default function ScannerListScreen() {
@@ -39,7 +45,8 @@ export default function ScannerListScreen() {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [exportDoc, setExportDoc] = useState<ScannedDocument | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
 
   const filtered = useMemo(
     () => filterDocuments(docs, search, categoryFilter, favoritesOnly),
@@ -54,15 +61,17 @@ export default function ScannerListScreen() {
     showToast(doc.isFavorite ? 'Removed from favorites' : 'Added to favorites ★', 'info');
   };
 
-  const handleQuickPdf = async (doc: ScannedDocument) => {
-    setExportingId(doc.id);
+  const handleRunExport = async (quality: PdfQuality, layout: DocLayout) => {
+    if (!exportDoc) return;
+    setExportBusy(true);
     try {
-      await exportDocumentAsPdf(doc);
+      await exportDocumentAsPdf(exportDoc, { quality, layout });
+      setExportDoc(null);
       showToast('Watermark-free PDF ready', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'PDF export failed', 'error');
     } finally {
-      setExportingId(null);
+      setExportBusy(false);
     }
   };
 
@@ -70,7 +79,6 @@ export default function ScannerListScreen() {
     const cat = getDocCategoryMeta(item.category);
     const catBg = isDark ? cat.darkTintBg : cat.tintBg;
     const coverUri = item.pages[0]?.uri;
-    const isExporting = exportingId === item.id;
 
     return (
       <Pressable
@@ -117,11 +125,25 @@ export default function ScannerListScreen() {
                     {item.pages.length} {item.pages.length === 1 ? 'page' : 'pages'}
                   </AppText>
                 </View>
+                {item.layout === 'idCard' ? (
+                  <View style={[styles.pageBadge, { backgroundColor: colors.primaryBg }]}>
+                    <AppText size={10} bold color={colors.primary}>
+                      2-in-1 ID
+                    </AppText>
+                  </View>
+                ) : null}
+                {item.ocrText ? (
+                  <View style={[styles.pageBadge, { backgroundColor: colors.successBg }]}>
+                    <AppText size={10} bold color={colors.success}>
+                      OCR
+                    </AppText>
+                  </View>
+                ) : null}
               </View>
 
-              {item.notes ? (
+              {item.notes || item.ocrText ? (
                 <AppText size={12} color={colors.muted} numberOfLines={1}>
-                  {item.notes}
+                  {item.notes || item.ocrText}
                 </AppText>
               ) : null}
             </View>
@@ -150,24 +172,17 @@ export default function ScannerListScreen() {
 
               <Pressable
                 accessibilityRole="button"
-                disabled={isExporting}
-                onPress={() => void handleQuickPdf(item)}
+                onPress={() => setExportDoc(item)}
                 style={({ pressed }) => [
                   styles.smallBtn,
                   { backgroundColor: colors.primary },
                   pressed && styles.pressed,
                 ]}
               >
-                {isExporting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <>
-                    <MaterialCommunityIcons name="file-pdf-box" size={16} color="#FFFFFF" />
-                    <AppText size={12} bold color="#FFFFFF">
-                      Export PDF
-                    </AppText>
-                  </>
-                )}
+                <MaterialCommunityIcons name="file-pdf-box" size={16} color="#FFFFFF" />
+                <AppText size={12} bold color="#FFFFFF">
+                  Export PDF
+                </AppText>
               </Pressable>
             </View>
           </View>
@@ -195,13 +210,25 @@ export default function ScannerListScreen() {
                 />
               ) : null}
               <AppButton
-                label={Platform.OS === 'web' ? 'Scan / Import Document Pages' : 'Import Gallery'}
+                label={Platform.OS === 'web' ? 'Import Pages' : 'Gallery'}
                 icon="file-image-plus-outline"
                 variant={Platform.OS === 'web' ? 'primary' : 'secondary'}
                 onPress={() => navigation.navigate('ScanEditor', { initialSource: 'library' })}
                 style={styles.flex}
               />
             </View>
+
+            <AppButton
+              label="ID Card Mode (Front + Back on 1 Page)"
+              icon="card-account-details-outline"
+              variant="secondary"
+              onPress={() =>
+                navigation.navigate('ScanEditor', {
+                  initialLayout: 'idCard',
+                  initialSource: Platform.OS === 'web' ? 'library' : 'camera',
+                })
+              }
+            />
 
             <View
               style={[
@@ -213,7 +240,7 @@ export default function ScannerListScreen() {
               <TextInput
                 value={search}
                 onChangeText={setSearch}
-                placeholder="Search scanned docs by title, notes, category..."
+                placeholder="Search title, notes, or OCR text inside scans..."
                 placeholderTextColor={colors.muted}
                 style={[styles.searchInput, { color: colors.text }]}
                 returnKeyType="search"
@@ -271,7 +298,7 @@ export default function ScannerListScreen() {
             </AppText>
             <AppText size={13} color={colors.muted} style={styles.centerText}>
               {docs.length === 0
-                ? 'Scan receipts, IDs, bills, or multi-page paperwork offline and export crisp watermark-free PDFs in 1 tap.'
+                ? 'Scan multi-page paperwork or 2-in-1 ID cards offline, extract searchable text (OCR), sign/redact, and export compressed watermark-free PDFs.'
                 : 'Try clearing your search or category filter.'}
             </AppText>
             {docs.length === 0 ? (
@@ -288,6 +315,14 @@ export default function ScannerListScreen() {
             ) : null}
           </Card>
         }
+      />
+
+      <ExportPdfSheet
+        visible={exportDoc !== null}
+        doc={exportDoc}
+        busy={exportBusy}
+        onClose={() => setExportDoc(null)}
+        onExport={(quality, layout) => void handleRunExport(quality, layout)}
       />
     </View>
   );

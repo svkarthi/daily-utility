@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -11,11 +12,17 @@ import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
+import ExportPdfSheet from '../components/ExportPdfSheet';
 import PagePreviewImage from '../components/PagePreviewImage';
 import type { ScannerStackParamList } from '../navigation/types';
+import { extractTextFromPages } from '../services/ocrService';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
-import { deleteDocument, toggleDocumentFavorite } from '../store/documentsSlice';
-import { getDocCategoryMeta } from '../types';
+import {
+  deleteDocument,
+  setDocumentOcrText,
+  toggleDocumentFavorite,
+} from '../store/documentsSlice';
+import { getDocCategoryMeta, type DocLayout, type PdfQuality } from '../types';
 
 export default function DocumentDetailScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ScannerStackParamList>>();
@@ -28,7 +35,10 @@ export default function DocumentDetailScreen() {
   const doc = useAppSelector((s) =>
     s.documents.items.find((d) => d.id === route.params.documentId),
   );
+  const [exportSheetOpen, setExportSheetOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   if (!doc) {
@@ -53,16 +63,42 @@ export default function DocumentDetailScreen() {
     showToast(doc.isFavorite ? 'Removed from favorites' : 'Added to favorites ★', 'info');
   };
 
-  const handleExportPdf = async () => {
+  const handleRunExport = async (quality: PdfQuality, layout: DocLayout) => {
     setExporting(true);
     try {
-      await exportDocumentAsPdf(doc);
+      await exportDocumentAsPdf(doc, { quality, layout });
+      setExportSheetOpen(false);
       showToast('Watermark-free PDF ready', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'PDF export failed', 'error');
     } finally {
       setExporting(false);
     }
+  };
+
+  const handleRunOcr = async () => {
+    setOcrBusy(true);
+    setOcrStatus('Starting offline OCR...');
+    try {
+      const text = await extractTextFromPages(doc.pages, (_pct, status) => setOcrStatus(status));
+      if (!text) {
+        showToast('No readable text detected on these pages', 'info');
+      } else {
+        dispatch(setDocumentOcrText({ id: doc.id, ocrText: text }));
+        showToast('Text extracted & indexed for search', 'success');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'OCR failed', 'error');
+    } finally {
+      setOcrBusy(false);
+      setOcrStatus('');
+    }
+  };
+
+  const handleCopyOcrText = async () => {
+    if (!doc.ocrText) return;
+    await Clipboard.setStringAsync(doc.ocrText);
+    showToast('Copied extracted text to clipboard', 'success');
   };
 
   const handleConfirmDelete = () => {
@@ -92,17 +128,20 @@ export default function DocumentDetailScreen() {
                   {cat.label}
                 </AppText>
               </View>
+              {doc.layout === 'idCard' ? (
+                <View style={[styles.catBadge, { backgroundColor: colors.primaryBg }]}>
+                  <AppText size={11} bold color={colors.primary}>
+                    ID Card 2-in-1
+                  </AppText>
+                </View>
+              ) : null}
               <AppText size={12} color={colors.muted}>
                 {doc.pages.length} {doc.pages.length === 1 ? 'page' : 'pages'} ·{' '}
                 {formatSavedDate(doc.createdAt)}
               </AppText>
             </View>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={handleToggleFavorite}
-            hitSlop={10}
-          >
+          <Pressable accessibilityRole="button" onPress={handleToggleFavorite} hitSlop={10}>
             <MaterialCommunityIcons
               name={doc.isFavorite ? 'star' : 'star-outline'}
               size={28}
@@ -121,38 +160,105 @@ export default function DocumentDetailScreen() {
         ) : null}
 
         <AppButton
-          label={exporting ? 'Generating PDF...' : 'Export & Share PDF (No Watermark)'}
+          label="Export & Share PDF (Quality & Layout)"
           icon="file-pdf-box"
-          onPress={() => void handleExportPdf()}
-          disabled={exporting}
+          onPress={() => setExportSheetOpen(true)}
         />
+      </Card>
+
+      {/* Offline On-Device OCR Card */}
+      <Card style={styles.ocrCard}>
+        <View style={styles.rowBetween}>
+          <View style={styles.ocrTitleRow}>
+            <MaterialCommunityIcons name="text-recognition" size={20} color={colors.primary} />
+            <AppText bold size={15} color={colors.primaryDark}>
+              Extracted Text (Offline OCR)
+            </AppText>
+          </View>
+          {doc.ocrText ? (
+            <Pressable
+              onPress={() => void handleCopyOcrText()}
+              style={[styles.copyPill, { backgroundColor: colors.primaryBg }]}
+            >
+              <MaterialCommunityIcons name="content-copy" size={14} color={colors.primary} />
+              <AppText size={12} bold color={colors.primary}>
+                Copy
+              </AppText>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {doc.ocrText ? (
+          <>
+            <View style={[styles.ocrBox, { backgroundColor: colors.surface }]}>
+              <AppText size={13} color={colors.text} selectable>
+                {doc.ocrText}
+              </AppText>
+            </View>
+            <AppButton
+              label={ocrBusy ? ocrStatus || 'Re-scanning...' : 'Re-run Offline OCR'}
+              icon="refresh"
+              variant="secondary"
+              disabled={ocrBusy}
+              onPress={() => void handleRunOcr()}
+            />
+          </>
+        ) : (
+          <>
+            <AppText size={13} color={colors.muted}>
+              Extract printed text offline so you can copy numbers/details and search this scan from Home Universal Search.
+            </AppText>
+            <AppButton
+              label={ocrBusy ? ocrStatus || 'Recognizing text...' : 'Extract Text Offline (OCR)'}
+              icon="text-recognition"
+              variant="secondary"
+              disabled={ocrBusy}
+              onPress={() => void handleRunOcr()}
+            />
+          </>
+        )}
       </Card>
 
       {/* Full Page Viewer */}
       <View style={styles.pagesSection}>
         <AppText size={12} bold color={colors.muted}>
-          PAGES ({doc.pages.length})
+          {doc.layout === 'idCard' ? 'ID CARD SIDES' : 'PAGES'} ({doc.pages.length})
         </AppText>
         {doc.pages.map((page, index) => (
           <Card key={page.id} style={styles.pageCard}>
             <View style={styles.pageHeader}>
               <AppText semibold size={13} color={colors.primaryDark}>
-                Page {index + 1} of {doc.pages.length}
+                {doc.layout === 'idCard' && index < 2
+                  ? index === 0
+                    ? 'Front Side'
+                    : 'Back Side'
+                  : `Page ${index + 1} of ${doc.pages.length}`}
               </AppText>
-              <Chip
-                label={
-                  page.filter === 'document'
-                    ? 'Crisp Doc'
-                    : page.filter === 'bw'
-                      ? 'B&W'
-                      : 'Original'
-                }
-              />
+              <View style={styles.chipRow}>
+                {page.annotations && page.annotations.length > 0 ? (
+                  <Chip
+                    label={`${page.annotations.length} markup`}
+                    icon="draw-pen"
+                    color={colors.primary}
+                    bg={colors.primaryBg}
+                  />
+                ) : null}
+                <Chip
+                  label={
+                    page.filter === 'document'
+                      ? 'Crisp Doc'
+                      : page.filter === 'bw'
+                        ? 'B&W'
+                        : 'Original'
+                  }
+                />
+              </View>
             </View>
             <PagePreviewImage
               uri={page.uri}
               filter={page.filter}
               rotation={page.rotation}
+              annotations={page.annotations}
               height={340}
             />
           </Card>
@@ -161,8 +267,8 @@ export default function DocumentDetailScreen() {
 
       <View style={styles.actionStack}>
         <AppButton
-          label="Edit / Add Pages"
-          icon="pencil-outline"
+          label="Edit / Sign / Redact Pages"
+          icon="draw-pen"
           variant="secondary"
           onPress={() => navigation.navigate('ScanEditor', { documentId: doc.id })}
         />
@@ -173,6 +279,14 @@ export default function DocumentDetailScreen() {
           onPress={() => setConfirmDeleteOpen(true)}
         />
       </View>
+
+      <ExportPdfSheet
+        visible={exportSheetOpen}
+        doc={doc}
+        busy={exporting}
+        onClose={() => setExportSheetOpen(false)}
+        onExport={(quality, layout) => void handleRunExport(quality, layout)}
+      />
 
       <ConfirmSheet
         visible={confirmDeleteOpen}
@@ -208,12 +322,35 @@ const styles = StyleSheet.create({
     padding: 10,
     borderRadius: radius.sm,
   },
+  ocrCard: { gap: spacing.sm },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  ocrTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  copyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  ocrBox: {
+    padding: 12,
+    borderRadius: radius.sm,
+    maxHeight: 180,
+  },
   pagesSection: { gap: spacing.sm },
   pageCard: { gap: spacing.sm },
   pageHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
+  chipRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   actionStack: { gap: spacing.sm },
 });

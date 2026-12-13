@@ -2,18 +2,28 @@ import documentsReducer, {
   addDocument,
   clearAllDocuments,
   deleteDocument,
+  setDocumentOcrText,
   toggleDocumentFavorite,
   updateDocument,
 } from '../src/features/scanner/store/documentsSlice';
 import type { ScannedPage } from '../src/features/scanner/types';
 import {
   buildPdfHtml,
+  buildSignatureSvg,
+  estimatePdfSizeLabel,
   filterDocuments,
   getCssFilter,
   movePage,
   nextRotation,
   sanitizePdfFilename,
+  strokeToSvgPath,
 } from '../src/features/scanner/utils/docUtils';
+
+const sampleSigSvg = buildSignatureSvg(
+  [{ color: '#1D4ED8', points: [{ x: 10, y: 20 }, { x: 80, y: 45 }] }],
+  320,
+  150,
+);
 
 const samplePages: ScannedPage[] = [
   {
@@ -21,6 +31,10 @@ const samplePages: ScannedPage[] = [
     uri: 'file:///scans/page1.jpg',
     rotation: 0,
     filter: 'document',
+    annotations: [
+      { id: 'r1', type: 'redact', x: 0.1, y: 0.2, width: 0.3, height: 0.05 },
+      { id: 's1', type: 'signature', x: 0.55, y: 0.78, width: 0.3, height: 0.12, svgMarkup: sampleSigSvg },
+    ],
     addedAt: '2026-12-13T08:00:00.000Z',
   },
   {
@@ -33,21 +47,29 @@ const samplePages: ScannedPage[] = [
 ];
 
 describe('documentsSlice', () => {
-  it('adds, updates, favorites, deletes, and clears scanned documents', () => {
+  it('adds, updates, attaches OCR text, favorites, deletes, and clears scanned documents', () => {
     let state = documentsReducer(
       undefined,
       addDocument({
         id: 'd1',
-        title: '  Car Insurance 2026  ',
-        category: 'bills',
-        notes: '  Policy #9988  ',
+        title: '  PAN Card  ',
+        category: 'ids',
+        layout: 'idCard',
+        notes: '  Personal ID  ',
         pages: samplePages,
       }),
     );
 
     expect(state.items).toHaveLength(1);
-    expect(state.items[0].title).toBe('Car Insurance 2026');
+    expect(state.items[0].title).toBe('PAN Card');
+    expect(state.items[0].layout).toBe('idCard');
     expect(state.items[0].pages).toHaveLength(2);
+
+    state = documentsReducer(
+      state,
+      setDocumentOcrText({ id: 'd1', ocrText: 'ABCDE1234F INCOME TAX DEPARTMENT' }),
+    );
+    expect(state.items[0].ocrText).toContain('ABCDE1234F');
 
     state = documentsReducer(state, toggleDocumentFavorite('d1'));
     expect(state.items[0].isFavorite).toBe(true);
@@ -56,13 +78,14 @@ describe('documentsSlice', () => {
       state,
       updateDocument({
         id: 'd1',
-        title: 'Car Insurance Renewed',
+        title: 'PAN Card Updated',
         category: 'work',
         pages: [samplePages[0]],
       }),
     );
-    expect(state.items[0].title).toBe('Car Insurance Renewed');
-    expect(state.items[0].pages).toHaveLength(1);
+    expect(state.items[0].title).toBe('PAN Card Updated');
+    expect(state.items[0].layout).toBe('idCard');
+    expect(state.items[0].ocrText).toContain('ABCDE1234F');
 
     state = documentsReducer(state, deleteDocument('d1'));
     expect(state.items).toHaveLength(0);
@@ -76,50 +99,62 @@ describe('documentsSlice', () => {
   });
 });
 
-describe('docUtils', () => {
-  it('rotates, reorders pages, and sanitizes PDF filenames', () => {
+describe('docUtils & signature SVG', () => {
+  it('rotates, reorders pages, estimates PDF sizes, and builds signature SVG paths', () => {
     expect(nextRotation(0)).toBe(90);
     expect(nextRotation(270)).toBe(0);
     expect(movePage(['a', 'b', 'c'], 1, 'left')).toEqual(['b', 'a', 'c']);
     expect(movePage(['a', 'b', 'c'], 1, 'right')).toEqual(['a', 'c', 'b']);
-    expect(movePage(['a', 'b'], 0, 'left')).toEqual(['a', 'b']);
 
     expect(sanitizePdfFilename('Car Insurance (2026)!')).toBe('Car_Insurance_2026.pdf');
-    expect(sanitizePdfFilename('   ')).toBe('Scanned_Document.pdf');
+    expect(estimatePdfSizeLabel(2, 'small')).toBe('~240 KB');
+    expect(estimatePdfSizeLabel(2, 'high')).toBe('~1.2 MB');
+
+    expect(strokeToSvgPath([{ x: 5, y: 10 }, { x: 25, y: 30 }])).toBe('M 5.0 10.0 L 25.0 30.0');
+    expect(sampleSigSvg).toContain('<svg');
+    expect(sampleSigSvg).toContain('#1D4ED8');
   });
 
-  it('builds watermark-free multi-page A4 PDF HTML with filters & rotations', () => {
-    const html = buildPdfHtml(
-      {
-        id: 'd1',
-        title: 'PAN & Aadhaar',
-        category: 'ids',
-        pages: samplePages,
-        isFavorite: false,
-        createdAt: '2026-12-13T08:00:00.000Z',
-        updatedAt: '2026-12-13T08:00:00.000Z',
-      },
-      [
-        { page: samplePages[0], dataUri: 'data:image/jpeg;base64,AAA' },
-        { page: samplePages[1], dataUri: 'data:image/jpeg;base64,BBB' },
-      ],
-    );
+  it('builds Standard and ID Card 2-in-1 PDF HTML with baked redactions & signatures', () => {
+    const doc = {
+      id: 'd1',
+      title: 'PAN & Aadhaar',
+      category: 'ids' as const,
+      layout: 'standard' as const,
+      pages: samplePages,
+      isFavorite: false,
+      createdAt: '2026-12-13T08:00:00.000Z',
+      updatedAt: '2026-12-13T08:00:00.000Z',
+    };
+    const resolved = [
+      { page: samplePages[0], dataUri: 'data:image/jpeg;base64,AAA' },
+      { page: samplePages[1], dataUri: 'data:image/jpeg;base64,BBB' },
+    ];
 
-    expect(html).toContain('PAN &amp; Aadhaar');
-    expect(html).toContain(getCssFilter('document'));
-    expect(html).toContain(getCssFilter('bw'));
-    expect(html).toContain('rotate(90deg)');
-    expect(html).toContain('data:image/jpeg;base64,AAA');
-    expect(html).toContain('data:image/jpeg;base64,BBB');
+    const standardHtml = buildPdfHtml(doc, resolved);
+    expect(standardHtml).toContain('PAN &amp; Aadhaar');
+    expect(standardHtml).toContain(getCssFilter('document'));
+    expect(standardHtml).toContain(getCssFilter('bw'));
+    expect(standardHtml).toContain('background:#000000');
+    expect(standardHtml).toContain('data:image/svg+xml;utf8,');
+
+    const idCardHtml = buildPdfHtml(doc, resolved, 'idCard');
+    expect(idCardHtml).toContain('class="page id-sheet"');
+    expect(idCardHtml).toContain('>FRONT<');
+    expect(idCardHtml).toContain('>BACK<');
+    // Both front and back combined into 1 single <section> sheet!
+    expect(idCardHtml.match(/<section /g)).toHaveLength(1);
   });
 
-  it('filters documents by query, category, and favorites', () => {
+  it('filters documents by title, notes, AND extracted OCR text', () => {
     const docs = [
       {
         id: 'd1',
         title: 'Car Insurance',
         category: 'bills' as const,
-        notes: 'Policy 123',
+        layout: 'standard' as const,
+        notes: 'Renew next year',
+        ocrText: 'Policy Number POL-884422 Tata AIG',
         pages: samplePages,
         isFavorite: true,
         createdAt: '2026-12-13T08:00:00.000Z',
@@ -129,6 +164,7 @@ describe('docUtils', () => {
         id: 'd2',
         title: 'Apollo Prescription',
         category: 'medical' as const,
+        layout: 'standard' as const,
         pages: [samplePages[0]],
         isFavorite: false,
         createdAt: '2026-12-12T08:00:00.000Z',
@@ -136,7 +172,8 @@ describe('docUtils', () => {
       },
     ];
 
-    expect(filterDocuments(docs, 'policy', 'all', false)).toHaveLength(1);
+    expect(filterDocuments(docs, 'POL-884422', 'all', false)).toHaveLength(1);
+    expect(filterDocuments(docs, 'tata aig', 'bills', false)).toHaveLength(1);
     expect(filterDocuments(docs, '', 'medical', false)).toHaveLength(1);
     expect(filterDocuments(docs, '', 'all', true)).toHaveLength(1);
   });

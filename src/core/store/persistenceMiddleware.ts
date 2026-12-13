@@ -14,6 +14,7 @@ import {
   addDocument,
   clearAllDocuments,
   deleteDocument,
+  setDocumentOcrText,
   toggleDocumentFavorite,
   updateDocument,
 } from '../../features/scanner/store/documentsSlice';
@@ -85,7 +86,7 @@ persistenceMiddleware.startListening({
 
 // --- Doc Scanner write-through ---
 persistenceMiddleware.startListening({
-  matcher: isAnyOf(addDocument, updateDocument, toggleDocumentFavorite),
+  matcher: isAnyOf(addDocument, updateDocument, toggleDocumentFavorite, setDocumentOcrText),
   effect: async (action, api) => {
     try {
       const state = api.getState() as RootState;
