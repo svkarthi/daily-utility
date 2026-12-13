@@ -5,6 +5,7 @@ import type { RootState } from '@core/store';
 export type PluginRouteTarget =
   | { route: 'Places'; params?: RootStackParamList['Places'] }
   | { route: 'Scanner'; params?: RootStackParamList['Scanner'] }
+  | { route: 'Snaps'; params?: RootStackParamList['Snaps'] }
   | { route: 'Settings' };
 
 export type PluginQuickAction = {

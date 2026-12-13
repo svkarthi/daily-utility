@@ -51,6 +51,8 @@ export default function HomeScreen() {
       navigation.navigate('Places', target.params);
     } else if (target.route === 'Scanner') {
       navigation.navigate('Scanner', target.params);
+    } else if (target.route === 'Snaps') {
+      navigation.navigate('Snaps', target.params);
     } else {
       navigation.navigate('Settings');
     }

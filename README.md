@@ -19,6 +19,10 @@ A modular, commercial-grade React Native (Expo + TypeScript) suite of everyday m
   * **E-Signature & Black-Out Redaction:** Draw and save your reusable vector signature once, stamp onto forms, and draw opaque black redaction boxes baked permanently into the exported PDF
   * **PDF Quality / Size Control:** Choose **Small (<500 KB for portals)**, **Medium**, or **High (Print)** compression with watermark-free A4 PDF export & share (`expo-print` + `expo-sharing`)
   * **Multi-page scanning** with enhancement filters (`Original`, `Crisp Doc`, `B&W`), 90° rotation, page reordering, and SQLite folder organization
+* **Snap Vault Sub-App (`src/features/snaps/`):**
+  * **Screenshots & Photos Organizer:** Batch-import screenshots or capture photos into permanent local storage with a responsive visual grid
+  * **Smart Collections & `#tags`:** Organize UPI payment proofs, tickets/PNRs, Wi-Fi codes, shopping finds, and ideas with favorites and popular tag pills
+  * **Offline OCR Search:** Extract text inside screenshots (UTR numbers, PNRs, passwords) with 1-tap Copy and cross-app **Home Universal Search**
 * **Production-Grade Persistence & Optional Sync:**
   * **SQLite (`expo-sqlite`)** on Android & iOS with WAL mode, indexes, and automatic migration from legacy AsyncStorage; **Browser Storage** adapter on Web
   * **JSON Backup Export & Validated Restore** in Settings

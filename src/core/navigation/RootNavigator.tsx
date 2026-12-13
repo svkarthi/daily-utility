@@ -12,6 +12,7 @@ import { Pressable } from 'react-native';
 
 import PlacesNavigator from '../../features/places/navigation/PlacesNavigator';
 import ScannerNavigator from '../../features/scanner/navigation/ScannerNavigator';
+import SnapsNavigator from '../../features/snaps/navigation/SnapsNavigator';
 import HomeScreen from '../screens/HomeScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import { useTheme } from '../theme';
@@ -40,6 +41,14 @@ const linking: LinkingOptions<RootStackParamList> = {
           ScannerList: '',
           ScanEditor: 'new',
           DocumentDetail: ':documentId',
+        },
+      },
+      Snaps: {
+        path: 'snaps',
+        screens: {
+          SnapsGrid: '',
+          SaveSnap: 'new',
+          SnapDetail: ':snapId',
         },
       },
     },
@@ -91,6 +100,7 @@ export default function RootNavigator() {
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
         <Stack.Screen name="Places" component={PlacesNavigator} options={{ headerShown: false }} />
         <Stack.Screen name="Scanner" component={ScannerNavigator} options={{ headerShown: false }} />
+        <Stack.Screen name="Snaps" component={SnapsNavigator} options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

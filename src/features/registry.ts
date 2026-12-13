@@ -7,6 +7,7 @@ import type {
 import type { RootState } from '@core/store';
 import { placesPlugin } from './places/plugin';
 import { scannerPlugin } from './scanner/plugin';
+import { snapsPlugin } from './snaps/plugin';
 
 /**
  * All utility sub-apps registered in the Daily Utility suite.
@@ -16,16 +17,7 @@ import { scannerPlugin } from './scanner/plugin';
 export const SUB_APPS: SubAppPlugin[] = [
   placesPlugin,
   scannerPlugin,
-  {
-    id: 'quick-notes',
-    icon: 'note-text-outline',
-    tint: '#7C3AED',
-    tintBg: '#EDE9FE',
-    darkTintBg: '#322059',
-    title: 'Quick Notes',
-    description: 'Fast offline notes, checklists & daily reminders',
-    route: null,
-  },
+  snapsPlugin,
   {
     id: 'service-book',
     icon: 'account-wrench-outline',

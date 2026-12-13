@@ -13,9 +13,11 @@ import {
 
 import places, { hydratePlaces } from '../../features/places/store/placesSlice';
 import documents, { hydrateDocuments } from '../../features/scanner/store/documentsSlice';
+import snaps, { hydrateSnaps } from '../../features/snaps/store/snapsSlice';
 import { captureError } from '../monitoring/sentry';
 import { documentsDriver } from '../storage/documentsDriver';
 import { placesDriver } from '../storage/placesDriver';
+import { snapsDriver } from '../storage/snapsDriver';
 import { persistenceMiddleware } from './persistenceMiddleware';
 import settings from './settingsSlice';
 
@@ -23,6 +25,7 @@ export const rootReducer = combineReducers({
   settings,
   places,
   documents,
+  snaps,
 });
 
 const persistedReducer = persistReducer(
@@ -64,6 +67,13 @@ export async function bootstrapLocalDatabases(): Promise<void> {
       .catch((err) => {
         captureError(err, 'storage.documents.bootstrap');
         store.dispatch(hydrateDocuments({ items: [], engine: documentsDriver.engine }));
+      }),
+    snapsDriver
+      .loadAll()
+      .then((items) => store.dispatch(hydrateSnaps({ items, engine: snapsDriver.engine })))
+      .catch((err) => {
+        captureError(err, 'storage.snaps.bootstrap');
+        store.dispatch(hydrateSnaps({ items: [], engine: snapsDriver.engine }));
       }),
   ]);
 }
