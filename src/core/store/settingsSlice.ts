@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
+import { getDefaultGoogleClientIds } from '../sync/googleDriveBackup';
 import { getDefaultSupabaseConfig } from '../sync/supabaseSync';
 import type { ThemeMode } from '../theme';
 
@@ -20,15 +21,26 @@ export type SecuritySettings = {
   fallbackPin: string | null;
 };
 
+export type GoogleDriveSettings = {
+  webClientId: string;
+  androidClientId: string;
+  iosClientId: string;
+  userEmail: string | null;
+  accessToken: string | null;
+  lastBackedUpAt: string | null;
+};
+
 export type SettingsState = {
   mapApp: MapAppPreference;
   themeMode: ThemeMode;
   cloudSync: CloudSyncSettings;
+  googleDrive: GoogleDriveSettings;
   security: SecuritySettings;
   savedSignatureSvg: string | null;
 };
 
 const defaultCloud = getDefaultSupabaseConfig();
+const defaultGoogle = getDefaultGoogleClientIds();
 
 const initialState: SettingsState = {
   mapApp: 'google',
@@ -41,6 +53,14 @@ const initialState: SettingsState = {
     accessToken: null,
     lastSyncedAt: null,
     pendingDeletedPlaceIds: [],
+  },
+  googleDrive: {
+    webClientId: defaultGoogle.webClientId,
+    androidClientId: defaultGoogle.androidClientId,
+    iosClientId: defaultGoogle.iosClientId,
+    userEmail: null,
+    accessToken: null,
+    lastBackedUpAt: null,
   },
   security: {
     lockEnabled: false,
@@ -103,6 +123,38 @@ const settingsSlice = createSlice({
     setSavedSignatureSvg(state, action: PayloadAction<string | null>) {
       state.savedSignatureSvg = action.payload;
     },
+    setGoogleClientIds(
+      state,
+      action: PayloadAction<{ webClientId: string; androidClientId: string; iosClientId: string }>,
+    ) {
+      if (!state.googleDrive) {
+        state.googleDrive = { ...initialState.googleDrive };
+      }
+      state.googleDrive.webClientId = action.payload.webClientId.trim();
+      state.googleDrive.androidClientId = action.payload.androidClientId.trim();
+      state.googleDrive.iosClientId = action.payload.iosClientId.trim();
+    },
+    setGoogleDriveSession(
+      state,
+      action: PayloadAction<{ accessToken: string; userEmail: string | null }>,
+    ) {
+      if (!state.googleDrive) {
+        state.googleDrive = { ...initialState.googleDrive };
+      }
+      state.googleDrive.accessToken = action.payload.accessToken;
+      state.googleDrive.userEmail = action.payload.userEmail;
+    },
+    setGoogleLastBackedUpAt(state, action: PayloadAction<string>) {
+      if (!state.googleDrive) {
+        state.googleDrive = { ...initialState.googleDrive };
+      }
+      state.googleDrive.lastBackedUpAt = action.payload;
+    },
+    clearGoogleDriveSession(state) {
+      if (!state.googleDrive) return;
+      state.googleDrive.accessToken = null;
+      state.googleDrive.userEmail = null;
+    },
   },
 });
 
@@ -117,5 +169,9 @@ export const {
   clearCloudSession,
   setAppLock,
   setSavedSignatureSvg,
+  setGoogleClientIds,
+  setGoogleDriveSession,
+  setGoogleLastBackedUpAt,
+  clearGoogleDriveSession,
 } = settingsSlice.actions;
 export default settingsSlice.reducer;

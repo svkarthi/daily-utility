@@ -28,6 +28,7 @@ A modular, commercial-grade React Native (Expo + TypeScript) suite of everyday m
   * **SQLite (`expo-sqlite`)** on Android & iOS with WAL mode, indexes, automatic schema migrations, and automatic disk image cleanup on delete/clear; **Browser Storage** adapter on Web
   * **Full-Suite JSON Backup & Validated Restore** (`places` + `documents` + `snaps`) in Settings
   * **Full-Screen Zoomable Lightbox** (`1× / 2× / 3×` zoom + double-tap) across scanned pages, screenshots, and landmark photos
+  * **Google Drive Private Backup (Free):** 1-tap Sign in with Google (`expo-auth-session`) backing up and restoring your entire suite (`places`, `documents`, `snaps`) inside your own private hidden Google Drive `appDataFolder` — \$0 forever
   * **Optional Supabase Cloud Sync** (Last-Write-Wins merge + delete tombstones + ready-to-apply `supabase/schema.sql` with RLS)
 * **Android Home Screen Widget & Deep Links:**
   * Custom `dailyutility://places/save` deep link + Expo Config Plugin (`plugins/withQuickPinWidget.js`) generating a native Android **"Pin Current Spot"** widget on prebuild.

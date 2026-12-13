@@ -71,13 +71,16 @@
         OCR servers.
       </p>
 
-      <h2>4. Optional User-Configured Cloud Sync &amp; Crash Reporting</h2>
+      <h2>4. Optional Google Drive Backup &amp; Cloud Sync</h2>
       <p>
-        Daily Utility works 100% offline without an account. If you voluntarily configure your
-        own Supabase project credentials in Settings and sign in, your synced records are
-        transmitted directly over HTTPS to that Supabase project. If crash monitoring (Sentry)
-        is enabled in a build, anonymized crash stack traces may be transmitted solely to fix
-        application crashes.
+        Daily Utility works 100% offline without an account. If you choose to sign in with
+        <strong>Google Drive Backup</strong>, the App requests only the restricted
+        <code>drive.appdata</code> scope, storing a private backup file inside your own hidden
+        Google Drive app folder — the App can never see, read, or modify your personal Google
+        Drive files. Similarly, if you voluntarily configure your own Supabase project
+        credentials in Settings, synced records are transmitted directly over HTTPS to that
+        Supabase project. If crash monitoring (Sentry) is enabled in a build, anonymized crash
+        stack traces may be transmitted solely to fix application crashes.
       </p>
 
       <h2>5. Data Export &amp; Deletion</h2>

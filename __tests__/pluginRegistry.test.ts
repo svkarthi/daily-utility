@@ -19,6 +19,14 @@ const mockState: RootState = {
       lastSyncedAt: null,
       pendingDeletedPlaceIds: [],
     },
+    googleDrive: {
+      webClientId: '',
+      androidClientId: '',
+      iosClientId: '',
+      userEmail: null,
+      accessToken: null,
+      lastBackedUpAt: null,
+    },
     security: {
       lockEnabled: false,
       fallbackPin: null,

@@ -26,6 +26,7 @@ import {
 } from '../../features/snaps/store/snapsSlice';
 import { parseSuiteBackup, serializeSuiteBackup } from '../backup/suiteBackup';
 import { BottomSheetModal, ConfirmSheet } from '../components/BottomSheetModal';
+import { GoogleDriveBackupCard } from '../components/GoogleDriveBackupCard';
 import { useToast } from '../components/ToastProvider';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '../components/ui';
 import { captureError, isMonitoringEnabled } from '../monitoring/sentry';
@@ -394,6 +395,9 @@ export default function SettingsScreen() {
           />
         </View>
       </Card>
+
+      {/* Google Drive Private Backup (Free) */}
+      <GoogleDriveBackupCard />
 
       {/* Cloud Sync (Optional Supabase) */}
       <Card style={styles.section}>
