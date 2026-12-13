@@ -4,30 +4,85 @@ import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 
 import type { ScannedPage } from '../types';
+import {
+  isAutoCornerScannerAvailable,
+  scanWithAutoCornerDetection,
+} from './nativeScanner';
 
 export type ScanSource = 'camera' | 'library';
+
+export type CaptureScanResult = {
+  pages: ScannedPage[];
+  usedAutoCornerDetection: boolean;
+};
+
+export { isAutoCornerScannerAvailable };
 
 function makePageId(): string {
   return `page_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function normalizeFileUri(uri: string): string {
+  if (
+    uri.startsWith('file://') ||
+    uri.startsWith('content://') ||
+    uri.startsWith('data:') ||
+    uri.startsWith('http://') ||
+    uri.startsWith('https://')
+  ) {
+    return uri;
+  }
+  return `file://${uri}`;
+}
+
 async function persistNativeFile(uri: string): Promise<string> {
+  const normalized = normalizeFileUri(uri);
   try {
     const docsDir = new Directory(Paths.document, 'scanned-docs');
     if (!docsDir.exists) {
       docsDir.create({ intermediates: true });
     }
-    const ext = uri.split('.').pop()?.split('?')[0] || 'jpg';
-    const dest = new File(docsDir, `scan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`);
-    const src = new File(uri);
+    const ext = normalized.split('.').pop()?.split('?')[0] || 'jpg';
+    const dest = new File(
+      docsDir,
+      `scan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`,
+    );
+    const src = new File(normalized);
     src.copy(dest);
     return dest.uri;
   } catch {
-    return uri;
+    return normalized;
   }
 }
 
-export async function captureScanPages(source: ScanSource): Promise<ScannedPage[]> {
+export async function captureScanPages(source: ScanSource): Promise<CaptureScanResult> {
+  // Prefer native Google ML Kit (Android) / Apple VisionKit (iOS) automatic paper corner
+  // detection & perspective de-warping whenever available in native builds.
+  if (source === 'camera' && Platform.OS !== 'web') {
+    const autoOutcome = await scanWithAutoCornerDetection(24);
+    if (autoOutcome.kind === 'cancelled') {
+      return { pages: [], usedAutoCornerDetection: true };
+    }
+    if (autoOutcome.kind === 'scanned') {
+      const now = new Date().toISOString();
+      const pages: ScannedPage[] = [];
+      for (const rawUri of autoOutcome.uris) {
+        const storedUri = await persistNativeFile(rawUri);
+        pages.push({
+          id: makePageId(),
+          uri: storedUri,
+          rotation: 0,
+          // ML Kit / VisionKit already flattens & enhances the paper, so default to 'original'
+          // while still letting the user switch to Crisp Doc or B&W in the editor.
+          filter: 'original',
+          addedAt: now,
+        });
+      }
+      return { pages, usedAutoCornerDetection: true };
+    }
+  }
+
+  // Fallback for Web, Expo Go, or Gallery multi-page import:
   if (source === 'camera') {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
@@ -44,7 +99,7 @@ export async function captureScanPages(source: ScanSource): Promise<ScannedPage[
     mediaTypes: ['images'],
     allowsEditing: source === 'camera',
     allowsMultipleSelection: source === 'library',
-    quality: 0.8,
+    quality: 0.82,
     base64: Platform.OS === 'web',
   };
 
@@ -54,7 +109,7 @@ export async function captureScanPages(source: ScanSource): Promise<ScannedPage[
       : await ImagePicker.launchImageLibraryAsync(options);
 
   if (result.canceled || !result.assets || result.assets.length === 0) {
-    return [];
+    return { pages: [], usedAutoCornerDetection: false };
   }
 
   const now = new Date().toISOString();
@@ -80,7 +135,7 @@ export async function captureScanPages(source: ScanSource): Promise<ScannedPage[
     });
   }
 
-  return pages;
+  return { pages, usedAutoCornerDetection: false };
 }
 
 /**

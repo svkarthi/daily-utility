@@ -27,7 +27,8 @@
       "versionCode": 3,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
       ],
       "blockedPermissions": [
         "android.permission.ACCESS_BACKGROUND_LOCATION"
@@ -58,6 +59,12 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Daily Utility uses your current location to save places you visit so you can navigate back to them anytime."
+        }
+      ],
+      [
+        "react-native-document-scanner-plugin",
+        {
+          "cameraPermission": "Scan physical documents with automatic paper corner detection."
         }
       ],
       "expo-status-bar",

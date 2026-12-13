@@ -21,7 +21,12 @@ import { radius, spacing, useTheme } from '@core/theme';
 import PagePreviewImage from '../components/PagePreviewImage';
 import type { ScannerStackParamList } from '../navigation/types';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
-import { captureScanPages, rotateNativeImage90, type ScanSource } from '../services/scanImageService';
+import {
+  captureScanPages,
+  isAutoCornerScannerAvailable,
+  rotateNativeImage90,
+  type ScanSource,
+} from '../services/scanImageService';
 import { addDocument, updateDocument } from '../store/documentsSlice';
 import {
   DOC_CATEGORIES,
@@ -68,7 +73,7 @@ export default function ScanEditorScreen() {
   const handleAddPages = useCallback(
     async (source: ScanSource) => {
       try {
-        const added = await captureScanPages(source);
+        const { pages: added, usedAutoCornerDetection } = await captureScanPages(source);
         if (added.length > 0) {
           setPages((prev) => {
             const next = [...prev, ...added];
@@ -76,7 +81,9 @@ export default function ScanEditorScreen() {
             return next;
           });
           showToast(
-            `Added ${added.length} ${added.length === 1 ? 'page' : 'pages'}`,
+            usedAutoCornerDetection
+              ? `Auto-cropped ${added.length} ${added.length === 1 ? 'page' : 'pages'}`
+              : `Added ${added.length} ${added.length === 1 ? 'page' : 'pages'}`,
             'success',
           );
         }
@@ -365,7 +372,7 @@ export default function ScanEditorScreen() {
           <View style={styles.addPageRow}>
             {Platform.OS !== 'web' ? (
               <AppButton
-                label="Add Camera Page"
+                label={isAutoCornerScannerAvailable() ? 'Auto Scan Pages' : 'Add Camera Page'}
                 icon="camera-plus-outline"
                 variant="secondary"
                 onPress={() => void handleAddPages('camera')}

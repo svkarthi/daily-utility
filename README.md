@@ -13,6 +13,7 @@ A modular, commercial-grade React Native (Expo + TypeScript) suite of everyday m
   * **Live Distance Badges** ("850 m", "1.4 km") & sorting by **Recent**, **Nearest**, **Most Visited**, and **A–Z**
   * **1-tap Navigate** (Google Maps or System Maps), **WhatsApp Share**, **Copy Coordinates**, and **Share Link**
 * **Doc Scanner Sub-App (`src/features/scanner/`):**
+  * **Automatic paper corner detection & perspective de-warping** in native builds via Google ML Kit (Android) and Apple VisionKit (iOS), with automatic camera/gallery fallback on Web & Expo Go
   * **Multi-page scanning** via camera or multi-select gallery import
   * **Enhancement filters** (`Original`, `Crisp Doc`, `B&W`), 90° rotation, and page reordering
   * **1-tap watermark-free A4 PDF export & share** (`expo-print` + `expo-sharing`)

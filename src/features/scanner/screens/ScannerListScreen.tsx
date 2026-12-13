@@ -22,6 +22,7 @@ import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
 import type { ScannerStackParamList } from '../navigation/types';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
+import { isAutoCornerScannerAvailable } from '../services/scanImageService';
 import { toggleDocumentFavorite } from '../store/documentsSlice';
 import { DOC_CATEGORIES, getDocCategoryMeta, type ScannedDocument } from '../types';
 import { filterDocuments } from '../utils/docUtils';
@@ -187,7 +188,7 @@ export default function ScannerListScreen() {
             <View style={styles.ctaRow}>
               {Platform.OS !== 'web' ? (
                 <AppButton
-                  label="Scan Camera"
+                  label={isAutoCornerScannerAvailable() ? 'Auto Scan (Edges)' : 'Scan Camera'}
                   icon="camera-document"
                   onPress={() => navigation.navigate('ScanEditor', { initialSource: 'camera' })}
                   style={styles.flex}
