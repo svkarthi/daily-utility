@@ -1,0 +1,107 @@
+name: Build Play Store AAB
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-aab:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify signing secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "Missing signing secrets. Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in GitHub repo Secrets."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Prebuild Android project
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Decode upload keystore & configure release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/build.gradle";
+            let g = fs.readFileSync(p, "utf8");
+            const releaseConfig = [
+              "        release {",
+              "            storeFile file(\"upload-keystore.jks\")",
+              "            storePassword System.getenv(\"KEYSTORE_PASS\")",
+              "            keyAlias System.getenv(\"KEY_ALIAS\")",
+              "            keyPassword System.getenv(\"KEY_PASS\")",
+              "        }",
+            ].join("\n");
+            g = g.replace(/signingConfigs\s*\{/, "signingConfigs {\n" + releaseConfig);
+            const btIdx = g.indexOf("buildTypes");
+            if (btIdx === -1) throw new Error("buildTypes block not found in build.gradle");
+            const head = g.slice(0, btIdx);
+            const tail = g.slice(btIdx).replace(
+              /(release\s*\{[\s\S]*?signingConfig\s*=?\s*)signingConfigs\.debug/,
+              "$1signingConfigs.release"
+            );
+            if (!tail.includes("signingConfigs.release")) {
+              throw new Error("Failed to switch buildTypes.release to signingConfigs.release");
+            }
+            fs.writeFileSync(p, head + tail);
+          '
+
+      - name: Build signed Play Store AAB
+        working-directory: android
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease --no-daemon
+
+      - name: Verify release signature & prepare AAB artifact
+        run: |
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          CERT=$(keytool -printcert -jarfile "$AAB")
+          echo "$CERT"
+          if echo "$CERT" | grep -q "CN=Android Debug"; then
+            echo "ERROR: AAB is still signed with Android Debug key!"
+            exit 1
+          fi
+          mkdir -p release-output
+          VERSION=$(node -p 'require("./package.json").version')
+          cp "$AAB" "release-output/daily-utility-v${VERSION}.aab"
+
+      - name: Upload Play Store AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-utility-playstore-aab
+          path: release-output/*.aab
