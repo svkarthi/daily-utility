@@ -1,10 +1,41 @@
 import { Alert, Linking, Platform, Share } from 'react-native';
 
 import type { MapAppPreference } from '@core/store/settingsSlice';
-import type { SavedPlace } from '../types';
+import type { PlaceSortMode, SavedPlace } from '../types';
+
+export type LatLng = {
+  latitude: number;
+  longitude: number;
+};
 
 export function formatCoordinates(latitude: number, longitude: number): string {
   return `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
+}
+
+/**
+ * Great-circle Haversine distance in meters between two WGS84 points.
+ */
+export function haversineDistanceMeters(a: LatLng, b: LatLng): number {
+  const R = 6_371_000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLon = toRad(b.longitude - a.longitude);
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
+
+  const sinLat = Math.sin(dLat / 2);
+  const sinLon = Math.sin(dLon / 2);
+  const h = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLon * sinLon;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+export function formatDistance(meters: number): string {
+  if (!Number.isFinite(meters) || meters < 0) return '';
+  if (meters < 1000) {
+    return `${Math.round(meters / 10) * 10 || Math.round(meters)} m`;
+  }
+  const km = meters / 1000;
+  return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
 }
 
 export function buildGoogleMapsUrl(latitude: number, longitude: number, label?: string): string {
@@ -55,6 +86,19 @@ export function buildShareMessage(place: SavedPlace): string {
   return lines.join('\n');
 }
 
+export function buildWhatsAppShareUrl(place: SavedPlace): string {
+  return `https://wa.me/?text=${encodeURIComponent(buildShareMessage(place))}`;
+}
+
+export async function shareOnWhatsApp(place: SavedPlace): Promise<void> {
+  const url = buildWhatsAppShareUrl(place);
+  try {
+    await Linking.openURL(url);
+  } catch {
+    await sharePlace(place);
+  }
+}
+
 export async function sharePlace(place: SavedPlace): Promise<void> {
   try {
     await Share.share({
@@ -100,4 +144,28 @@ export function filterPlaces(
 
     return haystack.includes(normalized);
   });
+}
+
+export function sortPlaces(
+  places: SavedPlace[],
+  mode: PlaceSortMode,
+  userCoords?: LatLng | null,
+): SavedPlace[] {
+  const copy = [...places];
+  if (mode === 'nearest' && userCoords) {
+    return copy.sort(
+      (a, b) =>
+        haversineDistanceMeters(userCoords, a) - haversineDistanceMeters(userCoords, b),
+    );
+  }
+  if (mode === 'mostVisited') {
+    return copy.sort(
+      (a, b) =>
+        (b.visitCount ?? 0) - (a.visitCount ?? 0) || b.updatedAt.localeCompare(a.updatedAt),
+    );
+  }
+  if (mode === 'name') {
+    return copy.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  return copy.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }

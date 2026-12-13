@@ -1,6 +1,8 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useMemo } from 'react';
 
-import { headerStyle } from '@core/navigation/headerStyle';
+import { buildHeaderOptions } from '@core/navigation/headerStyle';
+import { useTheme } from '@core/theme';
 import PlaceDetailScreen from '../screens/PlaceDetailScreen';
 import PlacesListScreen from '../screens/PlacesListScreen';
 import SavePlaceScreen from '../screens/SavePlaceScreen';
@@ -9,8 +11,11 @@ import type { PlacesStackParamList } from './types';
 const Stack = createNativeStackNavigator<PlacesStackParamList>();
 
 export default function PlacesNavigator() {
+  const { colors } = useTheme();
+  const screenOptions = useMemo(() => buildHeaderOptions(colors), [colors]);
+
   return (
-    <Stack.Navigator screenOptions={headerStyle}>
+    <Stack.Navigator screenOptions={screenOptions}>
       <Stack.Screen
         name="PlacesList"
         component={PlacesListScreen}

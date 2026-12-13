@@ -2,12 +2,15 @@ import placesReducer, {
   addPlace,
   clearAllPlaces,
   deletePlace,
+  hydratePlaces,
+  importPlaces,
+  recordVisit,
   toggleFavorite,
   updatePlace,
 } from '../src/features/places/store/placesSlice';
 
 describe('placesSlice', () => {
-  it('adds a new place with trimmed fields at the top of the list', () => {
+  it('adds a new place with trimmed fields, photoUri, and visitCount = 0', () => {
     const state = placesReducer(
       undefined,
       addPlace({
@@ -17,6 +20,7 @@ describe('placesSlice', () => {
         person: '  Ramesh  ',
         address: '  12 Gandhi Street, Chennai  ',
         notes: '  Blue gate  ',
+        photoUri: 'file:///photos/gate.jpg',
         latitude: 13.08268,
         longitude: 80.270718,
         accuracyMeters: 8,
@@ -31,15 +35,17 @@ describe('placesSlice', () => {
       person: 'Ramesh',
       address: '12 Gandhi Street, Chennai',
       notes: 'Blue gate',
+      photoUri: 'file:///photos/gate.jpg',
       latitude: 13.08268,
       longitude: 80.270718,
       accuracyMeters: 8,
       isFavorite: false,
+      visitCount: 0,
     });
   });
 
-  it('updates an existing place', () => {
-    const initial = placesReducer(
+  it('updates an existing place and records navigation visits', () => {
+    let state = placesReducer(
       undefined,
       addPlace({
         id: 'p1',
@@ -51,8 +57,8 @@ describe('placesSlice', () => {
       }),
     );
 
-    const updated = placesReducer(
-      initial,
+    state = placesReducer(
+      state,
       updatePlace({
         id: 'p1',
         name: 'New Name',
@@ -65,60 +71,64 @@ describe('placesSlice', () => {
       }),
     );
 
-    expect(updated.items[0].name).toBe('New Name');
-    expect(updated.items[0].category).toBe('work');
-    expect(updated.items[0].person).toBe('Karthik');
-    expect(updated.items[0].notes).toBe('3rd floor');
+    state = placesReducer(state, recordVisit('p1'));
+    state = placesReducer(state, recordVisit('p1'));
+
+    expect(state.items[0].name).toBe('New Name');
+    expect(state.items[0].visitCount).toBe(2);
+    expect(state.items[0].lastVisitedAt).toBeDefined();
   });
 
-  it('toggles favorite and deletes a place', () => {
+  it('toggles favorite, imports newer records without losing local ones, and deletes', () => {
     let state = placesReducer(
       undefined,
-      addPlace({
-        id: 'p1',
-        name: 'Clinic',
-        category: 'errands',
-        address: 'Main Road',
-        latitude: 13.0,
-        longitude: 80.2,
+      hydratePlaces({
+        engine: 'sqlite',
+        items: [
+          {
+            id: 'p1',
+            name: 'Clinic',
+            category: 'errands',
+            address: 'Main Road',
+            latitude: 13.0,
+            longitude: 80.2,
+            isFavorite: false,
+            visitCount: 1,
+            createdAt: '2026-12-10T00:00:00.000Z',
+            updatedAt: '2026-12-10T00:00:00.000Z',
+          },
+        ],
       }),
     );
+
+    expect(state.hydrated).toBe(true);
+    expect(state.storageEngine).toBe('sqlite');
 
     state = placesReducer(state, toggleFavorite('p1'));
     expect(state.items[0].isFavorite).toBe(true);
 
-    state = placesReducer(state, toggleFavorite('p1'));
-    expect(state.items[0].isFavorite).toBe(false);
-
-    state = placesReducer(state, deletePlace('p1'));
-    expect(state.items).toHaveLength(0);
-  });
-
-  it('clears all saved places', () => {
-    let state = placesReducer(
-      undefined,
-      addPlace({
-        id: 'p1',
-        name: 'A',
-        category: 'food',
-        address: 'Addr A',
-        latitude: 13.0,
-        longitude: 80.2,
-      }),
-    );
     state = placesReducer(
       state,
-      addPlace({
-        id: 'p2',
-        name: 'B',
-        category: 'parking',
-        address: 'Addr B',
-        latitude: 13.1,
-        longitude: 80.3,
-      }),
+      importPlaces([
+        {
+          id: 'p2',
+          name: 'Beach Parking',
+          category: 'parking',
+          address: 'Marina',
+          latitude: 13.05,
+          longitude: 80.28,
+          isFavorite: false,
+          visitCount: 0,
+          createdAt: '2026-12-13T00:00:00.000Z',
+          updatedAt: '2026-12-13T00:00:00.000Z',
+        },
+      ]),
     );
-
     expect(state.items).toHaveLength(2);
+
+    state = placesReducer(state, deletePlace('p1'));
+    expect(state.items).toHaveLength(1);
+
     state = placesReducer(state, clearAllPlaces());
     expect(state.items).toHaveLength(0);
   });

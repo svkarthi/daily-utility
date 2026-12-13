@@ -2,6 +2,8 @@ import type { IconName } from '@core/components/ui';
 
 export type PlaceCategory = 'friends' | 'work' | 'food' | 'parking' | 'errands' | 'other';
 
+export type PlaceSortMode = 'recent' | 'nearest' | 'mostVisited' | 'name';
+
 export type SavedPlace = {
   id: string;
   name: string;
@@ -9,12 +11,16 @@ export type SavedPlace = {
   person?: string;
   address: string;
   notes?: string;
+  photoUri?: string;
   latitude: number;
   longitude: number;
   accuracyMeters?: number;
   isFavorite: boolean;
+  visitCount: number;
+  lastVisitedAt?: string;
   createdAt: string;
   updatedAt: string;
+  syncedAt?: string;
 };
 
 export type CategoryMeta = {
@@ -23,6 +29,7 @@ export type CategoryMeta = {
   icon: IconName;
   tint: string;
   tintBg: string;
+  darkTintBg: string;
 };
 
 export const PLACE_CATEGORIES: CategoryMeta[] = [
@@ -30,43 +37,49 @@ export const PLACE_CATEGORIES: CategoryMeta[] = [
     id: 'friends',
     label: 'Friends & Family',
     icon: 'home-heart',
-    tint: '#2563EB',
+    tint: '#3B82F6',
     tintBg: '#DBEAFE',
+    darkTintBg: '#1E3A5F',
   },
   {
     id: 'work',
     label: 'Work',
     icon: 'briefcase-outline',
-    tint: '#4F46E5',
+    tint: '#6366F1',
     tintBg: '#E0E7FF',
+    darkTintBg: '#27295E',
   },
   {
     id: 'food',
     label: 'Food & Cafe',
     icon: 'silverware-fork-knife',
-    tint: '#D97706',
+    tint: '#F59E0B',
     tintBg: '#FEF3C7',
+    darkTintBg: '#422F10',
   },
   {
     id: 'parking',
     label: 'Parking',
     icon: 'car-outline',
-    tint: '#0F766E',
+    tint: '#14B8A6',
     tintBg: '#CCFBF1',
+    darkTintBg: '#123A38',
   },
   {
     id: 'errands',
     label: 'Shops & Errands',
     icon: 'storefront-outline',
-    tint: '#9333EA',
+    tint: '#A855F7',
     tintBg: '#F3E8FF',
+    darkTintBg: '#361F52',
   },
   {
     id: 'other',
     label: 'Other',
     icon: 'map-marker-outline',
-    tint: '#475569',
+    tint: '#64748B',
     tintBg: '#E2E8F0',
+    darkTintBg: '#1E293B',
   },
 ];
 

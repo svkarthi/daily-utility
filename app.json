@@ -2,24 +2,29 @@
   "expo": {
     "name": "Daily Utility",
     "slug": "daily-utility",
-    "version": "1.0.0",
+    "scheme": "dailyutility",
+    "version": "1.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
     "splash": {
+      "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#1E3A5F"
+      "backgroundColor": "#162D4C"
     },
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.svkarthi.dailyutility",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSLocationWhenInUseUsageDescription": "Daily Utility uses your current location to save places you visit so you can navigate back to them anytime."
+        "NSLocationWhenInUseUsageDescription": "Daily Utility uses your current location to save places you visit so you can navigate back to them anytime.",
+        "NSCameraUsageDescription": "Attach a landmark or gate photo to your saved places.",
+        "NSPhotoLibraryUsageDescription": "Choose a photo from your library to attach to a saved place."
       }
     },
     "android": {
       "package": "com.svkarthi.dailyutility",
-      "versionCode": 1,
+      "versionCode": 2,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"
@@ -28,22 +33,34 @@
         "android.permission.ACCESS_BACKGROUND_LOCATION"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#1E3A5F"
+        "backgroundColor": "#162D4C",
+        "foregroundImage": "./assets/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
       "bundler": "metro",
-      "output": "single"
+      "output": "single",
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      "expo-sqlite",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Attach a photo to your saved places.",
+          "cameraPermission": "Take a photo of a gate, building, or parking spot."
+        }
+      ],
       [
         "expo-location",
         {
           "locationWhenInUsePermission": "Daily Utility uses your current location to save places you visit so you can navigate back to them anytime."
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      "./plugins/withQuickPinWidget"
     ],
     "owner": "svkarthi"
   }

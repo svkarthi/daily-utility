@@ -1,18 +1,26 @@
 # Daily Utility
 
-A modular React Native (Expo + TypeScript) suite of everyday micro-apps — designed like Microsoft Office so multiple personal utility sub-apps live cleanly under one launcher.
+A modular, commercial-grade React Native (Expo + TypeScript) suite of everyday micro-apps — architected like Microsoft 365 so multiple personal utility sub-apps share one fast launcher, design system, universal search, and local SQLite database.
 
-## Included Sub-Apps
+## Highlights
 
-1. **Saved Places** (`src/features/places/`)
-   - 1-tap capture of your current GPS location + reverse-geocoded street address
-   - Save with custom name, category, person/contact, and landmark notes
-   - Offline-first persistence via Redux Toolkit + AsyncStorage
-   - Search & filter by name, person, address, notes, category, or favorites
-   - 1-tap **Navigate** (opens Google Maps or system maps directly to the pin) and **Share** link
-   - Backup/export all saved places from Settings
+* **Flagship Design System:** `Plus Jakarta Sans` typography, full **System / Light / Dark** theming, animated floating toasts, bottom-sheet modals, shimmer skeletons, and custom icon/splash branding.
+* **Decoupled Sub-App Plugin Hub:** Every sub-app registers via `src/core/plugins/types.ts` & `src/features/registry.ts` — automatically lighting up **Universal Search**, **Quick Actions**, **Summary Badges**, and **Recent Activity** on the Home launcher.
+* **Saved Places Sub-App (`src/features/places/`):**
+  * **1-tap GPS capture** + reverse-geocoded street address
+  * **Interactive Map Preview & Draggable Pin** (Leaflet + OpenStreetMap — zero API keys required, works on Android, iOS, and Web)
+  * **Landmark / Gate Photo Attachments** persisted in app document storage
+  * **Live Distance Badges** ("850 m", "1.4 km") & sorting by **Recent**, **Nearest**, **Most Visited**, and **A–Z**
+  * **1-tap Navigate** (Google Maps or System Maps), **WhatsApp Share**, **Copy Coordinates**, and **Share Link**
+* **Production-Grade Persistence & Optional Sync:**
+  * **SQLite (`expo-sqlite`)** on Android & iOS with WAL mode, indexes, and automatic migration from legacy AsyncStorage; **Browser Storage** adapter on Web
+  * **JSON Backup Export & Validated Restore** in Settings
+  * **Optional Supabase Cloud Sync** (Last-Write-Wins merge + ready-to-apply `supabase/schema.sql` with RLS)
+* **Android Home Screen Widget & Deep Links:**
+  * Custom `dailyutility://places/save` deep link + Expo Config Plugin (`plugins/withQuickPinWidget.js`) generating a native Android **"Pin Current Spot"** widget on prebuild.
+* **Observability:** React `ErrorBoundary` + `@sentry/react-native` hook (activates when `EXPO_PUBLIC_SENTRY_DSN` is provided).
 
-## Running the App
+## Running Locally
 
 ```bash
 npm install
@@ -21,16 +29,16 @@ npm run android    # Launch on Android emulator / device
 npm run web        # Preview in browser
 ```
 
-## Verification
+## Verification & CI
 
 ```bash
-npm run typecheck
-npm test
+npm run typecheck  # Strict TypeScript check
+npm test           # Jest unit tests
+npm run build:web  # Expo static web bundle
 ```
 
-## Adding a New Sub-App
-
-1. Create a folder under `src/features/<your-app>/` with its own screens, navigator, and optional Redux slice.
-2. Add its reducer to `src/core/store/index.ts` (if it persists state).
-3. Register its navigator in `src/core/navigation/RootNavigator.tsx` and `src/core/navigation/types.ts`.
-4. Add a tile entry in `src/features/registry.ts` — it automatically appears on the Home hub!
+GitHub Actions workflows:
+* `.github/workflows/ci.yml` — Typecheck, Jest tests, and web build check on every push/PR
+* `.github/workflows/deploy-web.yml` — Deploy static web bundle + privacy policy to GitHub Pages
+* `.github/workflows/android-apk.yml` — Build Android release APK (including the native Quick Pin widget) & publish GitHub Release on `v*` tags
+* `.github/workflows/android-aab.yml` — Build signed Play Store `.aab` bundle

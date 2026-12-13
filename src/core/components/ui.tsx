@@ -13,7 +13,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors, radius, spacing } from '../theme';
+import { fonts, radius, spacing } from '../theme';
+import { useTheme } from '../theme/ThemeProvider';
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -26,6 +27,7 @@ type AppTextProps = TextProps & {
   size?: number;
   bold?: boolean;
   semibold?: boolean;
+  medium?: boolean;
   color?: string;
   children: ReactNode;
 };
@@ -34,14 +36,36 @@ export function AppText({
   size = 14,
   bold,
   semibold,
-  color = colors.text,
+  medium,
+  color,
   style,
   children,
   ...rest
 }: AppTextProps) {
-  const weight: TextStyle['fontWeight'] = bold ? '700' : semibold ? '600' : '400';
+  const { colors } = useTheme();
+  const fontFamily = bold
+    ? fonts.bold
+    : semibold
+      ? fonts.semibold
+      : medium
+        ? fonts.medium
+        : fonts.regular;
+  const weight: TextStyle['fontWeight'] = bold
+    ? '700'
+    : semibold
+      ? '600'
+      : medium
+        ? '500'
+        : '400';
+
   return (
-    <Text style={[{ fontSize: size, fontWeight: weight, color }, style]} {...rest}>
+    <Text
+      style={[
+        { fontSize: size, fontFamily, fontWeight: weight, color: color ?? colors.text },
+        style,
+      ]}
+      {...rest}
+    >
       {children}
     </Text>
   );
@@ -54,7 +78,21 @@ type CardProps = {
 };
 
 export function Card({ variant = 'default', style, children }: CardProps) {
-  return <View style={[styles.card, variant === 'hero' && styles.heroCard, style]}>{children}</View>;
+  const { colors } = useTheme();
+  return (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: variant === 'hero' ? colors.heroBg : colors.card,
+          borderColor: variant === 'hero' ? colors.heroBg : colors.border,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
 }
 
 type IconBadgeProps = {
@@ -91,16 +129,10 @@ type ChipProps = {
   onPress?: () => void;
 };
 
-export function Chip({
-  label,
-  color = colors.neutral,
-  bg = colors.surface,
-  icon,
-  active,
-  onPress,
-}: ChipProps) {
-  const fg = active ? '#FFFFFF' : color;
-  const backgroundColor = active ? colors.primary : bg;
+export function Chip({ label, color, bg, icon, active, onPress }: ChipProps) {
+  const { colors } = useTheme();
+  const fg = active ? '#FFFFFF' : (color ?? colors.neutral);
+  const backgroundColor = active ? colors.primary : (bg ?? colors.surface);
   const content = (
     <View style={[styles.chip, { backgroundColor }]}>
       {icon ? <MaterialCommunityIcons name={icon} size={14} color={fg} /> : null}
@@ -133,10 +165,15 @@ export function AppButton({
   style,
   ...rest
 }: ButtonProps) {
+  const { colors } = useTheme();
   const palette = {
     primary: { bg: colors.primary, fg: '#FFFFFF', border: colors.primary },
     secondary: { bg: colors.surface, fg: colors.primaryDark, border: colors.border },
-    danger: { bg: colors.dangerBg, fg: colors.danger, border: '#FECACA' },
+    danger: {
+      bg: colors.dangerBg,
+      fg: colors.danger,
+      border: colors.isDark ? '#7F1D1D' : '#FECACA',
+    },
     ghost: { bg: 'transparent', fg: colors.primary, border: 'transparent' },
   }[variant];
 
@@ -165,15 +202,9 @@ export function AppButton({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.card,
     borderRadius: radius.lg,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
-  },
-  heroCard: {
-    backgroundColor: colors.heroBg,
-    borderColor: colors.heroBg,
   },
   iconBadge: {
     alignItems: 'center',
@@ -183,8 +214,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: radius.pill,
   },
   button: {

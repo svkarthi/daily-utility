@@ -1,39 +1,106 @@
-import { Alert, Platform, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
+import { useState } from 'react';
+import {
+  ScrollView,
+  Share,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 
-import { clearAllPlaces } from '../../features/places/store/placesSlice';
+import {
+  clearAllPlaces,
+  importPlaces,
+  replaceAllPlaces,
+} from '../../features/places/store/placesSlice';
+import { parsePlacesBackup, serializePlacesBackup } from '../../features/places/utils/backup';
 import { buildGoogleMapsUrl } from '../../features/places/utils/maps';
+import { BottomSheetModal, ConfirmSheet } from '../components/BottomSheetModal';
+import { useToast } from '../components/ToastProvider';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '../components/ui';
+import { captureError, isMonitoringEnabled } from '../monitoring/sentry';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
-import { setMapApp, type MapAppPreference } from '../store/settingsSlice';
-import { colors, spacing } from '../theme';
+import {
+  clearCloudSession,
+  setCloudCredentials,
+  setCloudSession,
+  setLastSyncedAt,
+  setMapApp,
+  setThemeMode,
+  type MapAppPreference,
+} from '../store/settingsSlice';
+import {
+  isSupabaseConfigured,
+  signInWithEmail,
+  signUpWithEmail,
+  syncPlacesWithCloud,
+} from '../sync/supabaseSync';
+import { radius, spacing, useTheme, type ThemeMode } from '../theme';
 
 export default function SettingsScreen() {
   const dispatch = useAppDispatch();
+  const { colors } = useTheme();
+  const { showToast } = useToast();
   const bottomInset = useBottomInset();
+
   const mapApp = useAppSelector((s) => s.settings.mapApp);
+  const themeMode = useAppSelector((s) => s.settings.themeMode);
+  const cloudSync = useAppSelector((s) => s.settings.cloudSync);
   const places = useAppSelector((s) => s.places.items);
+  const storageEngine = useAppSelector((s) => s.places.storageEngine);
+
+  // Modals
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [importSheetOpen, setImportSheetOpen] = useState(false);
+  const [importJsonText, setImportJsonText] = useState('');
+  const [cloudSheetOpen, setCloudSheetOpen] = useState(false);
+
+  // Cloud auth / config local state
+  const [supabaseUrl, setSupabaseUrl] = useState(cloudSync.supabaseUrl);
+  const [supabaseAnonKey, setSupabaseAnonKey] = useState(cloudSync.supabaseAnonKey);
+  const [email, setEmail] = useState(cloudSync.userEmail ?? '');
+  const [password, setPassword] = useState('');
+  const [cloudBusy, setCloudBusy] = useState(false);
+
+  const handleSelectTheme = (mode: ThemeMode) => {
+    dispatch(setThemeMode(mode));
+    showToast(`Theme set to ${mode}`, 'info');
+  };
 
   const handleSelectMapApp = (pref: MapAppPreference) => {
     dispatch(setMapApp(pref));
+    showToast(pref === 'google' ? 'Using Google Maps' : 'Using system default maps', 'info');
   };
 
-  const handleExportPlaces = async () => {
+  const handleCopyJsonBackup = async () => {
     if (places.length === 0) {
-      Alert.alert('Nothing to export', 'Save at least one place first.');
+      showToast('Save at least one place first', 'info');
+      return;
+    }
+    const json = serializePlacesBackup(places);
+    await Clipboard.setStringAsync(json);
+    showToast(`Copied JSON backup (${places.length} places)`, 'success');
+  };
+
+  const handleShareTextBackup = async () => {
+    if (places.length === 0) {
+      showToast('Save at least one place first', 'info');
       return;
     }
 
     const summary = places
-      .map((p, idx) => {
-        const parts = [
+      .map((p, idx) =>
+        [
           `${idx + 1}. ${p.name} (${p.category})`,
           p.person ? `   Person: ${p.person}` : null,
           p.address ? `   Address: ${p.address}` : null,
           p.notes ? `   Notes: ${p.notes}` : null,
           `   Map: ${buildGoogleMapsUrl(p.latitude, p.longitude, p.name)}`,
-        ].filter(Boolean);
-        return parts.join('\n');
-      })
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      )
       .join('\n\n');
 
     try {
@@ -42,40 +109,152 @@ export default function SettingsScreen() {
         message: `My Saved Places (${places.length})\n\n${summary}`,
       });
     } catch {
-      Alert.alert('Export cancelled', 'Could not open share sheet.');
+      showToast('Share cancelled', 'info');
     }
   };
 
-  const handleClearPlaces = () => {
-    if (places.length === 0) return;
+  const handlePasteFromClipboard = async () => {
+    const clip = await Clipboard.getStringAsync();
+    if (!clip) {
+      showToast('Clipboard is empty', 'info');
+      return;
+    }
+    setImportJsonText(clip);
+    showToast('Pasted clipboard contents', 'info');
+  };
 
-    const doClear = () => dispatch(clearAllPlaces());
-
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`Delete all ${places.length} saved places?`)) {
-        doClear();
+  const handleImportJson = () => {
+    try {
+      const { places: imported, skippedCount } = parsePlacesBackup(importJsonText);
+      if (imported.length === 0) {
+        showToast('No valid places found in JSON', 'error');
+        return;
       }
+      dispatch(importPlaces(imported));
+      setImportSheetOpen(false);
+      setImportJsonText('');
+      showToast(
+        `Imported ${imported.length} place${imported.length === 1 ? '' : 's'}${skippedCount > 0 ? ` (${skippedCount} skipped)` : ''}`,
+        'success',
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Invalid backup JSON';
+      showToast(msg, 'error');
+    }
+  };
+
+  const handleCloudAuth = async (mode: 'signin' | 'signup') => {
+    const cfg = { url: supabaseUrl.trim().replace(/\/+$/, ''), anonKey: supabaseAnonKey.trim() };
+    if (!isSupabaseConfigured(cfg)) {
+      showToast('Enter a valid Supabase https:// URL and Anon Key', 'error');
+      return;
+    }
+    if (!email.trim() || password.length < 6) {
+      showToast('Enter email and password (min 6 chars)', 'error');
       return;
     }
 
-    Alert.alert(
-      'Delete all saved places?',
-      `This will permanently remove all ${places.length} saved places from this device.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete All', style: 'destructive', onPress: doClear },
-      ],
-    );
+    setCloudBusy(true);
+    try {
+      dispatch(setCloudCredentials({ supabaseUrl: cfg.url, supabaseAnonKey: cfg.anonKey }));
+      if (mode === 'signin') {
+        const session = await signInWithEmail(cfg, email, password);
+        dispatch(setCloudSession(session));
+        setPassword('');
+        setCloudSheetOpen(false);
+        showToast(`Signed in as ${session.email}`, 'success');
+      } else {
+        const res = await signUpWithEmail(cfg, email, password);
+        if ('confirmationRequired' in res) {
+          showToast('Check your email to confirm your account, then Sign In', 'info');
+        } else {
+          dispatch(setCloudSession(res));
+          setPassword('');
+          setCloudSheetOpen(false);
+          showToast(`Account created for ${res.email}`, 'success');
+        }
+      }
+    } catch (err) {
+      captureError(err, 'cloudSync.auth');
+      showToast(err instanceof Error ? err.message : 'Cloud sign-in failed', 'error');
+    } finally {
+      setCloudBusy(false);
+    }
   };
 
+  const handleSyncNow = async () => {
+    if (!cloudSync.accessToken || !cloudSync.userId || !cloudSync.userEmail) {
+      setCloudSheetOpen(true);
+      return;
+    }
+    setCloudBusy(true);
+    try {
+      const result = await syncPlacesWithCloud(
+        { url: cloudSync.supabaseUrl, anonKey: cloudSync.supabaseAnonKey },
+        {
+          accessToken: cloudSync.accessToken,
+          userId: cloudSync.userId,
+          email: cloudSync.userEmail,
+        },
+        places,
+      );
+      dispatch(replaceAllPlaces(result.mergedPlaces));
+      dispatch(setLastSyncedAt(result.syncedAt));
+      showToast(`Synced! ↑${result.pushed} pushed · ↓${result.pulled} pulled`, 'success');
+    } catch (err) {
+      captureError(err, 'cloudSync.sync');
+      showToast(err instanceof Error ? err.message : 'Cloud sync failed', 'error');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const isSignedIn = Boolean(cloudSync.userEmail && cloudSync.accessToken);
+
   return (
-    <ScrollView contentContainerStyle={[styles.container, { paddingBottom: bottomInset }]}>
+    <ScrollView
+      contentContainerStyle={[
+        styles.container,
+        { backgroundColor: colors.bg, paddingBottom: bottomInset },
+      ]}
+    >
+      {/* Theme */}
+      <Card style={styles.section}>
+        <AppText bold size={16} color={colors.primaryDark}>
+          Appearance
+        </AppText>
+        <AppText size={13} color={colors.muted}>
+          Switch between System, Light, and Dark themes across all sub-apps.
+        </AppText>
+        <View style={styles.chipRow}>
+          <Chip
+            label="System"
+            icon="theme-light-dark"
+            active={themeMode === 'system'}
+            onPress={() => handleSelectTheme('system')}
+          />
+          <Chip
+            label="Light"
+            icon="white-balance-sunny"
+            active={themeMode === 'light'}
+            onPress={() => handleSelectTheme('light')}
+          />
+          <Chip
+            label="Dark"
+            icon="weather-night"
+            active={themeMode === 'dark'}
+            onPress={() => handleSelectTheme('dark')}
+          />
+        </View>
+      </Card>
+
+      {/* Navigation App */}
       <Card style={styles.section}>
         <AppText bold size={16} color={colors.primaryDark}>
           Navigation App
         </AppText>
         <AppText size={13} color={colors.muted}>
-          Choose how Saved Places opens directions when you tap Navigate.
+          Choose how Saved Places opens turn-by-turn directions.
         </AppText>
         <View style={styles.chipRow}>
           <Chip
@@ -93,39 +272,269 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
+      {/* Cloud Sync (Optional Supabase) */}
       <Card style={styles.section}>
-        <AppText bold size={16} color={colors.primaryDark}>
-          Saved Places Data
-        </AppText>
+        <View style={styles.rowBetween}>
+          <AppText bold size={16} color={colors.primaryDark}>
+            Cloud Sync (Supabase)
+          </AppText>
+          <Chip
+            label={isSignedIn ? 'Connected' : 'Offline-Only'}
+            color={isSignedIn ? colors.success : colors.muted}
+            bg={isSignedIn ? colors.successBg : colors.surface}
+          />
+        </View>
         <AppText size={13} color={colors.muted}>
-          All places are stored locally on your device ({places.length} saved). Share a text backup anytime.
+          {isSignedIn
+            ? `Signed in as ${cloudSync.userEmail}${cloudSync.lastSyncedAt ? ` · Last synced ${new Date(cloudSync.lastSyncedAt).toLocaleString()}` : ''}`
+            : 'Optional multi-device sync using your own Supabase project (see supabase/schema.sql).'}
+        </AppText>
+        <View style={styles.buttonStack}>
+          {isSignedIn ? (
+            <>
+              <AppButton
+                label={cloudBusy ? 'Syncing...' : 'Sync Now'}
+                icon="cloud-sync-outline"
+                onPress={() => void handleSyncNow()}
+                disabled={cloudBusy}
+              />
+              <AppButton
+                label="Sign Out"
+                icon="logout"
+                variant="secondary"
+                onPress={() => {
+                  dispatch(clearCloudSession());
+                  showToast('Signed out of cloud sync', 'info');
+                }}
+              />
+            </>
+          ) : (
+            <AppButton
+              label="Connect Cloud Sync"
+              icon="cloud-outline"
+              variant="secondary"
+              onPress={() => setCloudSheetOpen(true)}
+            />
+          )}
+        </View>
+      </Card>
+
+      {/* Storage & JSON Backup/Restore */}
+      <Card style={styles.section}>
+        <View style={styles.rowBetween}>
+          <AppText bold size={16} color={colors.primaryDark}>
+            Local Database & Backups
+          </AppText>
+          <Chip
+            label={storageEngine === 'sqlite' ? 'SQLite' : 'Browser DB'}
+            color={colors.primary}
+            bg={colors.primaryBg}
+          />
+        </View>
+        <AppText size={13} color={colors.muted}>
+          {places.length} saved {places.length === 1 ? 'place' : 'places'} stored locally. Export
+          JSON to back up or move to a new phone, and restore anytime.
         </AppText>
         <View style={styles.buttonStack}>
           <AppButton
-            label="Export / Share Backup"
+            label="Copy JSON Backup"
+            icon="code-json"
+            variant="secondary"
+            onPress={() => void handleCopyJsonBackup()}
+            disabled={places.length === 0}
+          />
+          <AppButton
+            label="Import / Restore JSON Backup"
+            icon="database-import-outline"
+            variant="secondary"
+            onPress={() => setImportSheetOpen(true)}
+          />
+          <AppButton
+            label="Share Readable Summary"
             icon="export-variant"
             variant="secondary"
-            onPress={handleExportPlaces}
+            onPress={() => void handleShareTextBackup()}
             disabled={places.length === 0}
           />
           <AppButton
             label="Clear All Saved Places"
             icon="trash-can-outline"
             variant="danger"
-            onPress={handleClearPlaces}
+            onPress={() => setConfirmClearOpen(true)}
             disabled={places.length === 0}
           />
         </View>
       </Card>
 
+      {/* Android Widget & Diagnostics */}
       <Card style={styles.section}>
         <AppText bold size={16} color={colors.primaryDark}>
-          About Daily Utility
+          Android Home Screen Widget & Diagnostics
         </AppText>
-        <AppText size={13} color={colors.muted}>
-          Version 1.0.0 · Modular utility suite built with React Native & Expo.
+        <View style={styles.diagRow}>
+          <MaterialCommunityIcons name="widgets-outline" size={18} color={colors.primary} />
+          <AppText size={13} color={colors.muted} style={styles.flex}>
+            Long-press your Android home screen → Widgets → Daily Utility → “Pin Current Spot” for
+            1-tap GPS capture.
+          </AppText>
+        </View>
+        <View style={styles.diagRow}>
+          <MaterialCommunityIcons name="shield-check-outline" size={18} color={colors.primary} />
+          <AppText size={13} color={colors.muted} style={styles.flex}>
+            Crash monitoring (Sentry): {isMonitoringEnabled() ? 'Active' : 'Ready (set EXPO_PUBLIC_SENTRY_DSN)'}
+          </AppText>
+        </View>
+        <AppText size={12} color={colors.muted}>
+          Daily Utility v1.1.0 · Modular React Native & Expo Suite
         </AppText>
       </Card>
+
+      {/* Confirm Clear Sheet */}
+      <ConfirmSheet
+        visible={confirmClearOpen}
+        title="Delete all saved places?"
+        message={`This will permanently remove all ${places.length} saved places from this device's local database.`}
+        confirmLabel="Delete All"
+        destructive
+        onCancel={() => setConfirmClearOpen(false)}
+        onConfirm={() => {
+          dispatch(clearAllPlaces());
+          setConfirmClearOpen(false);
+          showToast('All saved places cleared', 'info');
+        }}
+      />
+
+      {/* Import JSON Sheet */}
+      <BottomSheetModal
+        visible={importSheetOpen}
+        title="Restore JSON Backup"
+        subtitle="Paste a Daily Utility JSON backup below. Existing places with newer timestamps are preserved."
+        onClose={() => setImportSheetOpen(false)}
+      >
+        <AppButton
+          label="Paste from Clipboard"
+          icon="content-paste"
+          variant="secondary"
+          onPress={() => void handlePasteFromClipboard()}
+        />
+        <TextInput
+          value={importJsonText}
+          onChangeText={setImportJsonText}
+          placeholder='{"app":"daily-utility","version":2,"places":[...]}'
+          placeholderTextColor={colors.muted}
+          multiline
+          numberOfLines={6}
+          style={[
+            styles.jsonInput,
+            {
+              backgroundColor: colors.inputBg,
+              borderColor: colors.border,
+              color: colors.text,
+            },
+          ]}
+        />
+        <AppButton
+          label="Import Places"
+          icon="check"
+          onPress={handleImportJson}
+          disabled={!importJsonText.trim()}
+        />
+      </BottomSheetModal>
+
+      {/* Supabase Cloud Sync Sheet */}
+      <BottomSheetModal
+        visible={cloudSheetOpen}
+        title="Connect Cloud Sync"
+        subtitle="Sign in with your Supabase project to sync places across devices."
+        onClose={() => setCloudSheetOpen(false)}
+      >
+        <View style={styles.field}>
+          <AppText size={12} bold color={colors.primaryDark}>
+            Supabase Project URL
+          </AppText>
+          <TextInput
+            value={supabaseUrl}
+            onChangeText={setSupabaseUrl}
+            placeholder="https://your-project.supabase.co"
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            style={[
+              styles.input,
+              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+        </View>
+
+        <View style={styles.field}>
+          <AppText size={12} bold color={colors.primaryDark}>
+            Supabase Anon Key
+          </AppText>
+          <TextInput
+            value={supabaseAnonKey}
+            onChangeText={setSupabaseAnonKey}
+            placeholder="eyJhbGciOi..."
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            style={[
+              styles.input,
+              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+        </View>
+
+        <View style={styles.field}>
+          <AppText size={12} bold color={colors.primaryDark}>
+            Email
+          </AppText>
+          <TextInput
+            value={email}
+            onChangeText={setEmail}
+            placeholder="you@example.com"
+            placeholderTextColor={colors.muted}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            style={[
+              styles.input,
+              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+        </View>
+
+        <View style={styles.field}>
+          <AppText size={12} bold color={colors.primaryDark}>
+            Password
+          </AppText>
+          <TextInput
+            value={password}
+            onChangeText={setPassword}
+            placeholder="Minimum 6 characters"
+            placeholderTextColor={colors.muted}
+            secureTextEntry
+            style={[
+              styles.input,
+              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+        </View>
+
+        <View style={styles.rowActions}>
+          <AppButton
+            label={cloudBusy ? 'Working...' : 'Sign In'}
+            icon="login"
+            onPress={() => void handleCloudAuth('signin')}
+            disabled={cloudBusy}
+            style={styles.flex}
+          />
+          <AppButton
+            label="Create Account"
+            icon="account-plus-outline"
+            variant="secondary"
+            onPress={() => void handleCloudAuth('signup')}
+            disabled={cloudBusy}
+            style={styles.flex}
+          />
+        </View>
+      </BottomSheetModal>
     </ScrollView>
   );
 }
@@ -134,10 +543,16 @@ const styles = StyleSheet.create({
   container: {
     padding: spacing.md,
     gap: spacing.md,
-    backgroundColor: colors.bg,
     flexGrow: 1,
   },
+  flex: { flex: 1 },
   section: { gap: spacing.sm },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -147,5 +562,30 @@ const styles = StyleSheet.create({
   buttonStack: {
     gap: spacing.sm,
     marginTop: 4,
+  },
+  diagRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  field: { gap: 5 },
+  input: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  jsonInput: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: 12,
+    fontSize: 12,
+    minHeight: 130,
+    textAlignVertical: 'top',
+  },
+  rowActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
   },
 });

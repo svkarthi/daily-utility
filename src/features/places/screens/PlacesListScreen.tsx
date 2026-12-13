@@ -2,9 +2,10 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -13,17 +14,43 @@ import {
   View,
 } from 'react-native';
 
+import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
-import { colors, radius, spacing } from '@core/theme';
+import { radius, spacing, useTheme } from '@core/theme';
 import type { PlacesStackParamList } from '../navigation/types';
-import { toggleFavorite } from '../store/placesSlice';
-import { getCategoryMeta, PLACE_CATEGORIES, type SavedPlace } from '../types';
-import { filterPlaces, formatCoordinates, formatSavedDate, openNavigation, sharePlace } from '../utils/maps';
+import { captureCurrentLocation, getSilentCurrentCoords } from '../services/locationService';
+import { recordVisit, toggleFavorite } from '../store/placesSlice';
+import {
+  getCategoryMeta,
+  PLACE_CATEGORIES,
+  type PlaceSortMode,
+  type SavedPlace,
+} from '../types';
+import {
+  filterPlaces,
+  formatCoordinates,
+  formatDistance,
+  formatSavedDate,
+  haversineDistanceMeters,
+  openNavigation,
+  sharePlace,
+  sortPlaces,
+  type LatLng,
+} from '../utils/maps';
+
+const SORT_OPTIONS: { id: PlaceSortMode; label: string; icon: 'clock-outline' | 'map-marker-distance' | 'fire' | 'sort-alphabetical-ascending' }[] = [
+  { id: 'recent', label: 'Recent', icon: 'clock-outline' },
+  { id: 'nearest', label: 'Nearest', icon: 'map-marker-distance' },
+  { id: 'mostVisited', label: 'Most Visited', icon: 'fire' },
+  { id: 'name', label: 'A–Z', icon: 'sort-alphabetical-ascending' },
+];
 
 export default function PlacesListScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<PlacesStackParamList>>();
   const dispatch = useAppDispatch();
+  const { colors, isDark } = useTheme();
+  const { showToast } = useToast();
   const bottomInset = useBottomInset();
 
   const places = useAppSelector((s) => s.places.items);
@@ -32,21 +59,56 @@ export default function PlacesListScreen() {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [sortMode, setSortMode] = useState<PlaceSortMode>('recent');
+  const [userCoords, setUserCoords] = useState<LatLng | null>(null);
 
-  const filtered = useMemo(
-    () => filterPlaces(places, search, categoryFilter, favoritesOnly),
-    [places, search, categoryFilter, favoritesOnly],
-  );
+  useEffect(() => {
+    void getSilentCurrentCoords().then((coords) => {
+      if (coords) setUserCoords(coords);
+    });
+  }, []);
 
-  const handleToggleFavorite = (id: string) => {
+  const handleSelectSort = async (mode: PlaceSortMode) => {
+    setSortMode(mode);
+    if (mode === 'nearest' && !userCoords) {
+      try {
+        const loc = await captureCurrentLocation();
+        setUserCoords({ latitude: loc.latitude, longitude: loc.longitude });
+        showToast('Sorted by nearest to you', 'info');
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Enable location to sort by nearest',
+          'error',
+        );
+      }
+    }
+  };
+
+  const filteredAndSorted = useMemo(() => {
+    const filtered = filterPlaces(places, search, categoryFilter, favoritesOnly);
+    return sortPlaces(filtered, sortMode, userCoords);
+  }, [places, search, categoryFilter, favoritesOnly, sortMode, userCoords]);
+
+  const handleToggleFavorite = (place: SavedPlace) => {
     if (Platform.OS !== 'web') {
       void Haptics.selectionAsync();
     }
-    dispatch(toggleFavorite(id));
+    dispatch(toggleFavorite(place.id));
+    showToast(place.isFavorite ? 'Removed from favorites' : 'Added to favorites ★', 'info');
+  };
+
+  const handleNavigate = (place: SavedPlace) => {
+    dispatch(recordVisit(place.id));
+    void openNavigation(place, mapApp);
   };
 
   const renderPlaceCard = ({ item }: { item: SavedPlace }) => {
     const cat = getCategoryMeta(item.category);
+    const catBg = isDark ? cat.darkTintBg : cat.tintBg;
+    const distanceText = userCoords
+      ? formatDistance(haversineDistanceMeters(userCoords, item))
+      : null;
+
     return (
       <Pressable
         accessibilityRole="button"
@@ -55,7 +117,12 @@ export default function PlacesListScreen() {
       >
         <Card style={styles.placeCard}>
           <View style={styles.cardTop}>
-            <IconBadge icon={cat.icon} color={cat.tint} bg={cat.tintBg} size={42} />
+            {item.photoUri ? (
+              <Image source={{ uri: item.photoUri }} style={styles.thumb} />
+            ) : (
+              <IconBadge icon={cat.icon} color={cat.tint} bg={catBg} size={46} />
+            )}
+
             <View style={styles.cardInfo}>
               <View style={styles.titleRow}>
                 <AppText bold size={16} color={colors.primaryDark} numberOfLines={1} style={styles.flex}>
@@ -65,7 +132,7 @@ export default function PlacesListScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={item.isFavorite ? 'Remove from favorites' : 'Mark as favorite'}
                   hitSlop={10}
-                  onPress={() => handleToggleFavorite(item.id)}
+                  onPress={() => handleToggleFavorite(item)}
                 >
                   <MaterialCommunityIcons
                     name={item.isFavorite ? 'star' : 'star-outline'}
@@ -76,11 +143,19 @@ export default function PlacesListScreen() {
               </View>
 
               <View style={styles.metaRow}>
-                <View style={[styles.catBadge, { backgroundColor: cat.tintBg }]}>
+                <View style={[styles.catBadge, { backgroundColor: catBg }]}>
                   <AppText size={11} semibold color={cat.tint}>
                     {cat.label}
                   </AppText>
                 </View>
+                {distanceText ? (
+                  <View style={[styles.distBadge, { backgroundColor: colors.surface }]}>
+                    <MaterialCommunityIcons name="map-marker-distance" size={12} color={colors.primary} />
+                    <AppText size={11} bold color={colors.primary}>
+                      {distanceText}
+                    </AppText>
+                  </View>
+                ) : null}
                 {item.person ? (
                   <View style={styles.personTag}>
                     <MaterialCommunityIcons name="account-outline" size={13} color={colors.muted} />
@@ -103,9 +178,10 @@ export default function PlacesListScreen() {
             </AppText>
           ) : null}
 
-          <View style={styles.cardFooter}>
+          <View style={[styles.cardFooter, { borderTopColor: colors.surface }]}>
             <AppText size={11} color={colors.muted}>
               Saved {formatSavedDate(item.createdAt)}
+              {item.visitCount > 0 ? ` · ${item.visitCount} ${item.visitCount === 1 ? 'visit' : 'visits'}` : ''}
             </AppText>
 
             <View style={styles.quickBtns}>
@@ -113,9 +189,13 @@ export default function PlacesListScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Share ${item.name}`}
                 onPress={() => void sharePlace(item)}
-                style={({ pressed }) => [styles.smallBtn, styles.shareBtn, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                  styles.smallBtn,
+                  { backgroundColor: colors.surface },
+                  pressed && styles.pressed,
+                ]}
               >
-                <MaterialCommunityIcons name="share-variant-outline" size={16} color={colors.primaryDark} />
+                <MaterialCommunityIcons name="share-variant-outline" size={15} color={colors.primaryDark} />
                 <AppText size={12} semibold color={colors.primaryDark}>
                   Share
                 </AppText>
@@ -124,10 +204,14 @@ export default function PlacesListScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Navigate to ${item.name}`}
-                onPress={() => void openNavigation(item, mapApp)}
-                style={({ pressed }) => [styles.smallBtn, styles.navBtn, pressed && styles.pressed]}
+                onPress={() => handleNavigate(item)}
+                style={({ pressed }) => [
+                  styles.smallBtn,
+                  { backgroundColor: colors.primary },
+                  pressed && styles.pressed,
+                ]}
               >
-                <MaterialCommunityIcons name="navigation-variant-outline" size={16} color="#FFFFFF" />
+                <MaterialCommunityIcons name="navigation-variant-outline" size={15} color="#FFFFFF" />
                 <AppText size={12} bold color="#FFFFFF">
                   Navigate
                 </AppText>
@@ -140,9 +224,9 @@ export default function PlacesListScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       <FlatList
-        data={filtered}
+        data={filteredAndSorted}
         keyExtractor={(item) => item.id}
         renderItem={renderPlaceCard}
         contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset }]}
@@ -154,14 +238,19 @@ export default function PlacesListScreen() {
               onPress={() => navigation.navigate('SavePlace', {})}
             />
 
-            <View style={styles.searchWrap}>
+            <View
+              style={[
+                styles.searchWrap,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
               <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
               <TextInput
                 value={search}
                 onChangeText={setSearch}
                 placeholder="Search by place, person, address or notes..."
                 placeholderTextColor={colors.muted}
-                style={styles.searchInput}
+                style={[styles.searchInput, { color: colors.text }]}
                 returnKeyType="search"
               />
               {search.length > 0 ? (
@@ -171,6 +260,7 @@ export default function PlacesListScreen() {
               ) : null}
             </View>
 
+            {/* Category Filters */}
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -202,6 +292,28 @@ export default function PlacesListScreen() {
                 />
               ))}
             </ScrollView>
+
+            {/* Sort Row */}
+            {places.length > 1 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.sortRow}
+              >
+                <AppText size={11} bold color={colors.muted} style={styles.sortLabel}>
+                  SORT:
+                </AppText>
+                {SORT_OPTIONS.map((opt) => (
+                  <Chip
+                    key={opt.id}
+                    label={opt.label}
+                    icon={opt.icon}
+                    active={sortMode === opt.id}
+                    onPress={() => void handleSelectSort(opt.id)}
+                  />
+                ))}
+              </ScrollView>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
@@ -210,7 +322,7 @@ export default function PlacesListScreen() {
               icon={places.length === 0 ? 'map-marker-plus-outline' : 'map-search-outline'}
               color={colors.primary}
               bg={colors.primaryBg}
-              size={56}
+              size={58}
             />
             <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
               {places.length === 0 ? 'No saved places yet' : 'No matching places'}
@@ -236,16 +348,14 @@ export default function PlacesListScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1 },
   listContent: { padding: spacing.md, gap: spacing.md, flexGrow: 1 },
   headerBlock: { gap: spacing.sm + 2, marginBottom: spacing.xs },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 12,
     paddingVertical: Platform.OS === 'ios' ? 11 : 6,
@@ -253,21 +363,39 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 14,
-    color: colors.text,
   },
   filterRow: {
     flexDirection: 'row',
     gap: spacing.xs + 2,
     paddingVertical: 2,
   },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+  },
+  sortLabel: { marginRight: 2 },
   placeCard: { gap: spacing.sm },
   cardTop: { flexDirection: 'row', gap: spacing.sm + 2, alignItems: 'center' },
+  thumb: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+  },
   cardInfo: { flex: 1, gap: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flex: { flex: 1 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   catBadge: {
     paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+  },
+  distBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: radius.sm,
   },
@@ -281,9 +409,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: spacing.xs,
+    paddingTop: spacing.xs + 2,
     borderTopWidth: 1,
-    borderTopColor: colors.surface,
     gap: 8,
   },
   quickBtns: { flexDirection: 'row', gap: 8 },
@@ -295,8 +422,6 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: radius.sm,
   },
-  shareBtn: { backgroundColor: colors.surface },
-  navBtn: { backgroundColor: colors.primary },
   emptyCard: {
     alignItems: 'center',
     gap: spacing.sm,

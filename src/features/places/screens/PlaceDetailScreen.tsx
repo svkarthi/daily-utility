@@ -1,29 +1,43 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { ConfirmSheet } from '@core/components/BottomSheetModal';
+import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
-import { colors, radius, spacing } from '@core/theme';
+import { radius, spacing, useTheme } from '@core/theme';
+import MapPinPreview from '../components/MapPinPreview';
 import type { PlacesStackParamList } from '../navigation/types';
-import { deletePlace, toggleFavorite } from '../store/placesSlice';
+import { deletePlace, recordVisit, toggleFavorite } from '../store/placesSlice';
 import { getCategoryMeta } from '../types';
-import { formatCoordinates, formatSavedDate, openNavigation, sharePlace } from '../utils/maps';
+import {
+  formatCoordinates,
+  formatSavedDate,
+  openNavigation,
+  shareOnWhatsApp,
+  sharePlace,
+} from '../utils/maps';
 
 export default function PlaceDetailScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<PlacesStackParamList>>();
   const route = useRoute<RouteProp<PlacesStackParamList, 'PlaceDetail'>>();
   const dispatch = useAppDispatch();
+  const { colors, isDark } = useTheme();
+  const { showToast } = useToast();
   const bottomInset = useBottomInset();
 
   const place = useAppSelector((s) => s.places.items.find((p) => p.id === route.params.placeId));
   const mapApp = useAppSelector((s) => s.settings.mapApp);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   if (!place) {
     return (
-      <View style={styles.missingWrap}>
+      <View style={[styles.missingWrap, { backgroundColor: colors.bg }]}>
         <AppText bold size={16} color={colors.primaryDark}>
           Place not found
         </AppText>
@@ -33,50 +47,61 @@ export default function PlaceDetailScreen() {
   }
 
   const cat = getCategoryMeta(place.category);
+  const catBg = isDark ? cat.darkTintBg : cat.tintBg;
 
   const handleToggleFavorite = () => {
     if (Platform.OS !== 'web') {
       void Haptics.selectionAsync();
     }
     dispatch(toggleFavorite(place.id));
+    showToast(place.isFavorite ? 'Removed from favorites' : 'Added to favorites ★', 'info');
   };
 
-  const handleDelete = () => {
-    const performDelete = () => {
-      dispatch(deletePlace(place.id));
-      navigation.goBack();
-    };
+  const handleNavigate = () => {
+    dispatch(recordVisit(place.id));
+    void openNavigation(place, mapApp);
+  };
 
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`Delete "${place.name}"?`)) {
-        performDelete();
-      }
-      return;
-    }
+  const handleCopyCoords = async () => {
+    const coords = formatCoordinates(place.latitude, place.longitude);
+    await Clipboard.setStringAsync(coords);
+    showToast(`Copied ${coords}`, 'success');
+  };
 
-    Alert.alert('Delete saved place?', `Remove "${place.name}" from your saved places?`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: performDelete },
-    ]);
+  const handleConfirmDelete = () => {
+    setConfirmDeleteOpen(false);
+    dispatch(deletePlace(place.id));
+    showToast(`Deleted “${place.name}”`, 'info');
+    navigation.goBack();
   };
 
   return (
-    <ScrollView contentContainerStyle={[styles.container, { paddingBottom: bottomInset }]}>
+    <ScrollView
+      contentContainerStyle={[
+        styles.container,
+        { backgroundColor: colors.bg, paddingBottom: bottomInset },
+      ]}
+    >
+      {place.photoUri ? (
+        <Image source={{ uri: place.photoUri }} style={styles.heroPhoto} />
+      ) : null}
+
       <Card style={styles.headerCard}>
         <View style={styles.topRow}>
-          <IconBadge icon={cat.icon} color={cat.tint} bg={cat.tintBg} size={52} />
+          <IconBadge icon={cat.icon} color={cat.tint} bg={catBg} size={52} />
           <View style={styles.flex}>
             <AppText bold size={20} color={colors.primaryDark}>
               {place.name}
             </AppText>
             <View style={styles.badgeRow}>
-              <View style={[styles.catBadge, { backgroundColor: cat.tintBg }]}>
+              <View style={[styles.catBadge, { backgroundColor: catBg }]}>
                 <AppText size={12} semibold color={cat.tint}>
                   {cat.label}
                 </AppText>
               </View>
               <AppText size={12} color={colors.muted}>
                 Saved {formatSavedDate(place.createdAt)}
+                {place.visitCount > 0 ? ` · ${place.visitCount} visits` : ''}
               </AppText>
             </View>
           </View>
@@ -94,10 +119,12 @@ export default function PlaceDetailScreen() {
           </Pressable>
         </View>
 
+        <MapPinPreview latitude={place.latitude} longitude={place.longitude} height={190} />
+
         <AppButton
           label="Navigate in Maps"
           icon="navigation-variant-outline"
-          onPress={() => void openNavigation(place, mapApp)}
+          onPress={handleNavigate}
         />
       </Card>
 
@@ -143,6 +170,21 @@ export default function PlaceDetailScreen() {
               </AppText>
             ) : null}
           </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Copy coordinates"
+            onPress={() => void handleCopyCoords()}
+            style={({ pressed }) => [
+              styles.copyBtn,
+              { backgroundColor: colors.surface },
+              pressed && styles.pressed,
+            ]}
+          >
+            <MaterialCommunityIcons name="content-copy" size={16} color={colors.primaryDark} />
+            <AppText size={12} semibold color={colors.primaryDark}>
+              Copy
+            </AppText>
+          </Pressable>
         </View>
 
         {place.notes ? (
@@ -161,12 +203,22 @@ export default function PlaceDetailScreen() {
       </Card>
 
       <View style={styles.actionStack}>
-        <AppButton
-          label="Share Location Link"
-          icon="share-variant-outline"
-          variant="secondary"
-          onPress={() => void sharePlace(place)}
-        />
+        <View style={styles.shareRow}>
+          <AppButton
+            label="WhatsApp"
+            icon="whatsapp"
+            variant="secondary"
+            onPress={() => void shareOnWhatsApp(place)}
+            style={styles.flex}
+          />
+          <AppButton
+            label="Share Link"
+            icon="share-variant-outline"
+            variant="secondary"
+            onPress={() => void sharePlace(place)}
+            style={styles.flex}
+          />
+        </View>
         <AppButton
           label="Edit Details"
           icon="pencil-outline"
@@ -177,9 +229,19 @@ export default function PlaceDetailScreen() {
           label="Delete Place"
           icon="trash-can-outline"
           variant="danger"
-          onPress={handleDelete}
+          onPress={() => setConfirmDeleteOpen(true)}
         />
       </View>
+
+      <ConfirmSheet
+        visible={confirmDeleteOpen}
+        title="Delete saved place?"
+        message={`Remove “${place.name}” permanently from your saved places?`}
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={handleConfirmDelete}
+      />
     </ScrollView>
   );
 }
@@ -188,7 +250,6 @@ const styles = StyleSheet.create({
   container: {
     padding: spacing.md,
     gap: spacing.md,
-    backgroundColor: colors.bg,
     flexGrow: 1,
   },
   missingWrap: {
@@ -197,9 +258,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: spacing.lg,
     gap: spacing.md,
-    backgroundColor: colors.bg,
   },
   flex: { flex: 1 },
+  heroPhoto: {
+    width: '100%',
+    height: 210,
+    borderRadius: radius.lg,
+  },
   headerCard: { gap: spacing.md },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' },
@@ -210,5 +275,15 @@ const styles = StyleSheet.create({
   },
   infoCard: { gap: spacing.md },
   infoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm + 4 },
+  copyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+  },
   actionStack: { gap: spacing.sm },
+  shareRow: { flexDirection: 'row', gap: spacing.sm },
+  pressed: { opacity: 0.75 },
 });

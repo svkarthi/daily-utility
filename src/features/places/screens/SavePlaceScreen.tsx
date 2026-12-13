@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,11 +15,15 @@ import {
   View,
 } from 'react-native';
 
+import { Skeleton } from '@core/components/Skeleton';
+import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
-import { colors, radius, spacing } from '@core/theme';
+import { radius, spacing, useTheme } from '@core/theme';
+import MapPinPreview from '../components/MapPinPreview';
 import type { PlacesStackParamList } from '../navigation/types';
-import { captureCurrentLocation } from '../services/locationService';
+import { captureCurrentLocation, reverseGeocodeCoords } from '../services/locationService';
+import { pickPlacePhoto, type PhotoSource } from '../services/photoService';
 import { addPlace, updatePlace } from '../store/placesSlice';
 import { PLACE_CATEGORIES, type PlaceCategory } from '../types';
 import { formatCoordinates } from '../utils/maps';
@@ -28,6 +32,8 @@ export default function SavePlaceScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<PlacesStackParamList>>();
   const route = useRoute<RouteProp<PlacesStackParamList, 'SavePlace'>>();
   const dispatch = useAppDispatch();
+  const { colors } = useTheme();
+  const { showToast } = useToast();
   const bottomInset = useBottomInset();
 
   const editingId = route.params?.placeId;
@@ -40,13 +46,10 @@ export default function SavePlaceScreen() {
   const [person, setPerson] = useState(existing?.person ?? '');
   const [address, setAddress] = useState(existing?.address ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
+  const [photoUri, setPhotoUri] = useState<string | undefined>(existing?.photoUri);
 
-  const [latitude, setLatitude] = useState<string>(
-    existing ? String(existing.latitude) : '',
-  );
-  const [longitude, setLongitude] = useState<string>(
-    existing ? String(existing.longitude) : '',
-  );
+  const [latitude, setLatitude] = useState<string>(existing ? String(existing.latitude) : '');
+  const [longitude, setLongitude] = useState<string>(existing ? String(existing.longitude) : '');
   const [accuracyMeters, setAccuracyMeters] = useState<number | undefined>(
     existing?.accuracyMeters,
   );
@@ -54,10 +57,12 @@ export default function SavePlaceScreen() {
 
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [pinAdjusted, setPinAdjusted] = useState(false);
 
   const fetchLocation = useCallback(async (overwriteAddress: boolean) => {
     setLocating(true);
     setLocationError(null);
+    setPinAdjusted(false);
     try {
       const result = await captureCurrentLocation();
       setLatitude(result.latitude.toFixed(6));
@@ -90,17 +95,48 @@ export default function SavePlaceScreen() {
     parsedLng >= -180 &&
     parsedLng <= 180;
 
+  const handlePinMoved = useCallback(
+    (newLat: number, newLng: number) => {
+      setLatitude(newLat.toFixed(6));
+      setLongitude(newLng.toFixed(6));
+      setPinAdjusted(true);
+      showToast('Pin adjusted to exact spot', 'info');
+    },
+    [showToast],
+  );
+
+  const handleRefreshAddressFromPin = async () => {
+    if (!hasValidCoords) return;
+    const addr = await reverseGeocodeCoords(parsedLat, parsedLng);
+    if (addr) {
+      setAddress(addr);
+      setPinAdjusted(false);
+      showToast('Address updated from pin', 'success');
+    } else {
+      showToast('Could not resolve address (offline?)', 'info');
+    }
+  };
+
+  const handlePickPhoto = async (source: PhotoSource) => {
+    try {
+      const uri = await pickPlacePhoto(source);
+      if (uri) {
+        setPhotoUri(uri);
+        showToast('Photo attached', 'success');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not attach photo', 'error');
+    }
+  };
+
   const handleSave = () => {
     if (!name.trim()) {
-      Alert.alert('Place name required', 'Give this location a recognizable name (e.g., "Ramesh\'s House").');
+      showToast('Enter a recognizable place name first', 'error');
       return;
     }
 
     if (!hasValidCoords) {
-      Alert.alert(
-        'Location required',
-        'Wait for GPS to lock, tap "Refresh GPS", or enter coordinates manually.',
-      );
+      showToast('Wait for GPS or enter coordinates manually', 'error');
       return;
     }
 
@@ -117,11 +153,13 @@ export default function SavePlaceScreen() {
           person,
           address,
           notes,
+          photoUri,
           latitude: parsedLat,
           longitude: parsedLng,
           accuracyMeters,
         }),
       );
+      showToast('Place updated', 'success');
     } else {
       dispatch(
         addPlace({
@@ -130,11 +168,13 @@ export default function SavePlaceScreen() {
           person,
           address,
           notes,
+          photoUri,
           latitude: parsedLat,
           longitude: parsedLng,
           accuracyMeters,
         }),
       );
+      showToast(`Saved “${name.trim()}”`, 'success');
     }
 
     navigation.goBack();
@@ -142,13 +182,17 @@ export default function SavePlaceScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={styles.flex}
+      style={[styles.flex, { backgroundColor: colors.bg }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
-        contentContainerStyle={[styles.container, { paddingBottom: bottomInset }]}
+        contentContainerStyle={[
+          styles.container,
+          { backgroundColor: colors.bg, paddingBottom: bottomInset },
+        ]}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Interactive Map & GPS Lock Card */}
         <Card style={styles.gpsCard}>
           <View style={styles.gpsHeader}>
             <View style={styles.gpsTitleRow}>
@@ -159,7 +203,7 @@ export default function SavePlaceScreen() {
               />
               <AppText bold size={15} color={colors.primaryDark}>
                 {locating
-                  ? 'Getting your GPS location...'
+                  ? 'Locking GPS...'
                   : hasValidCoords
                     ? 'Location Locked'
                     : 'Waiting for GPS'}
@@ -170,7 +214,11 @@ export default function SavePlaceScreen() {
               accessibilityRole="button"
               onPress={() => void fetchLocation(!existing)}
               disabled={locating}
-              style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.refreshBtn,
+                { backgroundColor: colors.primaryBg },
+                pressed && styles.pressed,
+              ]}
             >
               {locating ? (
                 <ActivityIndicator size="small" color={colors.primary} />
@@ -185,21 +233,48 @@ export default function SavePlaceScreen() {
             </Pressable>
           </View>
 
-          {hasValidCoords ? (
-            <View style={styles.coordsBox}>
-              <AppText size={13} semibold color={colors.text}>
-                {formatCoordinates(parsedLat, parsedLng)}
-              </AppText>
-              {accuracyMeters !== undefined ? (
-                <AppText size={12} color={colors.success}>
-                  Accuracy: ±{accuracyMeters} m
-                </AppText>
-              ) : null}
+          {locating && !hasValidCoords ? (
+            <View style={styles.skeletonStack}>
+              <Skeleton height={180} borderRadius={radius.md} />
+              <Skeleton height={34} width="65%" />
             </View>
           ) : null}
 
+          {hasValidCoords ? (
+            <>
+              <MapPinPreview
+                latitude={parsedLat}
+                longitude={parsedLng}
+                interactive
+                height={200}
+                onPinMoved={handlePinMoved}
+              />
+              <View style={[styles.coordsBox, { backgroundColor: colors.surface }]}>
+                <AppText size={13} semibold color={colors.text}>
+                  {formatCoordinates(parsedLat, parsedLng)}
+                </AppText>
+                {accuracyMeters !== undefined ? (
+                  <AppText size={12} color={colors.success}>
+                    ±{accuracyMeters} m
+                  </AppText>
+                ) : null}
+              </View>
+              {pinAdjusted ? (
+                <Pressable
+                  onPress={() => void handleRefreshAddressFromPin()}
+                  style={[styles.pinAddrBtn, { backgroundColor: colors.primaryBg }]}
+                >
+                  <MaterialCommunityIcons name="map-search-outline" size={15} color={colors.primary} />
+                  <AppText size={12} bold color={colors.primary}>
+                    Update street address for moved pin
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </>
+          ) : null}
+
           {locationError ? (
-            <View style={styles.errorBox}>
+            <View style={[styles.errorBox, { backgroundColor: colors.dangerBg }]}>
               <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.danger} />
               <AppText size={12} color={colors.danger} style={styles.flex}>
                 {locationError}
@@ -212,7 +287,7 @@ export default function SavePlaceScreen() {
             style={styles.manualToggle}
           >
             <AppText size={12} semibold color={colors.primary}>
-              {showManualCoords ? 'Hide manual coordinates' : 'Edit coordinates manually'}
+              {showManualCoords ? 'Hide manual coordinates' : 'Enter or edit coordinates manually'}
             </AppText>
           </Pressable>
 
@@ -228,7 +303,10 @@ export default function SavePlaceScreen() {
                   placeholder="13.082680"
                   placeholderTextColor={colors.muted}
                   keyboardType="numbers-and-punctuation"
-                  style={styles.input}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                  ]}
                 />
               </View>
               <View style={styles.flex}>
@@ -241,13 +319,60 @@ export default function SavePlaceScreen() {
                   placeholder="80.270718"
                   placeholderTextColor={colors.muted}
                   keyboardType="numbers-and-punctuation"
-                  style={styles.input}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                  ]}
                 />
               </View>
             </View>
           ) : null}
         </Card>
 
+        {/* Landmark Photo Attachment */}
+        <Card style={styles.photoCard}>
+          <View style={styles.gpsHeader}>
+            <AppText bold size={15} color={colors.primaryDark}>
+              Landmark / Gate Photo (optional)
+            </AppText>
+            {photoUri ? (
+              <Pressable onPress={() => setPhotoUri(undefined)}>
+                <AppText size={12} bold color={colors.danger}>
+                  Remove
+                </AppText>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {photoUri ? (
+            <Image source={{ uri: photoUri }} style={styles.photoPreview} />
+          ) : (
+            <AppText size={12} color={colors.muted}>
+              Snap a photo of the gate, building entrance, or parking pillar so you recognize it immediately next time.
+            </AppText>
+          )}
+
+          <View style={styles.photoBtns}>
+            {Platform.OS !== 'web' ? (
+              <AppButton
+                label="Take Photo"
+                icon="camera-outline"
+                variant="secondary"
+                onPress={() => void handlePickPhoto('camera')}
+                style={styles.flex}
+              />
+            ) : null}
+            <AppButton
+              label={photoUri ? 'Change Photo' : 'Choose Photo'}
+              icon="image-outline"
+              variant="secondary"
+              onPress={() => void handlePickPhoto('library')}
+              style={styles.flex}
+            />
+          </View>
+        </Card>
+
+        {/* Details Form */}
         <Card style={styles.formCard}>
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
@@ -258,7 +383,10 @@ export default function SavePlaceScreen() {
               onChangeText={setName}
               placeholder="e.g., Ramesh's House, Client Office, Great Dosa Spot"
               placeholderTextColor={colors.muted}
-              style={styles.input}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+              ]}
               autoFocus={!existing}
             />
           </View>
@@ -289,7 +417,10 @@ export default function SavePlaceScreen() {
               onChangeText={setPerson}
               placeholder="Whose place is this? (e.g., Ramesh, Uncle)"
               placeholderTextColor={colors.muted}
-              style={styles.input}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+              ]}
             />
           </View>
 
@@ -302,7 +433,11 @@ export default function SavePlaceScreen() {
               onChangeText={setAddress}
               placeholder="Auto-filled from GPS, or type street / area"
               placeholderTextColor={colors.muted}
-              style={[styles.input, styles.multiline]}
+              style={[
+                styles.input,
+                styles.multiline,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+              ]}
               multiline
               numberOfLines={2}
             />
@@ -317,7 +452,11 @@ export default function SavePlaceScreen() {
               onChangeText={setNotes}
               placeholder="e.g., Blue gate, 2nd left after temple, park on right"
               placeholderTextColor={colors.muted}
-              style={[styles.input, styles.multiline]}
+              style={[
+                styles.input,
+                styles.multiline,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+              ]}
               multiline
               numberOfLines={3}
             />
@@ -340,7 +479,6 @@ const styles = StyleSheet.create({
   container: {
     padding: spacing.md,
     gap: spacing.md,
-    backgroundColor: colors.bg,
     flexGrow: 1,
   },
   gpsCard: { gap: spacing.sm },
@@ -355,44 +493,55 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: colors.primaryBg,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: radius.sm,
   },
+  skeletonStack: { gap: spacing.sm },
   coordsBox: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: radius.sm,
     flexWrap: 'wrap',
     gap: 6,
   },
+  pinAddrBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: radius.sm,
+  },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 6,
-    backgroundColor: colors.dangerBg,
     padding: 10,
     borderRadius: radius.sm,
   },
   manualToggle: { alignSelf: 'flex-start', paddingVertical: 2 },
   coordInputs: { flexDirection: 'row', gap: spacing.sm },
+  photoCard: { gap: spacing.sm },
+  photoPreview: {
+    width: '100%',
+    height: 180,
+    borderRadius: radius.md,
+  },
+  photoBtns: { flexDirection: 'row', gap: spacing.sm },
   formCard: { gap: spacing.md },
   field: { gap: 6 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
   input: {
-    backgroundColor: colors.bg,
     borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: colors.text,
   },
   multiline: {
     minHeight: 68,
