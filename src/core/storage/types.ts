@@ -1,3 +1,4 @@
+import type { SavedPdf } from '../../features/pdfreader/types';
 import type { SavedPlace } from '../../features/places/types';
 import type { ScannedDocument } from '../../features/scanner/types';
 import type { SavedSnap } from '../../features/snaps/types';
@@ -27,6 +28,15 @@ export type SnapsStorageDriver = {
   loadAll(): Promise<SavedSnap[]>;
   upsert(snap: SavedSnap): Promise<void>;
   upsertMany(snaps: SavedSnap[]): Promise<void>;
+  remove(id: string): Promise<void>;
+  clear(): Promise<void>;
+};
+
+export type PdfFilesStorageDriver = {
+  readonly engine: StorageEngine;
+  loadAll(): Promise<SavedPdf[]>;
+  upsert(pdf: SavedPdf): Promise<void>;
+  upsertMany(pdfs: SavedPdf[]): Promise<void>;
   remove(id: string): Promise<void>;
   clear(): Promise<void>;
 };

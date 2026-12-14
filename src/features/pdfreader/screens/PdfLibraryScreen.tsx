@@ -1,0 +1,709 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import * as Haptics from 'expo-haptics';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
+
+import { BottomSheetModal, ConfirmSheet } from '@core/components/BottomSheetModal';
+import { useToast } from '@core/components/ToastProvider';
+import {
+  AppButton,
+  AppText,
+  Card,
+  Chip,
+  IconBadge,
+  useBottomInset,
+} from '@core/components/ui';
+import { useAppDispatch, useAppSelector } from '@core/store/hooks';
+import { radius, spacing, useTheme } from '@core/theme';
+import { formatSavedDate } from '../../places/utils/maps';
+import type { PdfReaderStackParamList } from '../navigation/types';
+import {
+  mergePdfDocuments,
+  pickPdfDocuments,
+  printPdfFile,
+  sharePdfFile,
+} from '../services/pdfFileService';
+import {
+  addPdfFile,
+  deletePdfFile,
+  togglePdfFavorite,
+  updatePdfMeta,
+} from '../store/pdfFilesSlice';
+import {
+  getPdfCategoryMeta,
+  PDF_CATEGORIES,
+  type PdfCategory,
+  type PdfSortMode,
+  type SavedPdf,
+} from '../types';
+import {
+  filterAndSortPdfs,
+  formatFileSize,
+  getReadingProgress,
+} from '../utils/pdfUtils';
+
+export default function PdfLibraryScreen() {
+  const navigation = useNavigation<NativeStackNavigationProp<PdfReaderStackParamList>>();
+  const route = useRoute<RouteProp<PdfReaderStackParamList, 'PdfLibrary'>>();
+  const dispatch = useAppDispatch();
+  const { colors, isDark } = useTheme();
+  const { showToast } = useToast();
+  const bottomInset = useBottomInset();
+
+  const pdfs = useAppSelector((s) => s.pdfFiles.items);
+
+  const [query, setQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<PdfCategory | 'all' | 'favorites'>(
+    'all',
+  );
+  const [sortBy, setSortBy] = useState<PdfSortMode>('recent');
+  const [importing, setImporting] = useState(false);
+
+  // Merge sheet state
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeSelection, setMergeSelection] = useState<string[]>([]);
+  const [mergeTitle, setMergeTitle] = useState('');
+  const [merging, setMerging] = useState(false);
+
+  // Edit / actions sheet state
+  const [editingPdf, setEditingPdf] = useState<SavedPdf | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCategory, setEditCategory] = useState<PdfCategory>('other');
+  const [deleteTarget, setDeleteTarget] = useState<SavedPdf | null>(null);
+
+  const autoImportedRef = useRef(false);
+
+  const handleImport = useCallback(async () => {
+    setImporting(true);
+    try {
+      const picked = await pickPdfDocuments();
+      if (picked.length === 0) return;
+
+      let firstId: string | null = null;
+      for (const item of picked) {
+        const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        if (!firstId) firstId = id;
+        dispatch(addPdfFile({ ...item, id }));
+      }
+
+      if (Platform.OS !== 'web') {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+
+      if (picked.length === 1 && firstId) {
+        showToast(`Imported “${picked[0].title}”`, 'success');
+        navigation.navigate('PdfViewer', { pdfId: firstId });
+      } else {
+        showToast(`Imported ${picked.length} PDF files`, 'success');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not import PDF', 'error');
+    } finally {
+      setImporting(false);
+    }
+  }, [dispatch, navigation, showToast]);
+
+  useEffect(() => {
+    if (route.params?.autoImport && !autoImportedRef.current) {
+      autoImportedRef.current = true;
+      void handleImport();
+    }
+  }, [route.params?.autoImport, handleImport]);
+
+  const filteredPdfs = useMemo(
+    () =>
+      filterAndSortPdfs(pdfs, {
+        query,
+        category: selectedCategory,
+        sortBy,
+      }),
+    [pdfs, query, selectedCategory, sortBy],
+  );
+
+  const totalBookmarks = useMemo(
+    () => pdfs.reduce((sum, p) => sum + p.bookmarks.length, 0),
+    [pdfs],
+  );
+  const starredCount = useMemo(() => pdfs.filter((p) => p.isFavorite).length, [pdfs]);
+
+  const toggleMergePick = (id: string) => {
+    setMergeSelection((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const handleRunMerge = async () => {
+    const selected = mergeSelection
+      .map((id) => pdfs.find((p) => p.id === id))
+      .filter((p): p is SavedPdf => Boolean(p));
+    if (selected.length < 2) {
+      showToast('Select at least 2 PDFs to merge', 'error');
+      return;
+    }
+    setMerging(true);
+    try {
+      const merged = await mergePdfDocuments(selected, mergeTitle);
+      const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      dispatch(addPdfFile({ ...merged, id }));
+      setMergeOpen(false);
+      setMergeSelection([]);
+      setMergeTitle('');
+      showToast(`Merged ${selected.length} PDFs (${merged.pageCount} pages)`, 'success');
+      navigation.navigate('PdfViewer', { pdfId: id });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Merge failed', 'error');
+    } finally {
+      setMerging(false);
+    }
+  };
+
+  const openEditSheet = (pdf: SavedPdf) => {
+    setEditingPdf(pdf);
+    setEditTitle(pdf.title);
+    setEditCategory(pdf.category);
+  };
+
+  const handleSaveEdit = () => {
+    if (!editingPdf) return;
+    dispatch(
+      updatePdfMeta({
+        id: editingPdf.id,
+        title: editTitle.trim() || editingPdf.title,
+        category: editCategory,
+      }),
+    );
+    setEditingPdf(null);
+    showToast('PDF details updated', 'success');
+  };
+
+  const handleShare = async (pdf: SavedPdf) => {
+    try {
+      await sharePdfFile(pdf);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Share failed', 'error');
+    }
+  };
+
+  const handlePrint = async (pdf: SavedPdf) => {
+    try {
+      await printPdfFile(pdf);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Print failed', 'error');
+    }
+  };
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.container,
+        { backgroundColor: colors.bg, paddingBottom: bottomInset },
+      ]}
+      keyboardShouldPersistTaps="handled"
+    >
+      {/* Hero Banner */}
+      <View
+        style={[
+          styles.hero,
+          { backgroundColor: isDark ? '#2A1215' : '#FEF2F2', borderColor: isDark ? '#7F1D1D' : '#FECACA' },
+        ]}
+      >
+        <View style={styles.heroTop}>
+          <IconBadge
+            icon="file-pdf-box"
+            color="#DC2626"
+            bg={isDark ? '#450A0A' : '#FEE2E2'}
+            size={48}
+          />
+          <View style={styles.flex}>
+            <AppText bold size={18} color={colors.primaryDark}>
+              PDF Reader &amp; Tools
+            </AppText>
+            <AppText size={12} color={colors.muted}>
+              {pdfs.length} {pdfs.length === 1 ? 'PDF' : 'PDFs'} · {totalBookmarks} bookmarks ·{' '}
+              {starredCount} starred
+            </AppText>
+          </View>
+        </View>
+        <View style={styles.heroActions}>
+          <AppButton
+            label={importing ? 'Importing...' : 'Open / Import PDF'}
+            icon="file-plus-outline"
+            disabled={importing}
+            onPress={() => void handleImport()}
+            style={styles.flex}
+          />
+          <AppButton
+            label="Merge"
+            icon="call-merge"
+            variant="secondary"
+            disabled={pdfs.length < 2}
+            onPress={() => {
+              setMergeSelection([]);
+              setMergeTitle('');
+              setMergeOpen(true);
+            }}
+          />
+        </View>
+      </View>
+
+      {/* Search Bar */}
+      <View
+        style={[
+          styles.searchBar,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search PDFs, bookmarks, notes, or text..."
+          placeholderTextColor={colors.muted}
+          style={[styles.searchInput, { color: colors.text }]}
+        />
+        {query ? (
+          <Pressable onPress={() => setQuery('')} hitSlop={8}>
+            <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      {/* Category Filter Strip */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipStrip}
+      >
+        <Chip
+          label={`All (${pdfs.length})`}
+          active={selectedCategory === 'all'}
+          onPress={() => setSelectedCategory('all')}
+        />
+        <Chip
+          label={`Starred (${starredCount})`}
+          icon="star"
+          active={selectedCategory === 'favorites'}
+          onPress={() => setSelectedCategory('favorites')}
+        />
+        {PDF_CATEGORIES.map((cat) => (
+          <Chip
+            key={cat.id}
+            label={cat.label}
+            icon={cat.icon}
+            active={selectedCategory === cat.id}
+            onPress={() => setSelectedCategory(cat.id)}
+          />
+        ))}
+      </ScrollView>
+
+      {/* Sort Row */}
+      <View style={styles.sortRow}>
+        <AppText size={12} bold color={colors.muted}>
+          {filteredPdfs.length} {filteredPdfs.length === 1 ? 'DOCUMENT' : 'DOCUMENTS'}
+        </AppText>
+        <View style={styles.sortPills}>
+          {(
+            [
+              { id: 'recent', label: 'Recent' },
+              { id: 'name', label: 'A–Z' },
+              { id: 'size', label: 'Size' },
+              { id: 'progress', label: 'Progress' },
+            ] as { id: PdfSortMode; label: string }[]
+          ).map((opt) => (
+            <Pressable
+              key={opt.id}
+              onPress={() => setSortBy(opt.id)}
+              style={[
+                styles.sortPill,
+                {
+                  backgroundColor: sortBy === opt.id ? colors.primaryBg : colors.surface,
+                },
+              ]}
+            >
+              <AppText
+                size={11}
+                bold={sortBy === opt.id}
+                color={sortBy === opt.id ? colors.primary : colors.muted}
+              >
+                {opt.label}
+              </AppText>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      {/* Empty State */}
+      {filteredPdfs.length === 0 ? (
+        <Card style={styles.emptyCard}>
+          <MaterialCommunityIcons name="file-pdf-box" size={44} color="#DC2626" />
+          <AppText bold size={16} color={colors.primaryDark}>
+            {pdfs.length === 0 ? 'Your PDF Library is empty' : 'No matching PDFs'}
+          </AppText>
+          <AppText size={13} color={colors.muted} style={styles.centered}>
+            {pdfs.length === 0
+              ? 'Import any PDF from your phone or tap a PDF in WhatsApp / Files and choose “Daily Utility” to read with Dark Mode, Search, Bookmarks, and Notes.'
+              : 'Try clearing your search or choosing a different category.'}
+          </AppText>
+          {pdfs.length === 0 ? (
+            <AppButton
+              label="Import Your First PDF"
+              icon="file-plus-outline"
+              onPress={() => void handleImport()}
+            />
+          ) : null}
+        </Card>
+      ) : (
+        <View style={styles.listStack}>
+          {filteredPdfs.map((pdf) => {
+            const cat = getPdfCategoryMeta(pdf.category);
+            const catBg = isDark ? cat.darkTintBg : cat.tintBg;
+            const progress = getReadingProgress(pdf);
+
+            return (
+              <Card key={pdf.id} style={styles.pdfCard}>
+                <Pressable
+                  onPress={() => navigation.navigate('PdfViewer', { pdfId: pdf.id })}
+                  style={styles.pdfRow}
+                >
+                  <IconBadge icon="file-pdf-box" color="#DC2626" bg={isDark ? '#450A0A' : '#FEE2E2'} size={44} />
+                  <View style={styles.flex}>
+                    <View style={styles.titleRow}>
+                      <AppText bold size={15} color={colors.primaryDark} numberOfLines={1} style={styles.flex}>
+                        {pdf.title}
+                      </AppText>
+                      <Pressable
+                        hitSlop={10}
+                        onPress={() => {
+                          if (Platform.OS !== 'web') void Haptics.selectionAsync();
+                          dispatch(togglePdfFavorite(pdf.id));
+                        }}
+                      >
+                        <MaterialCommunityIcons
+                          name={pdf.isFavorite ? 'star' : 'star-outline'}
+                          size={20}
+                          color={pdf.isFavorite ? '#F59E0B' : colors.muted}
+                        />
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.metaRow}>
+                      <View style={[styles.catBadge, { backgroundColor: catBg }]}>
+                        <AppText size={10} bold color={cat.tint}>
+                          {cat.label}
+                        </AppText>
+                      </View>
+                      <AppText size={11} color={colors.muted}>
+                        {pdf.pageCount > 0 ? `${pdf.pageCount}p` : 'PDF'} ·{' '}
+                        {formatFileSize(pdf.fileSizeBytes)} · {formatSavedDate(pdf.lastOpenedAt)}
+                      </AppText>
+                    </View>
+
+                    {/* Reading Progress Bar */}
+                    {pdf.pageCount > 0 ? (
+                      <View style={styles.progressWrap}>
+                        <View style={[styles.progressTrack, { backgroundColor: colors.surface }]}>
+                          <View
+                            style={[
+                              styles.progressFill,
+                              {
+                                width: `${progress}%`,
+                                backgroundColor: progress >= 100 ? '#10B981' : '#DC2626',
+                              },
+                            ]}
+                          />
+                        </View>
+                        <AppText size={10} semibold color={colors.muted}>
+                          p.{pdf.lastPage}/{pdf.pageCount}
+                        </AppText>
+                      </View>
+                    ) : null}
+                  </View>
+                </Pressable>
+
+                {/* Card Quick Actions */}
+                <View style={[styles.cardFooter, { borderTopColor: colors.border }]}>
+                  <View style={styles.badgeGroup}>
+                    {pdf.bookmarks.length > 0 ? (
+                      <View style={[styles.miniPill, { backgroundColor: colors.surface }]}>
+                        <MaterialCommunityIcons name="bookmark" size={12} color="#F59E0B" />
+                        <AppText size={11} color={colors.muted}>
+                          {pdf.bookmarks.length}
+                        </AppText>
+                      </View>
+                    ) : null}
+                    {pdf.annotations.length > 0 ? (
+                      <View style={[styles.miniPill, { backgroundColor: colors.surface }]}>
+                        <MaterialCommunityIcons name="note-text-outline" size={12} color={colors.primary} />
+                        <AppText size={11} color={colors.muted}>
+                          {pdf.annotations.length}
+                        </AppText>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View style={styles.iconActions}>
+                    <Pressable hitSlop={8} onPress={() => void handleShare(pdf)}>
+                      <MaterialCommunityIcons name="share-variant-outline" size={18} color={colors.muted} />
+                    </Pressable>
+                    <Pressable hitSlop={8} onPress={() => void handlePrint(pdf)}>
+                      <MaterialCommunityIcons name="printer-outline" size={18} color={colors.muted} />
+                    </Pressable>
+                    <Pressable hitSlop={8} onPress={() => openEditSheet(pdf)}>
+                      <MaterialCommunityIcons name="pencil-outline" size={18} color={colors.muted} />
+                    </Pressable>
+                    <Pressable hitSlop={8} onPress={() => setDeleteTarget(pdf)}>
+                      <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.danger} />
+                    </Pressable>
+                  </View>
+                </View>
+              </Card>
+            );
+          })}
+        </View>
+      )}
+
+      {/* Merge PDFs Sheet */}
+      <BottomSheetModal
+        visible={mergeOpen}
+        title="Merge Multiple PDFs"
+        subtitle="Select 2 or more PDFs in the order you want to combine them (100% offline)."
+        onClose={() => setMergeOpen(false)}
+      >
+        <TextInput
+          value={mergeTitle}
+          onChangeText={setMergeTitle}
+          placeholder="Merged PDF name (optional)"
+          placeholderTextColor={colors.muted}
+          style={[
+            styles.input,
+            { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+          ]}
+        />
+        <ScrollView style={styles.mergeList} contentContainerStyle={styles.mergeListContent}>
+          {pdfs.map((p) => {
+            const idx = mergeSelection.indexOf(p.id);
+            const selected = idx >= 0;
+            return (
+              <Pressable
+                key={p.id}
+                onPress={() => toggleMergePick(p.id)}
+                style={[
+                  styles.mergeRow,
+                  {
+                    backgroundColor: selected ? colors.primaryBg : colors.surface,
+                    borderColor: selected ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.mergeOrderBadge,
+                    { backgroundColor: selected ? colors.primary : colors.border },
+                  ]}
+                >
+                  <AppText size={11} bold color="#FFFFFF">
+                    {selected ? idx + 1 : '+'}
+                  </AppText>
+                </View>
+                <View style={styles.flex}>
+                  <AppText semibold size={13} color={colors.primaryDark} numberOfLines={1}>
+                    {p.title}
+                  </AppText>
+                  <AppText size={11} color={colors.muted}>
+                    {p.pageCount > 0 ? `${p.pageCount} pages · ` : ''}
+                    {formatFileSize(p.fileSizeBytes)}
+                  </AppText>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+        <AppButton
+          label={
+            merging
+              ? 'Merging PDFs...'
+              : `Merge ${mergeSelection.length} Selected PDFs`
+          }
+          icon="call-merge"
+          disabled={merging || mergeSelection.length < 2}
+          onPress={() => void handleRunMerge()}
+        />
+      </BottomSheetModal>
+
+      {/* Edit PDF Metadata Sheet */}
+      <BottomSheetModal
+        visible={editingPdf !== null}
+        title="Edit PDF Details"
+        onClose={() => setEditingPdf(null)}
+      >
+        <View style={styles.field}>
+          <AppText size={12} bold color={colors.muted}>
+            TITLE
+          </AppText>
+          <TextInput
+            value={editTitle}
+            onChangeText={setEditTitle}
+            placeholder="Document title"
+            placeholderTextColor={colors.muted}
+            style={[
+              styles.input,
+              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+        </View>
+        <View style={styles.field}>
+          <AppText size={12} bold color={colors.muted}>
+            CATEGORY
+          </AppText>
+          <View style={styles.chipWrap}>
+            {PDF_CATEGORIES.map((c) => (
+              <Chip
+                key={c.id}
+                label={c.label}
+                icon={c.icon}
+                active={editCategory === c.id}
+                onPress={() => setEditCategory(c.id)}
+              />
+            ))}
+          </View>
+        </View>
+        <AppButton label="Save Changes" icon="check" onPress={handleSaveEdit} />
+      </BottomSheetModal>
+
+      {/* Delete Confirm */}
+      <ConfirmSheet
+        visible={deleteTarget !== null}
+        title="Delete PDF from library?"
+        message={`Remove “${deleteTarget?.title ?? ''}” along with its bookmarks and notes from Daily Utility?`}
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) {
+            dispatch(deletePdfFile(deleteTarget.id));
+            showToast(`Deleted “${deleteTarget.title}”`, 'info');
+          }
+          setDeleteTarget(null);
+        }}
+      />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { padding: spacing.md, gap: spacing.md, flexGrow: 1 },
+  flex: { flex: 1 },
+  hero: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: spacing.md,
+    gap: spacing.sm + 4,
+  },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
+  heroActions: { flexDirection: 'row', gap: spacing.sm },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    height: 44,
+  },
+  searchInput: { flex: 1, fontSize: 14 },
+  chipStrip: { gap: spacing.xs + 2, paddingVertical: 2 },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  sortPills: { flexDirection: 'row', gap: 6 },
+  sortPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  emptyCard: {
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+    paddingVertical: spacing.xl,
+  },
+  centered: { textAlign: 'center' },
+  listStack: { gap: spacing.sm + 2 },
+  pdfCard: { gap: spacing.sm },
+  pdfRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 3,
+    flexWrap: 'wrap',
+  },
+  catBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm },
+  progressWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  progressTrack: {
+    flex: 1,
+    height: 5,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  progressFill: { height: '100%', borderRadius: radius.pill },
+  cardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    paddingTop: spacing.xs + 2,
+  },
+  badgeGroup: { flexDirection: 'row', gap: 6 },
+  miniPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  iconActions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  field: { gap: 6 },
+  input: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
+  mergeList: { maxHeight: 240 },
+  mergeListContent: { gap: spacing.xs + 2 },
+  mergeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  mergeOrderBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

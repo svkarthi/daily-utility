@@ -5,6 +5,7 @@ import type {
   SubAppPlugin,
 } from '@core/plugins/types';
 import type { RootState } from '@core/store';
+import { pdfReaderPlugin } from './pdfreader/plugin';
 import { placesPlugin } from './places/plugin';
 import { scannerPlugin } from './scanner/plugin';
 import { snapsPlugin } from './snaps/plugin';
@@ -18,6 +19,7 @@ export const SUB_APPS: SubAppPlugin[] = [
   placesPlugin,
   scannerPlugin,
   snapsPlugin,
+  pdfReaderPlugin,
   {
     id: 'service-book',
     icon: 'account-wrench-outline',

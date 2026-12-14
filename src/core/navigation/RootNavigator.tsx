@@ -10,6 +10,7 @@ import * as Linking from 'expo-linking';
 import { useMemo } from 'react';
 import { Pressable } from 'react-native';
 
+import PdfReaderNavigator from '../../features/pdfreader/navigation/PdfReaderNavigator';
 import PlacesNavigator from '../../features/places/navigation/PlacesNavigator';
 import ScannerNavigator from '../../features/scanner/navigation/ScannerNavigator';
 import SnapsNavigator from '../../features/snaps/navigation/SnapsNavigator';
@@ -49,6 +50,13 @@ const linking: LinkingOptions<RootStackParamList> = {
           SnapsGrid: '',
           SaveSnap: 'new',
           SnapDetail: ':snapId',
+        },
+      },
+      PdfReader: {
+        path: 'pdf',
+        screens: {
+          PdfLibrary: '',
+          PdfViewer: 'open',
         },
       },
     },
@@ -101,6 +109,11 @@ export default function RootNavigator() {
         <Stack.Screen name="Places" component={PlacesNavigator} options={{ headerShown: false }} />
         <Stack.Screen name="Scanner" component={ScannerNavigator} options={{ headerShown: false }} />
         <Stack.Screen name="Snaps" component={SnapsNavigator} options={{ headerShown: false }} />
+        <Stack.Screen
+          name="PdfReader"
+          component={PdfReaderNavigator}
+          options={{ headerShown: false }}
+        />
       </Stack.Navigator>
     </NavigationContainer>
   );

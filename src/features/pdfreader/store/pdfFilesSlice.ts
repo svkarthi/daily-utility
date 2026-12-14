@@ -1,0 +1,228 @@
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+
+import type { StorageEngine } from '@core/storage/types';
+import type {
+  PdfAnnotation,
+  PdfBookmark,
+  PdfCategory,
+  SavedPdf,
+} from '../types';
+
+export type PdfFilesState = {
+  items: SavedPdf[];
+  hydrated: boolean;
+  storageEngine: StorageEngine | 'pending';
+};
+
+const initialState: PdfFilesState = {
+  items: [],
+  hydrated: false,
+  storageEngine: 'pending',
+};
+
+export type AddPdfPayload = {
+  id?: string;
+  title: string;
+  fileName: string;
+  fileUri: string;
+  fileSizeBytes: number;
+  pageCount?: number;
+  category: PdfCategory;
+  extractedPreview?: string;
+};
+
+export type UpdatePdfMetaPayload = {
+  id: string;
+  title?: string;
+  category?: PdfCategory;
+  pageCount?: number;
+  lastPage?: number;
+  extractedPreview?: string;
+};
+
+const pdfFilesSlice = createSlice({
+  name: 'pdfFiles',
+  initialState,
+  reducers: {
+    hydratePdfFiles(
+      state,
+      action: PayloadAction<{ items: SavedPdf[]; engine: StorageEngine }>,
+    ) {
+      state.items = action.payload.items;
+      state.hydrated = true;
+      state.storageEngine = action.payload.engine;
+    },
+
+    addPdfFile(state, action: PayloadAction<AddPdfPayload>) {
+      const now = new Date().toISOString();
+      const pdf: SavedPdf = {
+        id:
+          action.payload.id?.trim() ||
+          `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        title: action.payload.title.trim() || 'Untitled PDF',
+        fileName: action.payload.fileName.trim() || 'document.pdf',
+        fileUri: action.payload.fileUri,
+        fileSizeBytes: action.payload.fileSizeBytes || 0,
+        pageCount: Math.max(0, action.payload.pageCount ?? 0),
+        lastPage: 1,
+        category: action.payload.category,
+        bookmarks: [],
+        annotations: [],
+        extractedPreview: action.payload.extractedPreview?.trim() || undefined,
+        isFavorite: false,
+        lastOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.items.unshift(pdf);
+    },
+
+    updatePdfMeta(state, action: PayloadAction<UpdatePdfMetaPayload>) {
+      const target = state.items.find((p) => p.id === action.payload.id);
+      if (!target) return;
+      const now = new Date().toISOString();
+      if (action.payload.title !== undefined) {
+        target.title = action.payload.title.trim() || target.title;
+      }
+      if (action.payload.category !== undefined) {
+        target.category = action.payload.category;
+      }
+      if (action.payload.pageCount !== undefined && action.payload.pageCount > 0) {
+        target.pageCount = action.payload.pageCount;
+      }
+      if (action.payload.lastPage !== undefined && action.payload.lastPage >= 1) {
+        target.lastPage = action.payload.lastPage;
+        target.lastOpenedAt = now;
+      }
+      if (action.payload.extractedPreview !== undefined) {
+        target.extractedPreview = action.payload.extractedPreview.trim() || undefined;
+      }
+      target.updatedAt = now;
+    },
+
+    recordPdfOpened(state, action: PayloadAction<string>) {
+      const target = state.items.find((p) => p.id === action.payload);
+      if (!target) return;
+      const now = new Date().toISOString();
+      target.lastOpenedAt = now;
+      target.updatedAt = now;
+    },
+
+    togglePdfFavorite(state, action: PayloadAction<string>) {
+      const target = state.items.find((p) => p.id === action.payload);
+      if (!target) return;
+      target.isFavorite = !target.isFavorite;
+      target.updatedAt = new Date().toISOString();
+    },
+
+    addPdfBookmark(
+      state,
+      action: PayloadAction<{ id: string; page: number; label: string }>,
+    ) {
+      const target = state.items.find((p) => p.id === action.payload.id);
+      if (!target) return;
+      const existingIdx = target.bookmarks.findIndex((b) => b.page === action.payload.page);
+      const now = new Date().toISOString();
+      const bm: PdfBookmark = {
+        id: `bm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        page: action.payload.page,
+        label: action.payload.label.trim() || `Page ${action.payload.page}`,
+        createdAt: now,
+      };
+      if (existingIdx >= 0) {
+        target.bookmarks[existingIdx] = bm;
+      } else {
+        target.bookmarks.push(bm);
+        target.bookmarks.sort((a, b) => a.page - b.page);
+      }
+      target.updatedAt = now;
+    },
+
+    removePdfBookmark(
+      state,
+      action: PayloadAction<{ id: string; bookmarkId: string }>,
+    ) {
+      const target = state.items.find((p) => p.id === action.payload.id);
+      if (!target) return;
+      target.bookmarks = target.bookmarks.filter((b) => b.id !== action.payload.bookmarkId);
+      target.updatedAt = new Date().toISOString();
+    },
+
+    addPdfAnnotation(
+      state,
+      action: PayloadAction<{
+        id: string;
+        page: number;
+        kind: 'note' | 'highlight';
+        text: string;
+        color: string;
+      }>,
+    ) {
+      const target = state.items.find((p) => p.id === action.payload.id);
+      if (!target) return;
+      const text = action.payload.text.trim();
+      if (!text) return;
+      const now = new Date().toISOString();
+      const ann: PdfAnnotation = {
+        id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        page: action.payload.page,
+        kind: action.payload.kind,
+        text,
+        color: action.payload.color,
+        createdAt: now,
+      };
+      target.annotations.unshift(ann);
+      target.updatedAt = now;
+    },
+
+    removePdfAnnotation(
+      state,
+      action: PayloadAction<{ id: string; annotationId: string }>,
+    ) {
+      const target = state.items.find((p) => p.id === action.payload.id);
+      if (!target) return;
+      target.annotations = target.annotations.filter(
+        (a) => a.id !== action.payload.annotationId,
+      );
+      target.updatedAt = new Date().toISOString();
+    },
+
+    deletePdfFile(state, action: PayloadAction<string>) {
+      state.items = state.items.filter((p) => p.id !== action.payload);
+    },
+
+    importPdfFiles(state, action: PayloadAction<SavedPdf[]>) {
+      const byId = new Map<string, SavedPdf>();
+      for (const existing of state.items) {
+        byId.set(existing.id, existing);
+      }
+      for (const incoming of action.payload) {
+        byId.set(incoming.id, incoming);
+      }
+      state.items = Array.from(byId.values()).sort((a, b) =>
+        (b.lastOpenedAt || b.updatedAt).localeCompare(a.lastOpenedAt || a.updatedAt),
+      );
+    },
+
+    clearAllPdfFiles(state) {
+      state.items = [];
+    },
+  },
+});
+
+export const {
+  hydratePdfFiles,
+  addPdfFile,
+  updatePdfMeta,
+  recordPdfOpened,
+  togglePdfFavorite,
+  addPdfBookmark,
+  removePdfBookmark,
+  addPdfAnnotation,
+  removePdfAnnotation,
+  deletePdfFile,
+  importPdfFiles,
+  clearAllPdfFiles,
+} = pdfFilesSlice.actions;
+
+export default pdfFilesSlice.reducer;

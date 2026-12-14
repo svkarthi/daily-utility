@@ -96,30 +96,55 @@ const mockState: RootState = {
       },
     ],
   },
+  pdfFiles: {
+    hydrated: true,
+    storageEngine: 'sqlite',
+    items: [
+      {
+        id: 'pdf1',
+        title: 'Rental Agreement Ramesh',
+        fileName: 'rental_ramesh.pdf',
+        fileUri: 'file:///pdf-library/rental_ramesh.pdf',
+        fileSizeBytes: 245000,
+        pageCount: 10,
+        lastPage: 4,
+        category: 'bills',
+        bookmarks: [],
+        annotations: [],
+        isFavorite: true,
+        lastOpenedAt: '2026-12-13T11:30:00.000Z',
+        createdAt: '2026-12-13T11:30:00.000Z',
+        updatedAt: '2026-12-13T11:30:00.000Z',
+      },
+    ],
+  },
 };
 
 describe('Sub-app plugin registry', () => {
-  it('exposes badges, quick actions, recent activity, and 3-way cross-app universal search', () => {
+  it('exposes badges, quick actions, recent activity, and 4-way cross-app universal search', () => {
     const placesPlugin = SUB_APPS.find((p) => p.id === 'places');
     const scannerPlugin = SUB_APPS.find((p) => p.id === 'scanner');
     const snapsPlugin = SUB_APPS.find((p) => p.id === 'snaps');
+    const pdfPlugin = SUB_APPS.find((p) => p.id === 'pdfreader');
     expect(placesPlugin?.getSummaryBadge?.(mockState)).toBe('1 place · 1 ★');
     expect(scannerPlugin?.getSummaryBadge?.(mockState)).toBe('1 doc · 1 page');
     expect(snapsPlugin?.getSummaryBadge?.(mockState)).toBe('1 snap · 1 ★');
+    expect(pdfPlugin?.getSummaryBadge?.(mockState)).toBe('1 PDF · 1 ★');
 
     const actions = collectQuickActions();
     expect(actions.some((a) => a.id === 'places-save-now')).toBe(true);
     expect(actions.some((a) => a.id === 'scanner-new')).toBe(true);
     expect(actions.some((a) => a.id === 'snaps-import')).toBe(true);
+    expect(actions.some((a) => a.id === 'pdf-open')).toBe(true);
 
     const recent = collectRecentActivity(mockState, 5);
-    expect(recent).toHaveLength(3);
-    expect(recent[0].pluginId).toBe('snaps');
+    expect(recent).toHaveLength(4);
+    expect(recent[0].pluginId).toBe('pdfreader');
 
-    // Cross-app search finds the Saved Place, Scanned Document, AND Screenshot for "Ramesh"!
+    // Cross-app search finds Place, Scanned Document, Screenshot, AND PDF for "Ramesh"!
     const hits = runUniversalSearch(mockState, 'ramesh');
-    expect(hits).toHaveLength(3);
-    expect(hits.map((h) => h.pluginId).sort()).toEqual(['places', 'scanner', 'snaps']);
+    expect(hits).toHaveLength(4);
+    expect(hits.map((h) => h.pluginId).sort()).toEqual(['pdfreader', 'places', 'scanner', 'snaps']);
 
     expect(runUniversalSearch(mockState, '   ')).toHaveLength(0);
   });

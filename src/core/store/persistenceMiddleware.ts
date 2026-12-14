@@ -1,6 +1,19 @@
 import { createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit';
 
 import {
+  addPdfAnnotation,
+  addPdfBookmark,
+  addPdfFile,
+  clearAllPdfFiles,
+  deletePdfFile,
+  importPdfFiles,
+  recordPdfOpened,
+  removePdfAnnotation,
+  removePdfBookmark,
+  togglePdfFavorite,
+  updatePdfMeta,
+} from '../../features/pdfreader/store/pdfFilesSlice';
+import {
   addPlace,
   clearAllPlaces,
   deletePlace,
@@ -32,6 +45,7 @@ import {
 import { captureError } from '../monitoring/sentry';
 import { documentsDriver } from '../storage/documentsDriver';
 import { clearManagedFolder, deleteManagedFile } from '../storage/fileCleanup';
+import { pdfFilesDriver } from '../storage/pdfFilesDriver';
 import { placesDriver } from '../storage/placesDriver';
 import { snapsDriver } from '../storage/snapsDriver';
 import type { RootState } from './index';
@@ -263,6 +277,74 @@ persistenceMiddleware.startListening({
       await snapsDriver.clear();
     } catch (err) {
       captureError(err, 'sqlite.snaps.clear');
+    }
+  },
+});
+
+// --- PDF Reader write-through + disk file cleanup ---
+persistenceMiddleware.startListening({
+  matcher: isAnyOf(
+    addPdfFile,
+    updatePdfMeta,
+    recordPdfOpened,
+    togglePdfFavorite,
+    addPdfBookmark,
+    removePdfBookmark,
+    addPdfAnnotation,
+    removePdfAnnotation,
+  ),
+  effect: async (action, api) => {
+    try {
+      const state = api.getState() as RootState;
+      const targetId = extractTargetId(action);
+      const pdf = targetId
+        ? state.pdfFiles.items.find((p) => p.id === targetId)
+        : state.pdfFiles.items[0];
+      if (pdf) {
+        await pdfFilesDriver.upsert(pdf);
+      }
+    } catch (err) {
+      captureError(err, 'sqlite.pdfFiles.upsert');
+    }
+  },
+});
+
+persistenceMiddleware.startListening({
+  actionCreator: importPdfFiles,
+  effect: async (_action, api) => {
+    try {
+      const state = api.getState() as RootState;
+      await pdfFilesDriver.upsertMany(state.pdfFiles.items);
+    } catch (err) {
+      captureError(err, 'sqlite.pdfFiles.upsertMany');
+    }
+  },
+});
+
+persistenceMiddleware.startListening({
+  actionCreator: deletePdfFile,
+  effect: async (action, api) => {
+    try {
+      const prev = api.getOriginalState() as RootState;
+      const deleted = prev.pdfFiles.items.find((p) => p.id === action.payload);
+      if (deleted?.fileUri) {
+        deleteManagedFile(deleted.fileUri);
+      }
+      await pdfFilesDriver.remove(action.payload);
+    } catch (err) {
+      captureError(err, 'sqlite.pdfFiles.remove');
+    }
+  },
+});
+
+persistenceMiddleware.startListening({
+  actionCreator: clearAllPdfFiles,
+  effect: async () => {
+    try {
+      clearManagedFolder('pdf-library');
+      await pdfFilesDriver.clear();
+    } catch (err) {
+      captureError(err, 'sqlite.pdfFiles.clear');
     }
   },
 });

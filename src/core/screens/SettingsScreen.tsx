@@ -11,6 +11,10 @@ import {
 } from 'react-native';
 
 import {
+  clearAllPdfFiles,
+  importPdfFiles,
+} from '../../features/pdfreader/store/pdfFilesSlice';
+import {
   clearAllPlaces,
   importPlaces,
   replaceAllPlaces,
@@ -67,9 +71,10 @@ export default function SettingsScreen() {
   const places = useAppSelector((s) => s.places.items);
   const documents = useAppSelector((s) => s.documents.items);
   const snaps = useAppSelector((s) => s.snaps.items);
+  const pdfFiles = useAppSelector((s) => s.pdfFiles.items);
   const storageEngine = useAppSelector((s) => s.places.storageEngine);
 
-  const totalItems = places.length + documents.length + snaps.length;
+  const totalItems = places.length + documents.length + snaps.length + pdfFiles.length;
 
   // Modals
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -124,10 +129,10 @@ export default function SettingsScreen() {
       showToast('Save at least one item first', 'info');
       return;
     }
-    const json = serializeSuiteBackup({ places, documents, snaps });
+    const json = serializeSuiteBackup({ places, documents, snaps, pdfFiles });
     await Clipboard.setStringAsync(json);
     showToast(
-      `Copied suite backup (${places.length} places · ${documents.length} docs · ${snaps.length} snaps)`,
+      `Copied suite backup (${places.length} places · ${documents.length} docs · ${snaps.length} snaps · ${pdfFiles.length} PDFs)`,
       'success',
     );
   };
@@ -203,9 +208,10 @@ export default function SettingsScreen() {
         places: inPlaces,
         documents: inDocs,
         snaps: inSnaps,
+        pdfFiles: inPdfs,
         skippedCount,
       } = parseSuiteBackup(importJsonText);
-      const importedTotal = inPlaces.length + inDocs.length + inSnaps.length;
+      const importedTotal = inPlaces.length + inDocs.length + inSnaps.length + inPdfs.length;
 
       if (importedTotal === 0) {
         showToast('No valid records found in backup JSON', 'error');
@@ -214,6 +220,7 @@ export default function SettingsScreen() {
       if (inPlaces.length > 0) dispatch(importPlaces(inPlaces));
       if (inDocs.length > 0) dispatch(importDocuments(inDocs));
       if (inSnaps.length > 0) dispatch(importSnaps(inSnaps));
+      if (inPdfs.length > 0) dispatch(importPdfFiles(inPdfs));
 
       setImportSheetOpen(false);
       setImportJsonText('');
@@ -539,6 +546,7 @@ export default function SettingsScreen() {
           dispatch(clearAllPlaces());
           dispatch(clearAllDocuments());
           dispatch(clearAllSnaps());
+          dispatch(clearAllPdfFiles());
           setConfirmClearOpen(false);
           showToast('All local suite data & image files cleared', 'info');
         }}

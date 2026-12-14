@@ -11,11 +11,13 @@ import {
   REHYDRATE,
 } from 'redux-persist';
 
+import pdfFiles, { hydratePdfFiles } from '../../features/pdfreader/store/pdfFilesSlice';
 import places, { hydratePlaces } from '../../features/places/store/placesSlice';
 import documents, { hydrateDocuments } from '../../features/scanner/store/documentsSlice';
 import snaps, { hydrateSnaps } from '../../features/snaps/store/snapsSlice';
 import { captureError } from '../monitoring/sentry';
 import { documentsDriver } from '../storage/documentsDriver';
+import { pdfFilesDriver } from '../storage/pdfFilesDriver';
 import { placesDriver } from '../storage/placesDriver';
 import { snapsDriver } from '../storage/snapsDriver';
 import { persistenceMiddleware } from './persistenceMiddleware';
@@ -26,6 +28,7 @@ export const rootReducer = combineReducers({
   places,
   documents,
   snaps,
+  pdfFiles,
 });
 
 const persistedReducer = persistReducer(
@@ -74,6 +77,15 @@ export async function bootstrapLocalDatabases(): Promise<void> {
       .catch((err) => {
         captureError(err, 'storage.snaps.bootstrap');
         store.dispatch(hydrateSnaps({ items: [], engine: snapsDriver.engine }));
+      }),
+    pdfFilesDriver
+      .loadAll()
+      .then((items) =>
+        store.dispatch(hydratePdfFiles({ items, engine: pdfFilesDriver.engine })),
+      )
+      .catch((err) => {
+        captureError(err, 'storage.pdfFiles.bootstrap');
+        store.dispatch(hydratePdfFiles({ items: [], engine: pdfFilesDriver.engine }));
       }),
   ]);
 }

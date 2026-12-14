@@ -3,6 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, TextInput, View } from 'react-native';
 
+import { importPdfFiles } from '../../features/pdfreader/store/pdfFilesSlice';
 import { importPlaces } from '../../features/places/store/placesSlice';
 import { importDocuments } from '../../features/scanner/store/documentsSlice';
 import { importSnaps } from '../../features/snaps/store/snapsSlice';
@@ -38,6 +39,7 @@ export function GoogleDriveBackupCard() {
   const places = useAppSelector((s) => s.places.items);
   const documents = useAppSelector((s) => s.documents.items);
   const snaps = useAppSelector((s) => s.snaps.items);
+  const pdfFiles = useAppSelector((s) => s.pdfFiles.items);
 
   const webId = googleDrive?.webClientId ?? '';
   const androidId = googleDrive?.androidClientId ?? '';
@@ -125,12 +127,12 @@ export function GoogleDriveBackupCard() {
     }
     setBusy('backup');
     try {
-      const json = serializeSuiteBackup({ places, documents, snaps });
+      const json = serializeSuiteBackup({ places, documents, snaps, pdfFiles });
       const meta = await uploadSuiteBackupToDrive(accessToken, json);
       const ts = meta.modifiedTime || new Date().toISOString();
       dispatch(setGoogleLastBackedUpAt(ts));
       showToast(
-        `Backed up to Google Drive (${places.length} places · ${documents.length} docs · ${snaps.length} snaps)`,
+        `Backed up to Google Drive (${places.length} places · ${documents.length} docs · ${snaps.length} snaps · ${pdfFiles.length} PDFs)`,
         'success',
       );
     } catch (err) {
@@ -154,15 +156,20 @@ export function GoogleDriveBackupCard() {
     try {
       const rawJson = await downloadSuiteBackupFromDrive(accessToken);
       const parsed = parseSuiteBackup(rawJson);
-      const total = parsed.places.length + parsed.documents.length + parsed.snaps.length;
+      const total =
+        parsed.places.length +
+        parsed.documents.length +
+        parsed.snaps.length +
+        parsed.pdfFiles.length;
 
       if (parsed.places.length > 0) dispatch(importPlaces(parsed.places));
       if (parsed.documents.length > 0) dispatch(importDocuments(parsed.documents));
       if (parsed.snaps.length > 0) dispatch(importSnaps(parsed.snaps));
+      if (parsed.pdfFiles.length > 0) dispatch(importPdfFiles(parsed.pdfFiles));
 
       showToast(
         total > 0
-          ? `Restored ${parsed.places.length} places · ${parsed.documents.length} docs · ${parsed.snaps.length} snaps`
+          ? `Restored ${parsed.places.length} places · ${parsed.documents.length} docs · ${parsed.snaps.length} snaps · ${parsed.pdfFiles.length} PDFs`
           : 'Google Drive backup is empty',
         'success',
       );

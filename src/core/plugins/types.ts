@@ -6,6 +6,7 @@ export type PluginRouteTarget =
   | { route: 'Places'; params?: RootStackParamList['Places'] }
   | { route: 'Scanner'; params?: RootStackParamList['Scanner'] }
   | { route: 'Snaps'; params?: RootStackParamList['Snaps'] }
+  | { route: 'PdfReader'; params?: RootStackParamList['PdfReader'] }
   | { route: 'Settings' };
 
 export type PluginQuickAction = {
