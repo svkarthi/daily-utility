@@ -14,126 +14,6 @@ const ICON_DRAWABLE_XML = `<?xml version="1.0" encoding="utf-8"?>
 </vector>
 `;
 
-const ACCESSIBILITY_CONFIG_XML = `<?xml version="1.0" encoding="utf-8"?>
-<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityFeedbackType="feedbackGeneric"
-    android:canTakeScreenshot="true"
-    android:description="@string/daily_utility_a11y_desc"
-    android:notificationTimeout="100" />
-`;
-
-const STRINGS_XML = `<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="daily_utility_a11y_desc">Allows the Daily Utility Snap Screenshot tile to capture instant 1-tap screenshots directly into Snap Vault without asking to record or cast.</string>
-</resources>
-`;
-
-function buildAccessibilityServiceKt(pkg) {
-  return `package ${pkg}.screenshot
-
-import android.accessibilityservice.AccessibilityService
-import android.content.Intent
-import android.graphics.Bitmap
-import android.net.Uri
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.view.Display
-import android.view.accessibility.AccessibilityEvent
-import java.io.File
-import java.io.FileOutputStream
-
-class QuickScreenshotAccessibilityService : AccessibilityService() {
-    companion object {
-        @Volatile
-        var instance: QuickScreenshotAccessibilityService? = null
-            private set
-    }
-
-    override fun onServiceConnected() {
-        super.onServiceConnected()
-        instance = this
-    }
-
-    override fun onUnbind(intent: Intent?): Boolean {
-        instance = null
-        return super.onUnbind(intent)
-    }
-
-    override fun onDestroy() {
-        instance = null
-        super.onDestroy()
-    }
-
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Not used — service only performs on-demand screenshots when user taps the tile.
-    }
-
-    override fun onInterrupt() {
-        // No-op
-    }
-
-    fun captureInstantScreenshot() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-
-        // Dismiss the Quick Settings shade first so we capture the app underneath
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-        } else {
-            performGlobalAction(GLOBAL_ACTION_BACK)
-        }
-
-        Handler(Looper.getMainLooper()).postDelayed({
-            try {
-                takeScreenshot(
-                    Display.DEFAULT_DISPLAY,
-                    mainExecutor,
-                    object : TakeScreenshotCallback {
-                        override fun onSuccess(screenshot: ScreenshotResult) {
-                            try {
-                                val hwBuffer = screenshot.hardwareBuffer
-                                val colorSpace = screenshot.colorSpace
-                                val hwBitmap = Bitmap.wrapHardwareBuffer(hwBuffer, colorSpace)
-                                val softBitmap = hwBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                                hwBitmap?.recycle()
-                                hwBuffer.close()
-
-                                if (softBitmap == null) return
-
-                                val outDir = File(filesDir, "snap-vault").apply { mkdirs() }
-                                val outFile = File(outDir, "capture_\${System.currentTimeMillis()}.png")
-                                FileOutputStream(outFile).use { fos ->
-                                    softBitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
-                                }
-                                softBitmap.recycle()
-
-                                val fileUri = Uri.fromFile(outFile).toString()
-                                val deepLink = Uri.parse(
-                                    "dailyutility://snaps/new?uri=\${Uri.encode(fileUri)}"
-                                )
-                                val launch = Intent(Intent.ACTION_VIEW, deepLink).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                                }
-                                startActivity(launch)
-                            } catch (_: Exception) {
-                                // Ignore unexpected file/bitmap errors
-                            }
-                        }
-
-                        override fun onFailure(errorCode: Int) {
-                            // No-op
-                        }
-                    }
-                )
-            } catch (_: Exception) {
-                // No-op
-            }
-        }, 420)
-    }
-}
-`;
-}
-
 function buildQuickScreenshotTileKt(pkg) {
   return `package ${pkg}.screenshot
 
@@ -155,14 +35,7 @@ class QuickScreenshotTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        // If user enabled the zero-popup Accessibility service, snap instantly with zero dialogs!
-        val a11y = QuickScreenshotAccessibilityService.instance
-        if (a11y != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            a11y.captureInstantScreenshot()
-            return
-        }
-
-        // Fallback: standard MediaProjection capture (defaulted to Entire Screen on Android 14+)
+        // Launch MediaProjection capture (defaulted to Entire Screen on Android 14+)
         val intent = Intent(this, ScreenshotCaptureActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
@@ -583,31 +456,6 @@ function withSystemScreenshot(config) {
       });
     }
 
-    const a11ySvcName = '.screenshot.QuickScreenshotAccessibilityService';
-    if (!app.service.some((s) => s.$ && s.$['android:name'] === a11ySvcName)) {
-      app.service.push({
-        $: {
-          'android:name': a11ySvcName,
-          'android:exported': 'true',
-          'android:label': 'Daily Utility Instant Snap',
-          'android:permission': 'android.permission.BIND_ACCESSIBILITY_SERVICE',
-        },
-        'intent-filter': [
-          {
-            action: [{ $: { 'android:name': 'android.accessibilityservice.AccessibilityService' } }],
-          },
-        ],
-        'meta-data': [
-          {
-            $: {
-              'android:name': 'android.accessibilityservice',
-              'android:resource': '@xml/quick_screenshot_a11y',
-            },
-          },
-        ],
-      });
-    }
-
     return cfg;
   });
 
@@ -619,16 +467,6 @@ function withSystemScreenshot(config) {
       const pkgPath = pkg.replace(/\./g, '/');
       const mainRoot = path.join(androidRoot, 'app', 'src', 'main');
 
-      writeFileEnsureDir(
-        path.join(
-          mainRoot,
-          'java',
-          pkgPath,
-          'screenshot',
-          'QuickScreenshotAccessibilityService.kt',
-        ),
-        buildAccessibilityServiceKt(pkg),
-      );
       writeFileEnsureDir(
         path.join(mainRoot, 'java', pkgPath, 'screenshot', 'QuickScreenshotTileService.kt'),
         buildQuickScreenshotTileKt(pkg),
@@ -648,14 +486,6 @@ function withSystemScreenshot(config) {
       writeFileEnsureDir(
         path.join(mainRoot, 'res', 'drawable', 'ic_quick_screenshot.xml'),
         ICON_DRAWABLE_XML,
-      );
-      writeFileEnsureDir(
-        path.join(mainRoot, 'res', 'xml', 'quick_screenshot_a11y.xml'),
-        ACCESSIBILITY_CONFIG_XML,
-      );
-      writeFileEnsureDir(
-        path.join(mainRoot, 'res', 'values', 'daily_utility_a11y_strings.xml'),
-        STRINGS_XML,
       );
 
       return cfg;
