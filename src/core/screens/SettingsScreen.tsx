@@ -503,8 +503,9 @@ export default function SettingsScreen() {
         <View style={styles.diagRow}>
           <MaterialCommunityIcons name="cellphone-screenshot" size={18} color={colors.primary} />
           <AppText size={13} color={colors.muted} style={styles.flex}>
-            Swipe down Android Quick Settings → Edit tiles → drag “Snap Screenshot” to take
-            screenshots from any app straight into Snap Vault (or use Share → Save to Snap Vault).
+            Swipe down Android Quick Settings → Edit tiles → drag “Snap Screenshot” to snap any app
+            into Snap Vault. For zero-popup 1-tap snaps (no “recording/casting” prompt), enable
+            “Daily Utility Instant Snap” once in Android Settings → Accessibility.
           </AppText>
         </View>
         <View style={styles.diagRow}>
