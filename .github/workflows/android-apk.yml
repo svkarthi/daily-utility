@@ -42,22 +42,14 @@ jobs:
       - name: Prebuild Android project
         run: npx expo prebuild --platform android --clean --no-install
 
-      - name: Build optimized release APKs (per-ABI + R8)
+      - name: Build optimized release APK (ARM-only + R8 + compressed native libs)
         working-directory: android
-        run: ./gradlew assembleRelease -PenableAbiSplits=true --no-daemon
+        run: ./gradlew assembleRelease --no-daemon
 
-      - name: Prepare APK artifacts
+      - name: Prepare APK artifact
         run: |
           mkdir -p release-output
-          if [ -f android/app/build/outputs/apk/release/app-arm64-v8a-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk "release-output/daily-utility-${GITHUB_REF_NAME}-arm64-v8a.apk"
-          fi
-          if [ -f android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk "release-output/daily-utility-${GITHUB_REF_NAME}-armeabi-v7a.apk"
-          fi
-          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk "release-output/daily-utility-${GITHUB_REF_NAME}.apk"
-          fi
+          cp android/app/build/outputs/apk/release/app-release.apk "release-output/daily-utility-${GITHUB_REF_NAME}.apk"
           ls -lh release-output/
 
       - name: Upload APK artifact

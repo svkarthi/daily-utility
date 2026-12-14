@@ -1,8 +1,4 @@
-const {
-  withAppBuildGradle,
-  withGradleProperties,
-  withDangerousMod,
-} = require('expo/config-plugins');
+const { withGradleProperties, withDangerousMod } = require('expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
 
@@ -19,7 +15,9 @@ const EXTRA_PROGUARD_RULES = `
 `;
 
 function withAndroidSizeOptimization(config) {
-  // 1. Enable R8 code minification + resource shrinking in gradle.properties
+  // 1. Enable R8 code minification + Expo's built-in compressed native libs (expo.useLegacyPackaging=true)
+  // Keep shrinkResources=false so manifest-only resources (Quick Settings tile icon, widget XML,
+  // accessibility XML) are never stripped or invalidated on MIUI / HyperOS / Android 14+.
   config = withGradleProperties(config, (cfg) => {
     const props = cfg.modResults;
     const setProp = (key, value) => {
@@ -31,47 +29,15 @@ function withAndroidSizeOptimization(config) {
       }
     };
     setProp('android.enableMinifyInReleaseBuilds', 'true');
-    setProp('android.enableShrinkResourcesInReleaseBuilds', 'true');
+    setProp('android.enableShrinkResourcesInReleaseBuilds', 'false');
+    setProp('expo.useLegacyPackaging', 'true');
+    // Drop x86 / x86_64 emulator-only ABIs to cut native .so payload in half while supporting
+    // 100% of real Android phones & tablets (both 64-bit arm64-v8a and 32-bit armeabi-v7a).
+    setProp('reactNativeArchitectures', 'arm64-v8a,armeabi-v7a');
     return cfg;
   });
 
-  // 2. Compress native .so libraries & enable conditional ABI splits for APK builds
-  config = withAppBuildGradle(config, (cfg) => {
-    let contents = cfg.modResults.contents;
-
-    // Add conditional ABI splits (active only when -PenableAbiSplits=true is passed,
-    // so Play Store bundleRelease (.aab) continues working without conflict)
-    if (!contents.includes('enableAbiSplits')) {
-      const splitsBlock = `
-    splits {
-        abi {
-            enable project.hasProperty("enableAbiSplits")
-            reset()
-            include "arm64-v8a", "armeabi-v7a"
-            universalApk false
-        }
-    }
-`;
-      contents = contents.replace(/android\s*\{/, `android {\n${splitsBlock}`);
-    }
-
-    // Ensure native .so libraries are compressed inside the APK (useLegacyPackaging = true)
-    if (!contents.includes('useLegacyPackaging')) {
-      const packagingBlock = `
-    packagingOptions {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
-`;
-      contents = contents.replace(/android\s*\{/, `android {\n${packagingBlock}`);
-    }
-
-    cfg.modResults.contents = contents;
-    return cfg;
-  });
-
-  // 3. Append safe R8/ProGuard keep rules so native modules & ML Kit are never stripped
+  // 2. Append safe R8/ProGuard keep rules so native modules & ML Kit are never stripped
   config = withDangerousMod(config, [
     'android',
     async (cfg) => {
