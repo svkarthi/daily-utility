@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -20,6 +20,12 @@ import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import type { SnapsStackParamList } from '../navigation/types';
+import {
+  fetchRecentDeviceScreenshots,
+  hasScreenshotsPermission,
+  requestScreenshotsPermission,
+  type DeviceScreenshotAsset,
+} from '../services/recentScreenshotsService';
 import { toggleSnapFavorite } from '../store/snapsSlice';
 import { getSnapCollectionMeta, SNAP_COLLECTIONS, type SavedSnap } from '../types';
 import { collectPopularTags, filterSnaps } from '../utils/snapUtils';
@@ -39,6 +45,34 @@ export default function SnapsGridScreen() {
   const [collectionFilter, setCollectionFilter] = useState<string>('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [recentPermission, setRecentPermission] = useState(false);
+  const [recentScreenshots, setRecentScreenshots] = useState<DeviceScreenshotAsset[]>([]);
+
+  const loadRecentScreenshots = useCallback(async () => {
+    if (Platform.OS === 'web') return;
+    const ok = await hasScreenshotsPermission();
+    setRecentPermission(ok);
+    if (ok) {
+      const assets = await fetchRecentDeviceScreenshots(12);
+      setRecentScreenshots(assets);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRecentScreenshots();
+  }, [loadRecentScreenshots]);
+
+  const handleEnableRecentStrip = async () => {
+    const ok = await requestScreenshotsPermission();
+    setRecentPermission(ok);
+    if (ok) {
+      const assets = await fetchRecentDeviceScreenshots(12);
+      setRecentScreenshots(assets);
+      showToast(`Loaded ${assets.length} recent screenshots`, 'success');
+    } else {
+      showToast('Allow photo access to show recent screenshots', 'info');
+    }
+  };
 
   const popularTags = useMemo(() => collectPopularTags(snaps, 8), [snaps]);
 
@@ -150,6 +184,62 @@ export default function SnapsGridScreen() {
                 />
               ) : null}
             </View>
+
+            {/* Live Recent Device Screenshots Strip (Android / iOS) */}
+            {Platform.OS !== 'web' ? (
+              recentPermission ? (
+                recentScreenshots.length > 0 ? (
+                  <View style={styles.recentBlock}>
+                    <View style={styles.recentHeader}>
+                      <AppText size={11} bold color={colors.muted}>
+                        RECENT PHONE SCREENSHOTS (TAP TO SAVE)
+                      </AppText>
+                      <Pressable onPress={() => void loadRecentScreenshots()} hitSlop={8}>
+                        <MaterialCommunityIcons name="refresh" size={16} color={colors.primary} />
+                      </Pressable>
+                    </View>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.recentStrip}
+                    >
+                      {recentScreenshots.map((asset) => (
+                        <Pressable
+                          key={asset.id}
+                          onPress={() => navigation.navigate('SaveSnap', { uri: asset.uri })}
+                          style={({ pressed }) => [
+                            styles.recentItem,
+                            { borderColor: colors.border, backgroundColor: colors.surface },
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Image source={{ uri: asset.uri }} style={styles.recentImg} />
+                          <View style={styles.recentPlus}>
+                            <MaterialCommunityIcons name="plus" size={14} color="#FFFFFF" />
+                          </View>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                ) : null
+              ) : (
+                <Pressable
+                  onPress={() => void handleEnableRecentStrip()}
+                  style={[
+                    styles.connectStrip,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
+                  <MaterialCommunityIcons name="cellphone-screenshot" size={18} color={colors.primary} />
+                  <AppText size={12} semibold color={colors.primaryDark} style={styles.flex}>
+                    Show recent phone screenshots here for 1-tap saving
+                  </AppText>
+                  <AppText size={12} bold color={colors.primary}>
+                    Enable
+                  </AppText>
+                </Pressable>
+              )
+            ) : null}
 
             <View
               style={[
@@ -319,4 +409,41 @@ const styles = StyleSheet.create({
   centerText: { textAlign: 'center', maxWidth: 320, lineHeight: 20 },
   emptyBtn: { marginTop: spacing.sm },
   pressed: { opacity: 0.86 },
+  recentBlock: { gap: 6 },
+  recentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  recentStrip: { gap: spacing.sm, paddingVertical: 2 },
+  recentItem: {
+    width: 68,
+    height: 92,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  recentImg: { width: '100%', height: '100%' },
+  recentPlus: {
+    position: 'absolute',
+    bottom: 4,
+    right: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  connectStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
 });

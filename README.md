@@ -20,6 +20,7 @@ A modular, commercial-grade React Native (Expo + TypeScript) suite of everyday m
   * **PDF Quality / Size Control:** Choose **Small (<500 KB for portals)**, **Medium**, or **High (Print)** compression with watermark-free A4 PDF export & share (`expo-print` + `expo-sharing`)
   * **Multi-page scanning** with enhancement filters (`Original`, `Crisp Doc`, `B&W`), 90° rotation, page reordering, and SQLite folder organization
 * **Snap Vault Sub-App (`src/features/snaps/`):**
+  * **System-Wide Android Screenshot Capture:** Includes a native Android **Quick Settings Tile ("Snap Screenshot")** using `MediaProjection`, an Android **Share Target (`Share → Save to Snap Vault`)**, and a live **Recent Phone Screenshots** 1-tap strip (`expo-media-library`)
   * **Screenshots & Photos Organizer:** Batch-import screenshots or capture photos into permanent local storage with a responsive visual grid
   * **Smart Collections & `#tags`:** Organize UPI payment proofs, tickets/PNRs, Wi-Fi codes, shopping finds, and ideas with favorites and popular tag pills
   * **Offline OCR Search:** Extract text inside screenshots (UTR numbers, PNRs, passwords) with 1-tap Copy and cross-app **Home Universal Search**

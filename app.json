@@ -3,7 +3,7 @@
     "name": "Daily Utility",
     "slug": "daily-utility",
     "scheme": "dailyutility",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "splash": {
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.svkarthi.dailyutility",
-      "versionCode": 8,
+      "versionCode": 9,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -75,8 +75,15 @@
           "cameraPermission": "Scan physical documents with automatic paper corner detection."
         }
       ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Show your recent phone screenshots in Snap Vault for 1-tap saving."
+        }
+      ],
       "expo-status-bar",
-      "./plugins/withQuickPinWidget"
+      "./plugins/withQuickPinWidget",
+      "./plugins/withSystemScreenshot"
     ],
     "owner": "svkarthi"
   }

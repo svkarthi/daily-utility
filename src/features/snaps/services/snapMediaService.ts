@@ -30,6 +30,13 @@ async function persistNativeSnap(uri: string): Promise<string> {
   }
 }
 
+export async function persistSnapToVaultIfNeeded(uri: string): Promise<string> {
+  if (Platform.OS === 'web' || uri.startsWith('data:') || uri.includes('/snap-vault/')) {
+    return uri;
+  }
+  return persistNativeSnap(uri);
+}
+
 export async function pickSnapImages(
   source: SnapMediaSource,
   allowMultiple = true,

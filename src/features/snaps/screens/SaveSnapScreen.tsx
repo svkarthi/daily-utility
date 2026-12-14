@@ -21,12 +21,17 @@ import { radius, spacing, useTheme } from '@core/theme';
 import type { SnapsStackParamList } from '../navigation/types';
 import {
   extractTextFromSnap,
+  persistSnapToVaultIfNeeded,
   pickSnapImages,
   type SnapMediaSource,
 } from '../services/snapMediaService';
 import { addManySnaps, addSnap, updateSnap } from '../store/snapsSlice';
 import { SNAP_COLLECTIONS, type SnapCollection } from '../types';
-import { formatTagInput, parseTagInput } from '../utils/snapUtils';
+import {
+  formatTagInput,
+  parseIncomingDeepLinkUris,
+  parseTagInput,
+} from '../utils/snapUtils';
 
 function defaultSnapTitle(collection: SnapCollection): string {
   const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -44,11 +49,14 @@ export default function SaveSnapScreen() {
 
   const editingId = route.params?.snapId;
   const initialSource = route.params?.initialSource;
+  const incomingUris = parseIncomingDeepLinkUris(route.params?.uri, route.params?.uris);
   const existing = useAppSelector((s) =>
     editingId ? s.snaps.items.find((item) => item.id === editingId) : undefined,
   );
 
-  const [imageUris, setImageUris] = useState<string[]>(existing ? [existing.imageUri] : []);
+  const [imageUris, setImageUris] = useState<string[]>(
+    existing ? [existing.imageUri] : incomingUris,
+  );
   const [title, setTitle] = useState(existing?.title ?? '');
   const [collection, setCollection] = useState<SnapCollection>(
     existing?.collection ?? 'payments',
@@ -82,11 +90,14 @@ export default function SaveSnapScreen() {
   );
 
   useEffect(() => {
-    if (!existing && initialSource && !launchedRef.current) {
+    if (!existing && incomingUris.length > 0) {
+      setImageUris(incomingUris);
+      launchedRef.current = true;
+    } else if (!existing && initialSource && !launchedRef.current) {
       launchedRef.current = true;
       void handlePick(initialSource);
     }
-  }, [existing, initialSource, handlePick]);
+  }, [existing, initialSource, route.params?.uri, route.params?.uris, handlePick]);
 
   const handleRunOcr = async () => {
     const primaryUri = imageUris[0];
@@ -109,12 +120,15 @@ export default function SaveSnapScreen() {
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (imageUris.length === 0) {
       showToast('Pick at least one screenshot or photo first', 'error');
       return;
     }
 
+    const persistedUris = await Promise.all(
+      imageUris.map((u) => persistSnapToVaultIfNeeded(u)),
+    );
     const baseTitle = title.trim() || defaultSnapTitle(collection);
     const parsedTags = parseTagInput(tagText);
 
@@ -128,17 +142,17 @@ export default function SaveSnapScreen() {
           id: existing.id,
           title: baseTitle,
           collection,
-          imageUri: imageUris[0],
+          imageUri: persistedUris[0],
           caption,
           tags: parsedTags,
           ocrText,
         }),
       );
       showToast('Snap updated', 'success');
-    } else if (imageUris.length > 1) {
+    } else if (persistedUris.length > 1) {
       dispatch(
         addManySnaps(
-          imageUris.map((uri, idx) => ({
+          persistedUris.map((uri, idx) => ({
             title: `${baseTitle} (${idx + 1})`,
             collection,
             imageUri: uri,
@@ -147,13 +161,13 @@ export default function SaveSnapScreen() {
           })),
         ),
       );
-      showToast(`Saved ${imageUris.length} screenshots to Snap Vault`, 'success');
+      showToast(`Saved ${persistedUris.length} screenshots to Snap Vault`, 'success');
     } else {
       dispatch(
         addSnap({
           title: baseTitle,
           collection,
-          imageUri: imageUris[0],
+          imageUri: persistedUris[0],
           caption,
           tags: parsedTags,
           ocrText,
@@ -361,7 +375,7 @@ export default function SaveSnapScreen() {
           }
           icon="content-save-outline"
           disabled={imageUris.length === 0}
-          onPress={handleSave}
+          onPress={() => void handleSave()}
         />
       </ScrollView>
     </KeyboardAvoidingView>

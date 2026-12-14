@@ -1,5 +1,33 @@
 import type { SavedSnap } from '../types';
 
+export function parseIncomingDeepLinkUris(uri?: string, uris?: string): string[] {
+  const result: string[] = [];
+  const pushClean = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    try {
+      const decoded = decodeURIComponent(trimmed);
+      if (decoded && !result.includes(decoded)) result.push(decoded);
+    } catch {
+      if (!result.includes(trimmed)) result.push(trimmed);
+    }
+  };
+
+  if (uri) pushClean(uri);
+  if (uris) {
+    let decodedList = uris;
+    try {
+      decodedList = decodeURIComponent(uris);
+    } catch {
+      decodedList = uris;
+    }
+    for (const item of decodedList.split(',')) {
+      pushClean(item);
+    }
+  }
+  return result;
+}
+
 export function parseTagInput(raw: string): string[] {
   return raw
     .split(/[,\s]+/)

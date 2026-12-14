@@ -495,11 +495,18 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
-      {/* Android Widget & Diagnostics */}
+      {/* Android Widgets, Quick Settings & Diagnostics */}
       <Card style={styles.section}>
         <AppText bold size={16} color={colors.primaryDark}>
-          Android Home Screen Widget & Diagnostics
+          Android Quick Shortcuts &amp; Diagnostics
         </AppText>
+        <View style={styles.diagRow}>
+          <MaterialCommunityIcons name="cellphone-screenshot" size={18} color={colors.primary} />
+          <AppText size={13} color={colors.muted} style={styles.flex}>
+            Swipe down Android Quick Settings → Edit tiles → drag “Snap Screenshot” to take
+            screenshots from any app straight into Snap Vault (or use Share → Save to Snap Vault).
+          </AppText>
+        </View>
         <View style={styles.diagRow}>
           <MaterialCommunityIcons name="widgets-outline" size={18} color={colors.primary} />
           <AppText size={13} color={colors.muted} style={styles.flex}>

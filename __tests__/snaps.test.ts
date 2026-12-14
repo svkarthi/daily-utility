@@ -12,6 +12,7 @@ import {
   collectPopularTags,
   filterSnaps,
   formatTagInput,
+  parseIncomingDeepLinkUris,
   parseTagInput,
 } from '../src/features/snaps/utils/snapUtils';
 
@@ -107,5 +108,16 @@ describe('snapUtils', () => {
     expect(filterSnaps(snaps, 'HomeFiber5G', 'info', false)).toHaveLength(1);
     expect(filterSnaps(snaps, '', 'all', false, 'wifi')).toHaveLength(1);
     expect(filterSnaps(snaps, '', 'all', true)).toHaveLength(1);
+
+    expect(
+      parseIncomingDeepLinkUris(encodeURIComponent('file:///data/snap-vault/capture_1.png')),
+    ).toEqual(['file:///data/snap-vault/capture_1.png']);
+
+    expect(
+      parseIncomingDeepLinkUris(
+        undefined,
+        encodeURIComponent('file:///a.jpg,file:///b.jpg,file:///a.jpg'),
+      ),
+    ).toEqual(['file:///a.jpg', 'file:///b.jpg']);
   });
 });
