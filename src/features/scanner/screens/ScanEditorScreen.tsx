@@ -597,7 +597,7 @@ export default function ScanEditorScreen() {
             disabled={busy || pages.length === 0}
           />
           <AppButton
-            label="Save & Export PDF (Size / Layout Options)"
+            label="Save & Export (PDF / JPG / PNG)"
             icon="file-pdf-box"
             variant="secondary"
             onPress={handleSaveAndOpenExport}

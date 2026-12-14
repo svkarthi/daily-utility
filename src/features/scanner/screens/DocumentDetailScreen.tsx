@@ -17,6 +17,7 @@ import ExportPdfSheet from '../components/ExportPdfSheet';
 import PagePreviewImage from '../components/PagePreviewImage';
 import type { ScannerStackParamList } from '../navigation/types';
 import { extractTextFromPages } from '../services/ocrService';
+import { exportPageAsImage, saveDocumentImagesToGallery } from '../services/imageExportService';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
 import {
   deleteDocument,
@@ -75,6 +76,37 @@ export default function DocumentDetailScreen() {
       showToast(err instanceof Error ? err.message : 'PDF export failed', 'error');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleQuickSharePageJpg = async (index: number) => {
+    const page = doc.pages[index];
+    if (!page) return;
+    try {
+      await exportPageAsImage(doc.title, page, index, { format: 'jpeg', quality: 'high' });
+      if (Platform.OS === 'web') {
+        showToast(`Downloaded Page ${index + 1} as JPG`, 'success');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not share image', 'error');
+    }
+  };
+
+  const handleQuickSavePageGallery = async (index: number) => {
+    try {
+      await saveDocumentImagesToGallery(doc, {
+        format: 'jpeg',
+        quality: 'high',
+        pageIndex: index,
+      });
+      showToast(
+        Platform.OS === 'web'
+          ? `Downloaded Page ${index + 1} as JPG`
+          : `Saved Page ${index + 1} to Gallery`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save to Gallery', 'error');
     }
   };
 
@@ -162,8 +194,8 @@ export default function DocumentDetailScreen() {
         ) : null}
 
         <AppButton
-          label="Export & Share PDF (Quality & Layout)"
-          icon="file-pdf-box"
+          label="Export & Share (PDF / JPG / PNG)"
+          icon="export-variant"
           onPress={() => setExportSheetOpen(true)}
         />
       </Card>
@@ -265,6 +297,26 @@ export default function DocumentDetailScreen() {
                 height={340}
               />
             </Pressable>
+            <View style={styles.pageFooter}>
+              <Pressable
+                onPress={() => void handleQuickSharePageJpg(index)}
+                style={[styles.copyPill, { backgroundColor: colors.primaryBg }]}
+              >
+                <MaterialCommunityIcons name="file-jpg-box" size={14} color={colors.primary} />
+                <AppText size={12} bold color={colors.primary}>
+                  Share JPG
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => void handleQuickSavePageGallery(index)}
+                style={[styles.copyPill, { backgroundColor: colors.surface }]}
+              >
+                <MaterialCommunityIcons name="image-move" size={14} color={colors.primaryDark} />
+                <AppText size={12} semibold color={colors.primaryDark}>
+                  Save to Gallery
+                </AppText>
+              </Pressable>
+            </View>
           </Card>
         ))}
       </View>
@@ -367,5 +419,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pageFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
   actionStack: { gap: spacing.sm },
 });

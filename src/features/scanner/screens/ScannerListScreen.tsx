@@ -181,7 +181,7 @@ export default function ScannerListScreen() {
               >
                 <MaterialCommunityIcons name="file-pdf-box" size={16} color="#FFFFFF" />
                 <AppText size={12} bold color="#FFFFFF">
-                  Export PDF
+                  Export PDF / JPG
                 </AppText>
               </Pressable>
             </View>
