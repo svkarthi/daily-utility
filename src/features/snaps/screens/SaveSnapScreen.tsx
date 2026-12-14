@@ -185,9 +185,10 @@ export default function SaveSnapScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
+        style={styles.flex}
         contentContainerStyle={[
           styles.container,
-          { backgroundColor: colors.bg, paddingBottom: bottomInset },
+          { backgroundColor: colors.bg },
         ]}
         keyboardShouldPersistTaps="handled"
       >
@@ -364,7 +365,18 @@ export default function SaveSnapScreen() {
             </View>
           ) : null}
         </Card>
+      </ScrollView>
 
+      <View
+        style={[
+          styles.stickyFooter,
+          {
+            backgroundColor: colors.card,
+            borderTopColor: colors.border,
+            paddingBottom: bottomInset,
+          },
+        ]}
+      >
         <AppButton
           label={
             existing
@@ -377,7 +389,7 @@ export default function SaveSnapScreen() {
           disabled={imageUris.length === 0}
           onPress={() => void handleSave()}
         />
-      </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -428,4 +440,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   multiline: { minHeight: 70, textAlignVertical: 'top' },
+  stickyFooter: {
+    borderTopWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm + 2,
+  },
 });
