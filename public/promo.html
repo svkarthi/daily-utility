@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daily Utility — 4 Everyday Apps in 1 Clean Suite</title>
+  <meta name="description" content="Saved Places, Doc Scanner, Snap Vault & PDF Reader — 100% offline-first, ad-free personal utility suite for Android and Web." />
+  <meta property="og:title" content="Daily Utility — 4 Everyday Apps in 1 Clean Suite" />
+  <meta property="og:description" content="Save visited locations, scan docs watermark-free, organize screenshots with OCR search, and read/merge/split PDFs — all offline and ad-free." />
+  <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#0E1A3B" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #F8FAFC;
+      --card: #FFFFFF;
+      --foreground: #0F172A;
+      --muted-foreground: #475569;
+      --border: #E2E8F0;
+      --primary: #2563EB;
+      --primary-foreground: #FFFFFF;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0B1120;
+        --card: #111827;
+        --foreground: #F8FAFC;
+        --muted-foreground: #94A3B8;
+        --border: #1E293B;
+        --primary: #3B82F6;
+        --primary-foreground: #FFFFFF;
+      }
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes pulseRing {
+      0%, 100% { transform: scale(1); opacity: 0.9; }
+      50% { transform: scale(1.06); opacity: 0.45; }
+    }
+    @keyframes scanLine {
+      0% { top: 10%; }
+      50% { top: 82%; }
+      100% { top: 10%; }
+    }
+    .animate-slide { animation: fadeSlideUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .animate-scan { animation: scanLine 2.4s ease-in-out infinite; }
+    .animate-ring { animation: pulseRing 2.2s ease-in-out infinite; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 font-sans">
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
+
+    <!-- Top Control Bar -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 flex items-center justify-center shadow-sm">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="8" height="8" rx="2"></rect>
+            <rect x="13" y="3" width="8" height="8" rx="2"></rect>
+            <rect x="3" y="13" width="8" height="8" rx="2"></rect>
+            <rect x="13" y="13" width="8" height="8" rx="2"></rect>
+          </svg>
+        </div>
+        <div>
+          <div class="font-bold text-base leading-tight">Daily Utility</div>
+          <div id="subtitle-bar" class="text-xs text-[var(--muted-foreground)]">Interactive Promo Reel · v1.8</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Language Toggle -->
+        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5 text-xs">
+          <button id="lang-en" onclick="setLang('en')" class="px-2.5 py-1 rounded-md font-semibold transition">English</button>
+          <button id="lang-ta" onclick="setLang('ta')" class="px-2.5 py-1 rounded-md font-semibold transition">தமிழ்</button>
+        </div>
+
+        <!-- Play / Pause Reel -->
+        <button id="btn-play" onclick="togglePlay()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">
+          <span id="play-icon">⏸</span>
+          <span id="play-label">Pause Reel</span>
+        </button>
+
+        <!-- Prev / Next -->
+        <div class="inline-flex items-center gap-1">
+          <button onclick="prevSlide()" aria-label="Previous slide" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs font-semibold hover:opacity-80">←</button>
+          <span id="slide-counter" class="text-xs font-mono tabular-nums px-2 text-[var(--muted-foreground)]">1 / 7</span>
+          <button onclick="nextSlide()" aria-label="Next slide" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs font-semibold hover:opacity-80">→</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Story Progress Bar -->
+    <div id="progress-bars" class="grid grid-cols-7 gap-1.5"></div>
+
+    <!-- Main Stage -->
+    <main id="stage" class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-8 shadow-sm min-h-[460px] flex flex-col justify-center"></main>
+
+    <!-- Slide Quick Jump Strip -->
+    <nav id="chapter-nav" class="flex flex-wrap items-center justify-center gap-2 pt-1"></nav>
+  </div>
+
+  <script>
+    let currentIndex = 0;
+    let isPlaying = true;
+    let lang = 'en';
+    let pdfDemoTheme = 'light';
+    let progress = 0;
+    const SLIDE_DURATION_MS = 10500;
+    const TICK_MS = 50;
+
+    const CHAPTERS = [
+      { id: 'intro', en: 'Overview', ta: 'அறிமுகம்', color: '#2563EB' },
+      { id: 'places', en: 'Saved Places', ta: 'Saved Places', color: '#059669' },
+      { id: 'scanner', en: 'Doc Scanner', ta: 'Doc Scanner', color: '#2563EB' },
+      { id: 'snaps', en: 'Snap Vault', ta: 'Snap Vault', color: '#7C3AED' },
+      { id: 'pdf', en: 'PDF Reader', ta: 'PDF Reader', color: '#DC2626' },
+      { id: 'privacy', en: 'Privacy & Sync', ta: 'பாதுகாப்பு', color: '#0F766E' },
+      { id: 'start', en: 'Get Started', ta: 'தொடங்கவும்', color: '#4F46E5' },
+    ];
+
+    const COPY = {
+      en: {
+        play: 'Play Reel',
+        pause: 'Pause Reel',
+        sub: 'Interactive Promo Reel · 4 Flagship Sub-Apps',
+        slides: [
+          {
+            badge: 'ALL-IN-ONE PERSONAL SUITE',
+            title: '4 Everyday Apps. 1 Clean, Ad-Free Home.',
+            desc: 'Stop juggling bloated, ad-heavy apps for locations, scanning, screenshots, and PDFs. Daily Utility puts all four into one fast, offline-first suite.',
+            bullets: [
+              '100% Offline-first — works with zero internet',
+              'Zero ads, zero trackers, zero watermarks',
+              'Universal Search finds places, scans, snaps & PDFs together',
+            ],
+          },
+          {
+            badge: 'SUB-APP 1 · SAVED PLACES',
+            title: 'Never Ask “Send Location Again”',
+            desc: 'Visited a friend’s home, clinic, mechanic, or hidden parking spot? Save your exact GPS pin in 1 tap with a landmark photo and note.',
+            bullets: [
+              '1-tap GPS capture + automatic street address',
+              'Attach a gate/building photo & contact name',
+              'Navigate via Google Maps or share on WhatsApp anytime',
+            ],
+          },
+          {
+            badge: 'SUB-APP 2 · DOC SCANNER',
+            title: 'Pocket Scanner With Zero Watermarks',
+            desc: 'Turn bills, Aadhaar/PAN cards, and multi-page paperwork into crisp, submission-ready files in seconds.',
+            bullets: [
+              'Automatic paper corner detection & flattening',
+              'ID Card 2-in-1 (Front + Back on a single A4 page)',
+              'E-Sign, Black-Out Redaction, Offline OCR & PDF/JPG/PNG export',
+            ],
+          },
+          {
+            badge: 'SUB-APP 3 · SNAP VAULT',
+            title: 'Stop Losing Important Screenshots',
+            desc: 'Keep payment receipts, flight PNRs, Wi-Fi passwords, and codes out of your cluttered photo gallery — organized and searchable by text.',
+            bullets: [
+              'Organize into Payments, Tickets, Ideas & Info collections',
+              'Search text inside screenshots offline (UPI IDs, PNRs, amounts)',
+              'Save via Quick Settings tile or Share → Save to Snap Vault',
+            ],
+          },
+          {
+            badge: 'SUB-APP 4 · PDF READER',
+            title: 'Acrobat-Style PDF Reader & Tools',
+            desc: 'Open any PDF from WhatsApp, Gmail, or Files directly in Daily Utility — complete with Night Mode, Search, Bookmarks, and Merge/Split.',
+            bullets: [
+              'Light, Sepia & Dark Night reading themes (try it live →)',
+              'In-PDF full-text search, Table of Contents, Bookmarks & Notes',
+              'Offline Merge multiple PDFs & Split/Extract page ranges',
+            ],
+          },
+          {
+            badge: 'PRIVATE BY DESIGN',
+            title: 'Your Data Stays On Your Phone',
+            desc: 'Built with on-device SQLite storage, biometric security, and optional cloud backup under your control.',
+            bullets: [
+              'Fingerprint / Face ID + 4-digit PIN App Lock',
+              'Optional Google Drive private backup (only your app can read it)',
+              '1-tap JSON export/restore so switching phones takes seconds',
+            ],
+          },
+          {
+            badge: 'TRY IT TODAY',
+            title: 'Up & Running in 30 Seconds',
+            desc: 'Download the Android APK or try the live Web App right from your browser.',
+            bullets: [
+              'Step 1: Download the latest Daily Utility APK from GitHub Releases',
+              'Step 2: Install on Android (tap “Install anyway” for trial builds)',
+              'Step 3: Pin a place, scan a bill, save a receipt, or open a PDF!',
+            ],
+          },
+        ],
+      },
+      ta: {
+        play: 'வீடியோ இயக்கு',
+        pause: 'நிறுத்து',
+        sub: 'அறிமுக வீடியோ · 4 முக்கிய ஆப்கள் ஒரே இடத்தில்',
+        slides: [
+          {
+            badge: 'ஆல்-இன்-ஒன் தனிப்பட்ட ஆப்',
+            title: '4 தினசரி ஆப்கள். ஒரே சுத்தமான ஆப்.',
+            desc: 'லொகேஷன், ஸ்கேனர், ஸ்கிரீன்ஷாட், PDF ஆகியவற்றிற்கு தனித்தனி விளம்பர ஆப்கள் தேவையில்லை. Daily Utility அனைத்தையும் ஒரே இடத்தில் தருகிறது.',
+            bullets: [
+              'இன்டர்நெட் இல்லாமலேயே 100% ஆஃப்லைனில் வேலை செய்யும்',
+              'விளம்பரங்கள் இல்லை, வாட்டர்மார்க் இல்லை',
+              'ஒரே தேடலில் (Universal Search) எல்லா டேட்டாவையும் உடனே கண்டுபிடிக்கலாம்',
+            ],
+          },
+          {
+            badge: 'ஆப் 1 · SAVED PLACES',
+            title: 'மீண்டும் லொகேஷன் கேட்க வேண்டியதில்லை',
+            desc: 'நீங்கள் போன நண்பர் வீடு, கடை, மருத்துவமனை அல்லது பார்க்கிங் இடத்தை போட்டோ & குறிப்புடன் ஒரே டேப்பில் சேவ் செய்யலாம்.',
+            bullets: [
+              'ஒரே டேப்பில் GPS + முகவரி தானாக சேவ் ஆகும்',
+              'இடத்தின் போட்டோ மற்றும் நபரின் பெயரை சேர்க்கலாம்',
+              'எப்போது வேண்டுமானாலும் Google Maps-ல் செல்லலாம் அல்லது WhatsApp-ல் ஷேர் செய்யலாம்',
+            ],
+          },
+          {
+            badge: 'ஆப் 2 · DOC SCANNER',
+            title: 'வாட்டர்மார்க் இல்லாத பாக்கெட் ஸ்கேனர்',
+            desc: 'பில், ஆதார்/பான் கார்டு மற்றும் பல பக்க டாக்குமெண்ட்களை நொடிகளில் தெளிவாக ஸ்கேன் செய்யலாம்.',
+            bullets: [
+              'தானாக காகிதத்தின் ஓரங்களை கண்டறிந்து கிராப் செய்யும்',
+              'ID Card 2-in-1 (முன் + பின் பக்கத்தை ஒரே A4-ல் சேர்க்கும்)',
+              'கையெழுத்து (E-Sign), மறைத்தல், OCR மற்றும் PDF / JPG / PNG ஷேர்',
+            ],
+          },
+          {
+            badge: 'ஆப் 3 · SNAP VAULT',
+            title: 'முக்கிய ஸ்கிரீன்ஷாட்கள் இனி தொலையாது',
+            desc: 'GPay ரசீது, டிக்கெட், Wi-Fi பாஸ்வேர்டு போன்ற ஸ்கிரீன்ஷாட்களை கேலரியில் தேடாமல் தனியாக அடுக்கி வைக்கலாம்.',
+            bullets: [
+              'Payments, Tickets, Info என தனித்தனி பிரிவுகளில் சேமிக்கலாம்',
+              'ஸ்கிரீன்ஷாட்டில் உள்ள எழுத்துக்களை வைத்தே தேடலாம் (Offline OCR)',
+              'Share → Save to Snap Vault மூலம் உடனே சேவ் செய்யலாம்',
+            ],
+          },
+          {
+            badge: 'ஆப் 4 · PDF READER',
+            title: 'Adobe Acrobat தரத்தில் PDF ரீடர்',
+            desc: 'WhatsApp, Gmail அல்லது Files-ல் உள்ள எந்த PDF-ஐயும் Daily Utility-ல் திறந்து படிக்கலாம், தேடலாம், இணைக்கலாம்.',
+            bullets: [
+              'Light, Sepia & Night Mode (இங்கே நேரடியாக மாற்றிப் பாருங்கள் →)',
+              'PDF-க்குள் வார்த்தை தேடல், Bookmark மற்றும் Sticky Notes',
+              'பல PDF-களை இணைத்தல் (Merge) & தேவையான பக்கங்களை பிரித்தல் (Split)',
+            ],
+          },
+          {
+            badge: 'முழு பாதுகாப்பு',
+            title: 'உங்கள் டேட்டா உங்கள் போனிலேயே',
+            desc: 'உங்கள் தகவல்கள் அனைத்தும் உங்கள் போனிலேயே பாதுகாப்பாக சேமிக்கப்படும்.',
+            bullets: [
+              'Fingerprint / Face ID + 4 இலக்க PIN லாக்',
+              'தேவைப்பட்டால் உங்கள் Google Drive-ல் தனிப்பட்ட பேக்கப்',
+              'புதிய போனுக்கு மாறும்போது 1-tap JSON பேக்கப் / ரீஸ்டோர்',
+            ],
+          },
+          {
+            badge: 'இன்றே பயன்படுத்துங்கள்',
+            title: '30 நொடிகளில் தொடங்கலாம்',
+            desc: 'Android APK-ஐ டவுன்லோட் செய்யலாம் அல்லது Web App-ல் நேரடியாக பார்க்கலாம்.',
+            bullets: [
+              'படி 1: GitHub Releases-லிருந்து புதிய Daily Utility APK-ஐ டவுன்லோட் செய்யவும்',
+              'படி 2: இன்ஸ்டால் செய்யவும் (டிரையல் ஆப் என்பதால் Install anyway தரவும்)',
+              'படி 3: முதல் இடம், ஸ்கேன், ஸ்கிரீன்ஷாட் அல்லது PDF-ஐ சேவ் செய்து பாருங்கள்!',
+            ],
+          },
+        ],
+      },
+    };
+
+    function phoneMockup(slideIdx) {
+      if (slideIdx === 0) {
+        return `
+          <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-3.5 shadow-md space-y-3">
+            <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
+            <div class="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 p-3 text-white">
+              <div class="text-xs opacity-80">Good morning</div>
+              <div class="font-bold text-sm">Daily Utility Suite</div>
+              <div class="mt-2 rounded-lg bg-white/15 px-2.5 py-1.5 text-xs">🔍 Search places, scans, PDFs...</div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1">
+                <div class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-600 flex items-center justify-center text-sm font-bold">📍</div>
+                <div class="text-xs font-bold">Saved Places</div>
+                <div class="text-xs text-[var(--muted-foreground)]">1-tap GPS</div>
+              </div>
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1">
+                <div class="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-600 flex items-center justify-center text-sm font-bold">📄</div>
+                <div class="text-xs font-bold">Doc Scanner</div>
+                <div class="text-xs text-[var(--muted-foreground)]">PDF &amp; JPG</div>
+              </div>
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1">
+                <div class="w-7 h-7 rounded-lg bg-violet-500/15 text-violet-600 flex items-center justify-center text-sm font-bold">🖼️</div>
+                <div class="text-xs font-bold">Snap Vault</div>
+                <div class="text-xs text-[var(--muted-foreground)]">OCR Search</div>
+              </div>
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1">
+                <div class="w-7 h-7 rounded-lg bg-red-500/15 text-red-600 flex items-center justify-center text-sm font-bold">📕</div>
+                <div class="text-xs font-bold">PDF Reader</div>
+                <div class="text-xs text-[var(--muted-foreground)]">Read &amp; Merge</div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (slideIdx === 1) {
+        return `
+          <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-3.5 shadow-md space-y-3">
+            <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
+            <div class="relative h-36 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center overflow-hidden">
+              <div class="absolute inset-0 opacity-20" style="background-image: linear-gradient(to right, #059669 1px, transparent 1px), linear-gradient(to bottom, #059669 1px, transparent 1px); background-size: 22px 22px;"></div>
+              <div class="w-14 h-14 rounded-full bg-emerald-500/20 animate-ring absolute"></div>
+              <div class="relative z-10 w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow font-bold">📍</div>
+            </div>
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-xs">Murugan’s Home</span>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 font-semibold">1.2 km</span>
+              </div>
+              <div class="text-xs text-[var(--muted-foreground)]">Gate 2, Temple Street · 2nd Floor</div>
+              <div class="grid grid-cols-2 gap-1.5 pt-1">
+                <div class="text-center py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Navigate</div>
+                <div class="text-center py-1.5 rounded-lg border border-[var(--border)] text-xs font-semibold">WhatsApp</div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (slideIdx === 2) {
+        return `
+          <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-3.5 shadow-md space-y-3">
+            <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
+            <div class="relative h-44 rounded-xl bg-slate-900 p-4 flex items-center justify-center overflow-hidden">
+              <div class="relative w-32 h-36 bg-white rounded-md p-2.5 shadow-lg text-slate-800 space-y-1.5">
+                <div class="h-2 w-16 bg-slate-300 rounded"></div>
+                <div class="h-1.5 w-24 bg-slate-200 rounded"></div>
+                <div class="h-1.5 w-20 bg-slate-200 rounded"></div>
+                <div class="h-4 w-24 bg-slate-900 rounded mt-2" title="Redacted"></div>
+                <div class="text-xs italic text-blue-700 pt-2 font-serif">M. Ganesh</div>
+                <span class="absolute -top-1 -left-1 w-3.5 h-3.5 border-t-2 border-l-2 border-cyan-400"></span>
+                <span class="absolute -top-1 -right-1 w-3.5 h-3.5 border-t-2 border-r-2 border-cyan-400"></span>
+                <span class="absolute -bottom-1 -left-1 w-3.5 h-3.5 border-b-2 border-l-2 border-cyan-400"></span>
+                <span class="absolute -bottom-1 -right-1 w-3.5 h-3.5 border-b-2 border-r-2 border-cyan-400"></span>
+              </div>
+              <div class="absolute left-3 right-3 h-0.5 bg-cyan-400 shadow-[0_0_8px_#22d3ee] animate-scan"></div>
+            </div>
+            <div class="flex items-center justify-between gap-1.5 text-xs">
+              <span class="flex-1 text-center py-1.5 rounded-lg bg-blue-600 text-white font-semibold">PDF</span>
+              <span class="flex-1 text-center py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-semibold">JPG</span>
+              <span class="flex-1 text-center py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-semibold">PNG</span>
+            </div>
+          </div>`;
+      }
+
+      if (slideIdx === 3) {
+        return `
+          <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-3.5 shadow-md space-y-2.5">
+            <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
+            <div class="rounded-lg border border-violet-500/40 bg-violet-500/10 px-2.5 py-1.5 text-xs font-medium flex items-center justify-between">
+              <span>🔍 “15000”</span>
+              <span class="text-violet-600 font-bold">OCR Match</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="rounded-xl border border-violet-500 bg-[var(--card)] p-2.5 space-y-1">
+                <div class="text-xs font-bold text-emerald-600">₹15,000 Paid</div>
+                <div class="text-xs font-semibold">GPay Rent</div>
+                <div class="text-xs text-[var(--muted-foreground)]">#rent #upi</div>
+              </div>
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1 opacity-75">
+                <div class="text-xs font-bold text-blue-600">PNR: 6E4K9</div>
+                <div class="text-xs font-semibold">Goa Flight</div>
+                <div class="text-xs text-[var(--muted-foreground)]">#tickets</div>
+              </div>
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1 opacity-75">
+                <div class="text-xs font-bold text-amber-600">Wi-Fi Key</div>
+                <div class="text-xs font-semibold">Home Fiber</div>
+                <div class="text-xs text-[var(--muted-foreground)]">#info</div>
+              </div>
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1 opacity-75">
+                <div class="text-xs font-bold text-pink-600">Coupon 20%</div>
+                <div class="text-xs font-semibold">BookMyShow</div>
+                <div class="text-xs text-[var(--muted-foreground)]">#shopping</div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (slideIdx === 4) {
+        const themeStyles = {
+          light: { bg: '#FFFFFF', fg: '#0F172A', muted: '#475569', border: '#E2E8F0' },
+          sepia: { bg: '#FBF5E6', fg: '#3E2E1E', muted: '#7A654D', border: '#E2D3B3' },
+          dark: { bg: '#111827', fg: '#F1F5F9', muted: '#94A3B8', border: '#334155' },
+        }[pdfDemoTheme];
+        return `
+          <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-3.5 shadow-md space-y-2.5">
+            <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
+            <div class="flex items-center justify-between gap-1 text-xs">
+              <button onclick="setPdfTheme('light')" class="flex-1 py-1 rounded-md border text-xs font-semibold ${pdfDemoTheme==='light'?'bg-red-600 text-white border-red-600':'border-[var(--border)] bg-[var(--card)]'}">Light</button>
+              <button onclick="setPdfTheme('sepia')" class="flex-1 py-1 rounded-md border text-xs font-semibold ${pdfDemoTheme==='sepia'?'bg-amber-700 text-white border-amber-700':'border-[var(--border)] bg-[var(--card)]'}">Sepia</button>
+              <button onclick="setPdfTheme('dark')" class="flex-1 py-1 rounded-md border text-xs font-semibold ${pdfDemoTheme==='dark'?'bg-slate-800 text-white border-slate-700':'border-[var(--border)] bg-[var(--card)]'}">Night</button>
+            </div>
+            <div class="rounded-xl p-3.5 space-y-2 transition-colors" style="background:${themeStyles.bg}; color:${themeStyles.fg}; border:1px solid ${themeStyles.border};">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold">Loan_Agreement.pdf</span>
+                <span class="text-xs">🔖</span>
+              </div>
+              <div class="text-xs leading-relaxed" style="color:${themeStyles.muted}">
+                Clause 4.2: <mark class="px-1 rounded bg-yellow-300 text-slate-900">Zero prepayment penalty</mark> applies after 12 months of tenure...
+              </div>
+              <div class="flex items-center justify-between pt-2 text-xs font-semibold" style="border-top:1px solid ${themeStyles.border}">
+                <span>Page 12 / 24</span>
+                <span class="text-red-500">125% · 2 Notes</span>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-xs">
+              <div class="text-center py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-semibold">Merge PDFs</div>
+              <div class="text-center py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-semibold">Split Pages</div>
+            </div>
+          </div>`;
+      }
+
+      if (slideIdx === 5) {
+        return `
+          <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-4 shadow-md space-y-3 text-center">
+            <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-teal-500/15 text-teal-600 flex items-center justify-center text-3xl">🛡️</div>
+            <div class="font-bold text-sm">Protected With Biometrics</div>
+            <div class="space-y-2 text-left">
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between text-xs">
+                <span>Fingerprint / PIN Lock</span><span class="text-emerald-600 font-bold">ON</span>
+              </div>
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between text-xs">
+                <span>On-Device SQLite DB</span><span class="text-emerald-600 font-bold">LOCAL</span>
+              </div>
+              <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between text-xs">
+                <span>Google Drive Backup</span><span class="text-blue-600 font-bold">PRIVATE</span>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      return `
+        <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-4 shadow-md space-y-3 text-center">
+          <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
+          <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center text-2xl shadow">✨</div>
+          <div class="font-bold text-base">Daily Utility</div>
+          <div class="text-xs text-[var(--muted-foreground)]">Android APK + Progressive Web App</div>
+          <div class="space-y-2 pt-1">
+            <a href="https://github.com/svkarthi/daily-utility/releases/latest" target="_blank" rel="noopener" class="block w-full rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] py-2 px-3 text-xs font-semibold hover:opacity-90">Download Android APK</a>
+            <a href="https://svkarthi.github.io/daily-utility/" target="_blank" rel="noopener" class="block w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-2 px-3 text-xs font-semibold hover:opacity-80">Try Live Web App</a>
+            <button onclick="goToSlide(0); if(!isPlaying) togglePlay();" class="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-2 px-3 text-xs font-semibold hover:opacity-80">↻ Replay Promo Reel</button>
+          </div>
+        </div>`;
+    }
+
+    function render() {
+      const t = COPY[lang];
+      const slide = t.slides[currentIndex];
+      const chapter = CHAPTERS[currentIndex];
+
+      document.getElementById('subtitle-bar').textContent = t.sub;
+      document.getElementById('play-icon').textContent = isPlaying ? '⏸' : '▶';
+      document.getElementById('play-label').textContent = isPlaying ? t.pause : t.play;
+      document.getElementById('slide-counter').textContent = `${currentIndex + 1} / ${CHAPTERS.length}`;
+
+      document.getElementById('lang-en').className =
+        'px-2.5 py-1 rounded-md font-semibold transition ' +
+        (lang === 'en' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]');
+      document.getElementById('lang-ta').className =
+        'px-2.5 py-1 rounded-md font-semibold transition ' +
+        (lang === 'ta' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]');
+
+      const barWrap = document.getElementById('progress-bars');
+      barWrap.innerHTML = CHAPTERS.map((c, idx) => {
+        const pct = idx < currentIndex ? 100 : idx === currentIndex ? progress : 0;
+        return `<button onclick="goToSlide(${idx})" aria-label="Slide ${idx + 1}" class="h-1.5 rounded-full bg-[var(--border)] overflow-hidden cursor-pointer">
+          <div class="h-full rounded-full transition-all duration-75" style="width:${pct}%; background:${c.color};"></div>
+        </button>`;
+      }).join('');
+
+      document.getElementById('stage').innerHTML = `
+        <div class="animate-slide grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 items-center">
+          <div class="md:col-span-7 space-y-4">
+            <span class="inline-block text-xs font-bold tracking-wider px-3 py-1 rounded-full" style="background:${chapter.color}1F; color:${chapter.color};">
+              ${slide.badge}
+            </span>
+            <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
+              ${slide.title}
+            </h1>
+            <p class="text-sm sm:text-base text-[var(--muted-foreground)] leading-relaxed">
+              ${slide.desc}
+            </p>
+            <ul class="space-y-2.5 pt-1">
+              ${slide.bullets
+                .map(
+                  (b) => `
+                <li class="flex items-start gap-2.5 text-sm">
+                  <span class="mt-0.5 w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style="background:${chapter.color}22; color:${chapter.color};">✓</span>
+                  <span>${b}</span>
+                </li>`,
+                )
+                .join('')}
+            </ul>
+          </div>
+          <div class="md:col-span-5">
+            ${phoneMockup(currentIndex)}
+          </div>
+        </div>
+      `;
+
+      document.getElementById('chapter-nav').innerHTML = CHAPTERS.map((c, idx) => {
+        const active = idx === currentIndex;
+        return `<button onclick="goToSlide(${idx})" class="px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+          active
+            ? 'border-transparent text-white shadow-sm'
+            : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:opacity-80'
+        }" style="${active ? `background:${c.color}` : ''}">${idx + 1}. ${c[lang]}</button>`;
+      }).join('');
+    }
+
+    function updateProgressBarOnly() {
+      const bars = document.getElementById('progress-bars').children;
+      const activeBar = bars[currentIndex]?.firstElementChild;
+      if (activeBar) activeBar.style.width = `${progress}%`;
+    }
+
+    function goToSlide(idx) {
+      currentIndex = (idx + CHAPTERS.length) % CHAPTERS.length;
+      progress = 0;
+      render();
+    }
+    function nextSlide() { goToSlide(currentIndex + 1); }
+    function prevSlide() { goToSlide(currentIndex - 1); }
+    function togglePlay() {
+      isPlaying = !isPlaying;
+      render();
+    }
+    function setLang(l) {
+      lang = l;
+      render();
+    }
+    function setPdfTheme(t) {
+      pdfDemoTheme = t;
+      render();
+    }
+
+    // Touch swipe support for mobile
+    let touchStartX = 0;
+    document.addEventListener('touchstart', (e) => { touchStartX = e.changedTouches[0].screenX; }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      const dx = e.changedTouches[0].screenX - touchStartX;
+      if (Math.abs(dx) > 45) {
+        if (dx < 0) nextSlide();
+        else prevSlide();
+      }
+    }, { passive: true });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') nextSlide();
+      if (e.key === 'ArrowLeft') prevSlide();
+      if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+    });
+
+    setInterval(() => {
+      if (!isPlaying) return;
+      progress += (TICK_MS / SLIDE_DURATION_MS) * 100;
+      if (progress >= 100) {
+        nextSlide();
+      } else {
+        updateProgressBarOnly();
+      }
+    }, TICK_MS);
+
+    render();
+  </script>
+</body>
+</html>

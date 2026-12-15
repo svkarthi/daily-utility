@@ -40,6 +40,7 @@ jobs:
         run: |
           npx expo export --platform web
           cp public/privacy.html dist/privacy.html
+          cp public/promo.html dist/promo.html
           cp public/manifest.json dist/manifest.json
           cp assets/android-icon-foreground.png dist/icon-512.png
           cp assets/android-icon-foreground.png dist/icon-192.png
