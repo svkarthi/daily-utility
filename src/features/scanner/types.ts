@@ -73,28 +73,12 @@ export const DOC_CATEGORIES: DocCategoryMeta[] = [
     darkTintBg: '#1E3A5F',
   },
   {
-    id: 'receipts',
-    label: 'Receipts',
-    icon: 'receipt-text-outline',
-    tint: '#D97706',
-    tintBg: '#FEF3C7',
-    darkTintBg: '#422F10',
-  },
-  {
     id: 'bills',
     label: 'Bills & Tax',
     icon: 'file-document-outline',
     tint: '#0F766E',
     tintBg: '#CCFBF1',
     darkTintBg: '#123A38',
-  },
-  {
-    id: 'medical',
-    label: 'Medical',
-    icon: 'medical-bag',
-    tint: '#DC2626',
-    tintBg: '#FEE2E2',
-    darkTintBg: '#3D1920',
   },
   {
     id: 'work',

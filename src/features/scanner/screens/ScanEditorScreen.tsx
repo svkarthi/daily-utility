@@ -522,9 +522,7 @@ export default function ScanEditorScreen() {
               Category
             </AppText>
             <View style={styles.chipWrap}>
-              {DOC_CATEGORIES.filter((c) =>
-                ['ids', 'bills', 'work', 'other'].includes(c.id),
-              ).map((cat) => (
+              {DOC_CATEGORIES.map((cat) => (
                 <Chip
                   key={cat.id}
                   label={cat.label}
