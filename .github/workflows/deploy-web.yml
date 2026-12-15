@@ -41,6 +41,8 @@ jobs:
           npx expo export --platform web
           cp public/privacy.html dist/privacy.html
           cp public/promo.html dist/promo.html
+          cp public/daily-utility-promo-reel.mp4 dist/daily-utility-promo-reel.mp4
+          cp public/promo-poster.jpg dist/promo-poster.jpg
           cp public/manifest.json dist/manifest.json
           cp assets/android-icon-foreground.png dist/icon-512.png
           cp assets/android-icon-foreground.png dist/icon-192.png
