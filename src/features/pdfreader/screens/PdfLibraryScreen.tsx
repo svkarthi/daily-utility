@@ -26,6 +26,8 @@ import {
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
+import { saveScannedDocToPdfReader } from '../../scanner/services/pdfExportService';
+import type { ScannedDocument } from '../../scanner/types';
 import type { PdfReaderStackParamList } from '../navigation/types';
 import {
   mergePdfDocuments,
@@ -61,6 +63,8 @@ export default function PdfLibraryScreen() {
   const bottomInset = useBottomInset();
 
   const pdfs = useAppSelector((s) => s.pdfFiles.items);
+  const scannedDocs = useAppSelector((s) => s.documents.items);
+  const [openingScanId, setOpeningScanId] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<PdfCategory | 'all' | 'favorites'>(
@@ -194,6 +198,32 @@ export default function PdfLibraryScreen() {
       await sharePdfFile(pdf);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Share failed', 'error');
+    }
+  };
+
+  const handleOpenScannedDoc = async (doc: ScannedDocument) => {
+    // Reuse existing linked PDF if already generated for this scan
+    const existingPdf = pdfs.find((p) => p.id === `scan_pdf_${doc.id}`);
+    if (existingPdf) {
+      navigation.navigate('PdfViewer', { pdfId: existingPdf.id });
+      return;
+    }
+    setOpeningScanId(doc.id);
+    try {
+      const created = await saveScannedDocToPdfReader(doc);
+      const id = `scan_pdf_${doc.id}`;
+      dispatch(
+        addPdfFile({
+          ...created,
+          id,
+          extractedPreview: doc.ocrText?.slice(0, 1200),
+        }),
+      );
+      navigation.navigate('PdfViewer', { pdfId: id });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not open scan as PDF', 'error');
+    } finally {
+      setOpeningScanId(null);
     }
   };
 
@@ -376,14 +406,14 @@ export default function PdfLibraryScreen() {
       ) : null}
 
       {/* Empty State */}
-      {filteredPdfs.length === 0 ? (
+      {filteredPdfs.length === 0 && scannedDocs.length === 0 ? (
         <Card style={styles.emptyCard}>
           <MaterialCommunityIcons name="file-pdf-box" size={44} color="#DC2626" />
           <AppText bold size={16} color={colors.primaryDark}>
             {pdfs.length === 0 ? 'No PDFs yet' : 'No matching PDFs'}
           </AppText>
         </Card>
-      ) : (
+      ) : filteredPdfs.length > 0 ? (
         <View style={styles.listStack}>
           {filteredPdfs.map((pdf) => {
             const cat = getPdfCategoryMeta(pdf.category);
@@ -517,7 +547,52 @@ export default function PdfLibraryScreen() {
             );
           })}
         </View>
-      )}
+      ) : null}
+
+      {/* Direct access to saved Doc Scanner scans */}
+      {scannedDocs.length > 0 && !selecting ? (
+        <View style={styles.scansSection}>
+          <AppText size={12} bold color={colors.muted}>
+            FROM DOC SCANNER ({scannedDocs.length})
+          </AppText>
+          <View style={styles.listStack}>
+            {scannedDocs.map((doc) => {
+              const busy = openingScanId === doc.id;
+              return (
+                <Card key={doc.id} style={styles.pdfCard}>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void handleOpenScannedDoc(doc)}
+                    style={styles.pdfRow}
+                  >
+                    <IconBadge
+                      icon="file-document-outline"
+                      color="#0F766E"
+                      bg={isDark ? '#123A38' : '#CCFBF1'}
+                      size={40}
+                    />
+                    <View style={styles.flex}>
+                      <AppText bold size={14} color={colors.primaryDark} numberOfLines={1}>
+                        {doc.title}
+                      </AppText>
+                      <AppText size={11} color={colors.muted}>
+                        {busy
+                          ? 'Opening as PDF...'
+                          : `${doc.pages.length} ${doc.pages.length === 1 ? 'page' : 'pages'} · Doc Scanner`}
+                      </AppText>
+                    </View>
+                    <MaterialCommunityIcons
+                      name="chevron-right"
+                      size={20}
+                      color={colors.muted}
+                    />
+                  </Pressable>
+                </Card>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
 
       {/* Merge PDFs Sheet */}
       <BottomSheetModal
@@ -696,6 +771,7 @@ const styles = StyleSheet.create({
   },
   centered: { textAlign: 'center' },
   listStack: { gap: spacing.sm + 2 },
+  scansSection: { gap: spacing.sm, marginTop: spacing.xs },
   pdfCard: { gap: spacing.sm },
   pdfRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
