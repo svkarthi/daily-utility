@@ -181,7 +181,7 @@ export default function ScannerListScreen() {
               >
                 <MaterialCommunityIcons name="file-pdf-box" size={16} color="#FFFFFF" />
                 <AppText size={12} bold color="#FFFFFF">
-                  Export PDF / JPG
+                  Export
                 </AppText>
               </Pressable>
             </View>
@@ -203,7 +203,7 @@ export default function ScannerListScreen() {
             <View style={styles.ctaRow}>
               {Platform.OS !== 'web' ? (
                 <AppButton
-                  label={isAutoCornerScannerAvailable() ? 'Auto Scan (Edges)' : 'Scan Camera'}
+                  label="Scan"
                   icon="camera-document"
                   onPress={() => navigation.navigate('ScanEditor', { initialSource: 'camera' })}
                   style={styles.flex}
@@ -218,71 +218,63 @@ export default function ScannerListScreen() {
               />
             </View>
 
-            <AppButton
-              label="ID Card Mode (Front + Back on 1 Page)"
-              icon="card-account-details-outline"
-              variant="secondary"
-              onPress={() =>
-                navigation.navigate('ScanEditor', {
-                  initialLayout: 'idCard',
-                  initialSource: Platform.OS === 'web' ? 'library' : 'camera',
-                })
-              }
-            />
+            {docs.length > 0 ? (
+              <>
+                <View
+                  style={[
+                    styles.searchWrap,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
+                  <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
+                  <TextInput
+                    value={search}
+                    onChangeText={setSearch}
+                    placeholder="Search scans..."
+                    placeholderTextColor={colors.muted}
+                    style={[styles.searchInput, { color: colors.text }]}
+                    returnKeyType="search"
+                  />
+                  {search.length > 0 ? (
+                    <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                      <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+                    </Pressable>
+                  ) : null}
+                </View>
 
-            <View
-              style={[
-                styles.searchWrap,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Search title, notes, or OCR text inside scans..."
-                placeholderTextColor={colors.muted}
-                style={[styles.searchInput, { color: colors.text }]}
-                returnKeyType="search"
-              />
-              {search.length > 0 ? (
-                <Pressable onPress={() => setSearch('')} hitSlop={8}>
-                  <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
-                </Pressable>
-              ) : null}
-            </View>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterRow}
-            >
-              <Chip
-                label="All"
-                active={categoryFilter === 'all' && !favoritesOnly}
-                onPress={() => {
-                  setCategoryFilter('all');
-                  setFavoritesOnly(false);
-                }}
-              />
-              <Chip
-                label="Favorites"
-                icon="star"
-                active={favoritesOnly}
-                onPress={() => setFavoritesOnly((prev) => !prev)}
-              />
-              {DOC_CATEGORIES.map((cat) => (
-                <Chip
-                  key={cat.id}
-                  label={cat.label}
-                  icon={cat.icon}
-                  active={categoryFilter === cat.id}
-                  onPress={() =>
-                    setCategoryFilter((prev) => (prev === cat.id ? 'all' : cat.id))
-                  }
-                />
-              ))}
-            </ScrollView>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.filterRow}
+                >
+                  <Chip
+                    label="All"
+                    active={categoryFilter === 'all' && !favoritesOnly}
+                    onPress={() => {
+                      setCategoryFilter('all');
+                      setFavoritesOnly(false);
+                    }}
+                  />
+                  <Chip
+                    label="Favorites"
+                    icon="star"
+                    active={favoritesOnly}
+                    onPress={() => setFavoritesOnly((prev) => !prev)}
+                  />
+                  {DOC_CATEGORIES.map((cat) => (
+                    <Chip
+                      key={cat.id}
+                      label={cat.label}
+                      icon={cat.icon}
+                      active={categoryFilter === cat.id}
+                      onPress={() =>
+                        setCategoryFilter((prev) => (prev === cat.id ? 'all' : cat.id))
+                      }
+                    />
+                  ))}
+                </ScrollView>
+              </>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
@@ -294,25 +286,8 @@ export default function ScannerListScreen() {
               size={58}
             />
             <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
-              {docs.length === 0 ? 'No scanned documents yet' : 'No matching documents'}
+              {docs.length === 0 ? 'No scans yet' : 'No matching scans'}
             </AppText>
-            <AppText size={13} color={colors.muted} style={styles.centerText}>
-              {docs.length === 0
-                ? 'Scan multi-page paperwork or 2-in-1 ID cards offline, extract searchable text (OCR), sign/redact, and export compressed watermark-free PDFs.'
-                : 'Try clearing your search or category filter.'}
-            </AppText>
-            {docs.length === 0 ? (
-              <AppButton
-                label="Scan My First Document"
-                icon="file-image-plus-outline"
-                onPress={() =>
-                  navigation.navigate('ScanEditor', {
-                    initialSource: Platform.OS === 'web' ? 'library' : 'camera',
-                  })
-                }
-                style={styles.emptyBtn}
-              />
-            ) : null}
           </Card>
         }
       />

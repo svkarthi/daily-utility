@@ -209,157 +209,128 @@ export default function PdfLibraryScreen() {
       ]}
       keyboardShouldPersistTaps="handled"
     >
-      {/* Hero Banner */}
-      <View
-        style={[
-          styles.hero,
-          { backgroundColor: isDark ? '#2A1215' : '#FEF2F2', borderColor: isDark ? '#7F1D1D' : '#FECACA' },
-        ]}
-      >
-        <View style={styles.heroTop}>
-          <IconBadge
-            icon="file-pdf-box"
-            color="#DC2626"
-            bg={isDark ? '#450A0A' : '#FEE2E2'}
-            size={48}
-          />
-          <View style={styles.flex}>
-            <AppText bold size={18} color={colors.primaryDark}>
-              PDF Reader &amp; Tools
-            </AppText>
-            <AppText size={12} color={colors.muted}>
-              {pdfs.length} {pdfs.length === 1 ? 'PDF' : 'PDFs'} · {totalBookmarks} bookmarks ·{' '}
-              {starredCount} starred
-            </AppText>
-          </View>
-        </View>
-        <View style={styles.heroActions}>
-          <AppButton
-            label={importing ? 'Importing...' : 'Open / Import PDF'}
-            icon="file-plus-outline"
-            disabled={importing}
-            onPress={() => void handleImport()}
-            style={styles.flex}
-          />
+      {/* Primary Action Row */}
+      <View style={styles.heroActions}>
+        <AppButton
+          label={importing ? 'Opening...' : 'Open PDF'}
+          icon="file-plus-outline"
+          disabled={importing}
+          onPress={() => void handleImport()}
+          style={styles.flex}
+        />
+        {pdfs.length >= 2 ? (
           <AppButton
             label="Merge"
             icon="call-merge"
             variant="secondary"
-            disabled={pdfs.length < 2}
             onPress={() => {
               setMergeSelection([]);
               setMergeTitle('');
               setMergeOpen(true);
             }}
           />
-        </View>
-      </View>
-
-      {/* Search Bar */}
-      <View
-        style={[
-          styles.searchBar,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search PDFs, bookmarks, notes, or text..."
-          placeholderTextColor={colors.muted}
-          style={[styles.searchInput, { color: colors.text }]}
-        />
-        {query ? (
-          <Pressable onPress={() => setQuery('')} hitSlop={8}>
-            <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
-          </Pressable>
         ) : null}
       </View>
 
-      {/* Category Filter Strip */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chipStrip}
-      >
-        <Chip
-          label={`All (${pdfs.length})`}
-          active={selectedCategory === 'all'}
-          onPress={() => setSelectedCategory('all')}
-        />
-        <Chip
-          label={`Starred (${starredCount})`}
-          icon="star"
-          active={selectedCategory === 'favorites'}
-          onPress={() => setSelectedCategory('favorites')}
-        />
-        {PDF_CATEGORIES.map((cat) => (
-          <Chip
-            key={cat.id}
-            label={cat.label}
-            icon={cat.icon}
-            active={selectedCategory === cat.id}
-            onPress={() => setSelectedCategory(cat.id)}
-          />
-        ))}
-      </ScrollView>
+      {pdfs.length > 0 ? (
+        <>
+          {/* Search Bar */}
+          <View
+            style={[
+              styles.searchBar,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search PDFs..."
+              placeholderTextColor={colors.muted}
+              style={[styles.searchInput, { color: colors.text }]}
+            />
+            {query ? (
+              <Pressable onPress={() => setQuery('')} hitSlop={8}>
+                <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+              </Pressable>
+            ) : null}
+          </View>
 
-      {/* Sort Row */}
-      <View style={styles.sortRow}>
-        <AppText size={12} bold color={colors.muted}>
-          {filteredPdfs.length} {filteredPdfs.length === 1 ? 'DOCUMENT' : 'DOCUMENTS'}
-        </AppText>
-        <View style={styles.sortPills}>
-          {(
-            [
-              { id: 'recent', label: 'Recent' },
-              { id: 'name', label: 'A–Z' },
-              { id: 'size', label: 'Size' },
-              { id: 'progress', label: 'Progress' },
-            ] as { id: PdfSortMode; label: string }[]
-          ).map((opt) => (
-            <Pressable
-              key={opt.id}
-              onPress={() => setSortBy(opt.id)}
-              style={[
-                styles.sortPill,
-                {
-                  backgroundColor: sortBy === opt.id ? colors.primaryBg : colors.surface,
-                },
-              ]}
-            >
-              <AppText
-                size={11}
-                bold={sortBy === opt.id}
-                color={sortBy === opt.id ? colors.primary : colors.muted}
-              >
-                {opt.label}
+          {/* Category Filter Strip */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipStrip}
+          >
+            <Chip
+              label={`All (${pdfs.length})`}
+              active={selectedCategory === 'all'}
+              onPress={() => setSelectedCategory('all')}
+            />
+            <Chip
+              label={`Starred (${starredCount})`}
+              icon="star"
+              active={selectedCategory === 'favorites'}
+              onPress={() => setSelectedCategory('favorites')}
+            />
+            {PDF_CATEGORIES.map((cat) => (
+              <Chip
+                key={cat.id}
+                label={cat.label}
+                icon={cat.icon}
+                active={selectedCategory === cat.id}
+                onPress={() => setSelectedCategory(cat.id)}
+              />
+            ))}
+          </ScrollView>
+
+          {/* Sort Row */}
+          {pdfs.length > 1 ? (
+            <View style={styles.sortRow}>
+              <AppText size={12} bold color={colors.muted}>
+                {filteredPdfs.length} {filteredPdfs.length === 1 ? 'PDF' : 'PDFs'}
               </AppText>
-            </Pressable>
-          ))}
-        </View>
-      </View>
+              <View style={styles.sortPills}>
+                {(
+                  [
+                    { id: 'recent', label: 'Recent' },
+                    { id: 'name', label: 'A–Z' },
+                    { id: 'size', label: 'Size' },
+                    { id: 'progress', label: 'Progress' },
+                  ] as { id: PdfSortMode; label: string }[]
+                ).map((opt) => (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => setSortBy(opt.id)}
+                    style={[
+                      styles.sortPill,
+                      {
+                        backgroundColor: sortBy === opt.id ? colors.primaryBg : colors.surface,
+                      },
+                    ]}
+                  >
+                    <AppText
+                      size={11}
+                      bold={sortBy === opt.id}
+                      color={sortBy === opt.id ? colors.primary : colors.muted}
+                    >
+                      {opt.label}
+                    </AppText>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+        </>
+      ) : null}
 
       {/* Empty State */}
       {filteredPdfs.length === 0 ? (
         <Card style={styles.emptyCard}>
           <MaterialCommunityIcons name="file-pdf-box" size={44} color="#DC2626" />
           <AppText bold size={16} color={colors.primaryDark}>
-            {pdfs.length === 0 ? 'Your PDF Library is empty' : 'No matching PDFs'}
+            {pdfs.length === 0 ? 'No PDFs yet' : 'No matching PDFs'}
           </AppText>
-          <AppText size={13} color={colors.muted} style={styles.centered}>
-            {pdfs.length === 0
-              ? 'Import any PDF from your phone or tap a PDF in WhatsApp / Files and choose “Daily Utility” to read with Dark Mode, Search, Bookmarks, and Notes.'
-              : 'Try clearing your search or choosing a different category.'}
-          </AppText>
-          {pdfs.length === 0 ? (
-            <AppButton
-              label="Import Your First PDF"
-              icon="file-plus-outline"
-              onPress={() => void handleImport()}
-            />
-          ) : null}
         </Card>
       ) : (
         <View style={styles.listStack}>

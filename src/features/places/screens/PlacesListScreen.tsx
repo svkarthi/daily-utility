@@ -238,81 +238,82 @@ export default function PlacesListScreen() {
               onPress={() => navigation.navigate('SavePlace', {})}
             />
 
-            <View
-              style={[
-                styles.searchWrap,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Search by place, person, address or notes..."
-                placeholderTextColor={colors.muted}
-                style={[styles.searchInput, { color: colors.text }]}
-                returnKeyType="search"
-              />
-              {search.length > 0 ? (
-                <Pressable onPress={() => setSearch('')} hitSlop={8}>
-                  <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
-                </Pressable>
-              ) : null}
-            </View>
-
-            {/* Category Filters */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterRow}
-            >
-              <Chip
-                label="All"
-                active={categoryFilter === 'all' && !favoritesOnly}
-                onPress={() => {
-                  setCategoryFilter('all');
-                  setFavoritesOnly(false);
-                }}
-              />
-              <Chip
-                label="Favorites"
-                icon="star"
-                active={favoritesOnly}
-                onPress={() => setFavoritesOnly((prev) => !prev)}
-              />
-              {PLACE_CATEGORIES.map((cat) => (
-                <Chip
-                  key={cat.id}
-                  label={cat.label}
-                  icon={cat.icon}
-                  active={categoryFilter === cat.id}
-                  onPress={() =>
-                    setCategoryFilter((prev) => (prev === cat.id ? 'all' : cat.id))
-                  }
-                />
-              ))}
-            </ScrollView>
-
-            {/* Sort Row */}
-            {places.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.sortRow}
-              >
-                <AppText size={11} bold color={colors.muted} style={styles.sortLabel}>
-                  SORT:
-                </AppText>
-                {SORT_OPTIONS.map((opt) => (
-                  <Chip
-                    key={opt.id}
-                    label={opt.label}
-                    icon={opt.icon}
-                    active={sortMode === opt.id}
-                    onPress={() => void handleSelectSort(opt.id)}
+            {places.length > 0 ? (
+              <>
+                <View
+                  style={[
+                    styles.searchWrap,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
+                  <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
+                  <TextInput
+                    value={search}
+                    onChangeText={setSearch}
+                    placeholder="Search places..."
+                    placeholderTextColor={colors.muted}
+                    style={[styles.searchInput, { color: colors.text }]}
+                    returnKeyType="search"
                   />
-                ))}
-              </ScrollView>
+                  {search.length > 0 ? (
+                    <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                      <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                {/* Category Filters */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.filterRow}
+                >
+                  <Chip
+                    label="All"
+                    active={categoryFilter === 'all' && !favoritesOnly}
+                    onPress={() => {
+                      setCategoryFilter('all');
+                      setFavoritesOnly(false);
+                    }}
+                  />
+                  <Chip
+                    label="Favorites"
+                    icon="star"
+                    active={favoritesOnly}
+                    onPress={() => setFavoritesOnly((prev) => !prev)}
+                  />
+                  {PLACE_CATEGORIES.map((cat) => (
+                    <Chip
+                      key={cat.id}
+                      label={cat.label}
+                      icon={cat.icon}
+                      active={categoryFilter === cat.id}
+                      onPress={() =>
+                        setCategoryFilter((prev) => (prev === cat.id ? 'all' : cat.id))
+                      }
+                    />
+                  ))}
+                </ScrollView>
+
+                {/* Sort Row */}
+                {places.length > 1 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.sortRow}
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <Chip
+                        key={opt.id}
+                        label={opt.label}
+                        icon={opt.icon}
+                        active={sortMode === opt.id}
+                        onPress={() => void handleSelectSort(opt.id)}
+                      />
+                    ))}
+                  </ScrollView>
+                ) : null}
+              </>
             ) : null}
           </View>
         }
@@ -327,19 +328,6 @@ export default function PlacesListScreen() {
             <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
               {places.length === 0 ? 'No saved places yet' : 'No matching places'}
             </AppText>
-            <AppText size={13} color={colors.muted} style={styles.centerText}>
-              {places.length === 0
-                ? 'Next time you visit a friend, shop, or client, tap "Save Current Location" so you never need to ask for their pin again.'
-                : 'Try clearing your search or category filter.'}
-            </AppText>
-            {places.length === 0 ? (
-              <AppButton
-                label="Pin My First Location"
-                icon="crosshairs-gps"
-                onPress={() => navigation.navigate('SavePlace', {})}
-                style={styles.emptyBtn}
-              />
-            ) : null}
           </Card>
         }
       />

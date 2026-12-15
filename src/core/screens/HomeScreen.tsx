@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 
 import {
-  collectQuickActions,
   collectRecentActivity,
   runUniversalSearch,
   SUB_APPS,
@@ -29,22 +28,14 @@ export default function HomeScreen() {
   const { colors, isDark } = useTheme();
   const bottomInset = useBottomInset();
   const { width } = useWindowDimensions();
-  const tileWidth = width >= 960 ? '25%' : width >= 640 ? '33.333%' : '50%';
+  const tileWidth = width >= 960 ? '25%' : '50%';
 
   const rootState = useAppSelector((s) => s);
   const [query, setQuery] = useState('');
 
-  const quickActions = useMemo(() => collectQuickActions(), []);
   const recentActivity = useMemo(() => collectRecentActivity(rootState, 4), [rootState]);
   const searchHits = useMemo(() => runUniversalSearch(rootState, query), [rootState, query]);
   const isSearching = query.trim().length > 0;
-
-  const isCloudSignedIn = Boolean(rootState.settings.cloudSync.userEmail);
-  const storageBadge = isCloudSignedIn
-    ? 'Cloud Sync Ready'
-    : rootState.places.storageEngine === 'sqlite'
-      ? 'SQLite Offline-First'
-      : 'Local Storage';
 
   const navigateTarget = (target: PluginRouteTarget) => {
     if (target.route === 'Places') {
@@ -53,6 +44,8 @@ export default function HomeScreen() {
       navigation.navigate('Scanner', target.params);
     } else if (target.route === 'Snaps') {
       navigation.navigate('Snaps', target.params);
+    } else if (target.route === 'PdfReader') {
+      navigation.navigate('PdfReader', target.params);
     } else {
       navigation.navigate('Settings');
     }
@@ -66,7 +59,7 @@ export default function HomeScreen() {
       ]}
       keyboardShouldPersistTaps="handled"
     >
-      {/* Universal Suite Search Bar */}
+      {/* Compact Universal Search */}
       <View
         style={[
           styles.searchBar,
@@ -77,7 +70,7 @@ export default function HomeScreen() {
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Search places, scans, screenshots, #tags or OCR text..."
+          placeholder="Search all apps..."
           placeholderTextColor={colors.muted}
           style={[styles.searchInput, { color: colors.text }]}
           returnKeyType="search"
@@ -93,20 +86,14 @@ export default function HomeScreen() {
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeader}>
             <AppText size={12} bold color={colors.muted}>
-              SEARCH RESULTS
-            </AppText>
-            <AppText size={12} color={colors.muted}>
-              {searchHits.length} found
+              RESULTS ({searchHits.length})
             </AppText>
           </View>
           {searchHits.length === 0 ? (
             <Card style={styles.emptySearch}>
-              <MaterialCommunityIcons name="magnify-close" size={28} color={colors.muted} />
+              <MaterialCommunityIcons name="magnify-close" size={26} color={colors.muted} />
               <AppText semibold size={14} color={colors.primaryDark}>
                 No matches for “{query.trim()}”
-              </AppText>
-              <AppText size={12} color={colors.muted}>
-                Try searching by place name, scanned PDF text, screenshot #tag, or person.
               </AppText>
             </Card>
           ) : (
@@ -135,7 +122,11 @@ export default function HomeScreen() {
                       {hit.subtitle}
                     </AppText>
                   </View>
-                  <Chip label={hit.pluginTitle} color={hit.tint} bg={isDark ? hit.darkTintBg : hit.tintBg} />
+                  <Chip
+                    label={hit.pluginTitle}
+                    color={hit.tint}
+                    bg={isDark ? hit.darkTintBg : hit.tintBg}
+                  />
                 </Pressable>
               ))}
             </Card>
@@ -143,79 +134,9 @@ export default function HomeScreen() {
         </View>
       ) : (
         <>
-          {/* Suite Hero */}
-          <Card variant="hero" style={styles.heroCard}>
-            <View style={styles.heroTop}>
-              <View style={styles.flex}>
-                <View style={styles.eyebrowRow}>
-                  <AppText size={11} bold color={colors.heroAccent}>
-                    DAILY UTILITY SUITE
-                  </AppText>
-                  <View style={[styles.statusPill, { backgroundColor: colors.heroSurface }]}>
-                    <View style={[styles.statusDot, { backgroundColor: colors.success }]} />
-                    <AppText size={10} semibold color={colors.heroText}>
-                      {storageBadge}
-                    </AppText>
-                  </View>
-                </View>
-                <AppText bold size={22} color={colors.heroText} style={styles.heroTitle}>
-                  Everyday Tools
-                </AppText>
-                <AppText size={13} color={colors.heroMuted} style={styles.heroSub}>
-                  Modular micro-apps designed for speed, offline reliability, and zero clutter.
-                </AppText>
-              </View>
-            </View>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.quickActionRow}
-            >
-              {quickActions.map((action) => (
-                <Pressable
-                  key={action.id}
-                  accessibilityRole="button"
-                  onPress={() => navigateTarget(action.target)}
-                  style={({ pressed }) => [
-                    styles.heroBtn,
-                    action.primary
-                      ? { backgroundColor: '#FFFFFF' }
-                      : { backgroundColor: colors.heroSurface },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <MaterialCommunityIcons
-                    name={action.icon}
-                    size={17}
-                    color={action.primary ? colors.heroBg : colors.heroText}
-                  />
-                  <AppText
-                    bold={action.primary}
-                    semibold={!action.primary}
-                    size={13}
-                    color={action.primary ? colors.heroBg : colors.heroText}
-                  >
-                    {action.label}
-                  </AppText>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </Card>
-
-          {/* Registered Sub-Apps Grid */}
-          <View style={styles.sectionHeader}>
-            <AppText size={12} bold color={colors.muted}>
-              YOUR APPS
-            </AppText>
-            <AppText size={12} color={colors.muted}>
-              {SUB_APPS.filter((a) => a.route !== null).length} active
-            </AppText>
-          </View>
-
+          {/* Clean 4-App Launcher Grid */}
           <View style={styles.grid}>
             {SUB_APPS.map((app) => {
-              const disabled = app.route === null;
               const badge = app.getSummaryBadge?.(rootState) ?? null;
               const tileBg = isDark ? app.darkTintBg : app.tintBg;
 
@@ -223,8 +144,6 @@ export default function HomeScreen() {
                 <Pressable
                   key={app.id}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled }}
-                  disabled={disabled}
                   onPress={() => app.route && navigation.navigate(app.route)}
                   style={({ pressed }) => [
                     styles.cell,
@@ -232,25 +151,11 @@ export default function HomeScreen() {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Card style={[styles.tile, disabled && styles.disabled]}>
-                    <View style={styles.tileHead}>
-                      <IconBadge icon={app.icon} color={app.tint} bg={tileBg} size={46} />
-                      {!disabled ? (
-                        <MaterialCommunityIcons
-                          name="chevron-right"
-                          size={18}
-                          color={colors.border}
-                        />
-                      ) : null}
-                    </View>
-
-                    <AppText bold size={16} color={colors.primaryDark}>
+                  <Card style={styles.tile}>
+                    <IconBadge icon={app.icon} color={app.tint} bg={tileBg} size={56} />
+                    <AppText bold size={16} color={colors.primaryDark} style={styles.tileTitle}>
                       {app.title}
                     </AppText>
-                    <AppText size={12} color={colors.muted} numberOfLines={3} style={styles.flex}>
-                      {app.description}
-                    </AppText>
-
                     {badge ? (
                       <View style={[styles.tileBadge, { backgroundColor: tileBg }]}>
                         <AppText size={11} bold color={app.tint} numberOfLines={1}>
@@ -258,25 +163,18 @@ export default function HomeScreen() {
                         </AppText>
                       </View>
                     ) : null}
-
-                    {disabled ? (
-                      <Chip label="Coming soon" color={colors.neutral} bg={colors.surface} />
-                    ) : null}
                   </Card>
                 </Pressable>
               );
             })}
           </View>
 
-          {/* Unified Recent Activity across all Sub-Apps */}
+          {/* Recent Activity (only shown once user has saved items) */}
           {recentActivity.length > 0 ? (
             <View style={styles.sectionBlock}>
               <View style={styles.sectionHeader}>
                 <AppText size={12} bold color={colors.muted}>
-                  RECENT ACTIVITY
-                </AppText>
-                <AppText size={12} color={colors.muted}>
-                  Across all apps
+                  RECENT
                 </AppText>
               </View>
               <Card style={styles.listCard}>
@@ -323,7 +221,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   flex: { flex: 1 },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.99 }] },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.985 }] },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -336,39 +234,6 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 14,
-  },
-  heroCard: { gap: spacing.md },
-  heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  eyebrowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  statusDot: { width: 6, height: 6, borderRadius: 3 },
-  heroTitle: { marginTop: 4 },
-  heroSub: { marginTop: 4, lineHeight: 19 },
-  quickActionRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    paddingVertical: 2,
-  },
-  heroBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: radius.md,
   },
   sectionBlock: { gap: spacing.sm },
   sectionHeader: {
@@ -384,23 +249,20 @@ const styles = StyleSheet.create({
   },
   cell: { padding: spacing.xs },
   tile: {
-    gap: 6,
-    minHeight: 186,
-    justifyContent: 'flex-start',
-  },
-  tileHead: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
+    gap: 10,
+    minHeight: 164,
+    paddingVertical: spacing.lg,
+  },
+  tileTitle: {
+    textAlign: 'center',
   },
   tileBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: radius.sm,
-    marginTop: 4,
+    borderRadius: radius.pill,
   },
-  disabled: { opacity: 0.6 },
   listCard: { paddingVertical: 4, paddingHorizontal: 12 },
   activityRow: {
     flexDirection: 'row',

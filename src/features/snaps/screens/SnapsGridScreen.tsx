@@ -170,7 +170,7 @@ export default function SnapsGridScreen() {
           <View style={styles.headerBlock}>
             <View style={styles.ctaRow}>
               <AppButton
-                label="Import Screenshots"
+                label="Add Snap"
                 icon="image-plus-outline"
                 onPress={() => navigation.navigate('SaveSnap', { initialSource: 'library' })}
                 style={styles.flex}
@@ -232,87 +232,91 @@ export default function SnapsGridScreen() {
                 >
                   <MaterialCommunityIcons name="cellphone-screenshot" size={18} color={colors.primary} />
                   <AppText size={12} semibold color={colors.primaryDark} style={styles.flex}>
-                    Show recent phone screenshots here for 1-tap saving
+                    Recent Screenshots
                   </AppText>
                   <AppText size={12} bold color={colors.primary}>
-                    Enable
+                    Show
                   </AppText>
                 </Pressable>
               )
             ) : null}
 
-            <View
-              style={[
-                styles.searchWrap,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Search title, #tags, caption, or text inside screenshots..."
-                placeholderTextColor={colors.muted}
-                style={[styles.searchInput, { color: colors.text }]}
-                returnKeyType="search"
-              />
-              {search.length > 0 ? (
-                <Pressable onPress={() => setSearch('')} hitSlop={8}>
-                  <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
-                </Pressable>
-              ) : null}
-            </View>
-
-            {/* Collections */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterRow}
-            >
-              <Chip
-                label="All"
-                active={collectionFilter === 'all' && !favoritesOnly && !activeTag}
-                onPress={() => {
-                  setCollectionFilter('all');
-                  setFavoritesOnly(false);
-                  setActiveTag(null);
-                }}
-              />
-              <Chip
-                label="Favorites"
-                icon="star"
-                active={favoritesOnly}
-                onPress={() => setFavoritesOnly((prev) => !prev)}
-              />
-              {SNAP_COLLECTIONS.map((col) => (
-                <Chip
-                  key={col.id}
-                  label={col.label}
-                  icon={col.icon}
-                  active={collectionFilter === col.id}
-                  onPress={() =>
-                    setCollectionFilter((prev) => (prev === col.id ? 'all' : col.id))
-                  }
-                />
-              ))}
-            </ScrollView>
-
-            {/* Popular Tags */}
-            {popularTags.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterRow}
-              >
-                {popularTags.map((tag) => (
-                  <Chip
-                    key={tag}
-                    label={`#${tag}`}
-                    active={activeTag === tag}
-                    onPress={() => setActiveTag((prev) => (prev === tag ? null : tag))}
+            {snaps.length > 0 ? (
+              <>
+                <View
+                  style={[
+                    styles.searchWrap,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
+                  <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
+                  <TextInput
+                    value={search}
+                    onChangeText={setSearch}
+                    placeholder="Search snaps..."
+                    placeholderTextColor={colors.muted}
+                    style={[styles.searchInput, { color: colors.text }]}
+                    returnKeyType="search"
                   />
-                ))}
-              </ScrollView>
+                  {search.length > 0 ? (
+                    <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                      <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                {/* Collections */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.filterRow}
+                >
+                  <Chip
+                    label="All"
+                    active={collectionFilter === 'all' && !favoritesOnly && !activeTag}
+                    onPress={() => {
+                      setCollectionFilter('all');
+                      setFavoritesOnly(false);
+                      setActiveTag(null);
+                    }}
+                  />
+                  <Chip
+                    label="Favorites"
+                    icon="star"
+                    active={favoritesOnly}
+                    onPress={() => setFavoritesOnly((prev) => !prev)}
+                  />
+                  {SNAP_COLLECTIONS.map((col) => (
+                    <Chip
+                      key={col.id}
+                      label={col.label}
+                      icon={col.icon}
+                      active={collectionFilter === col.id}
+                      onPress={() =>
+                        setCollectionFilter((prev) => (prev === col.id ? 'all' : col.id))
+                      }
+                    />
+                  ))}
+                </ScrollView>
+
+                {/* Popular Tags */}
+                {popularTags.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.filterRow}
+                  >
+                    {popularTags.map((tag) => (
+                      <Chip
+                        key={tag}
+                        label={`#${tag}`}
+                        active={activeTag === tag}
+                        onPress={() => setActiveTag((prev) => (prev === tag ? null : tag))}
+                      />
+                    ))}
+                  </ScrollView>
+                ) : null}
+              </>
             ) : null}
           </View>
         }
@@ -325,21 +329,8 @@ export default function SnapsGridScreen() {
               size={58}
             />
             <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
-              {snaps.length === 0 ? 'No saved screenshots or photos yet' : 'No matching snaps'}
+              {snaps.length === 0 ? 'No snaps yet' : 'No matching snaps'}
             </AppText>
-            <AppText size={13} color={colors.muted} style={styles.centerText}>
-              {snaps.length === 0
-                ? 'Save important UPI proofs, Wi-Fi passwords, flight tickets, recipes, or inspiration screenshots in organized folders with offline OCR search.'
-                : 'Try clearing your search, collection, or tag filter.'}
-            </AppText>
-            {snaps.length === 0 ? (
-              <AppButton
-                label="Save My First Screenshot"
-                icon="image-plus-outline"
-                onPress={() => navigation.navigate('SaveSnap', { initialSource: 'library' })}
-                style={styles.emptyBtn}
-              />
-            ) : null}
           </Card>
         }
       />
