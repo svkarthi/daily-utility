@@ -53,7 +53,7 @@ jobs:
             const fs = require("fs");
             const p = "dist/index.html";
             let html = fs.readFileSync(p, "utf8");
-            const headTags = "<link rel=\"manifest\" href=\"/daily-utility/manifest.json\" /><meta name=\"theme-color\" content=\"#162D4C\" /><link rel=\"apple-touch-icon\" href=\"/daily-utility/icon-192.png\" />";
+            const headTags = "<link rel=\"manifest\" href=\"/daily-utility/manifest.json\" /><meta name=\"theme-color\" content=\"#3B0764\" /><link rel=\"apple-touch-icon\" href=\"/daily-utility/icon-192.png\" />";
             html = html.replace("</head>", headTags + "</head>");
             fs.writeFileSync(p, html);
           '
