@@ -20,16 +20,6 @@ export const SUB_APPS: SubAppPlugin[] = [
   scannerPlugin,
   snapsPlugin,
   pdfReaderPlugin,
-  {
-    id: 'service-book',
-    icon: 'account-wrench-outline',
-    tint: '#D97706',
-    tintBg: '#FEF3C7',
-    darkTintBg: '#422F10',
-    title: 'Service Book',
-    description: 'Handyman, plumber, doctor & local service contacts directory',
-    route: null,
-  },
 ];
 
 export function collectQuickActions(): PluginQuickAction[] {
