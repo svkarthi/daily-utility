@@ -524,7 +524,7 @@ export default function PdfViewerScreen() {
         <TextInput
           value={bookmarkLabel}
           onChangeText={setBookmarkLabel}
-          placeholder={`e.g., Chapter 3 or Important Clause (Page ${currentPage})`}
+          placeholder="Bookmark label"
           placeholderTextColor={colors.muted}
           style={[
             styles.input,
@@ -598,7 +598,7 @@ export default function PdfViewerScreen() {
         <TextInput
           value={noteText}
           onChangeText={setNoteText}
-          placeholder={`Add a ${noteKind === 'highlight' ? 'highlighted quote' : 'note'} for Page ${currentPage}...`}
+          placeholder={noteKind === 'highlight' ? 'Highlighted text' : 'Note'}
           placeholderTextColor={colors.muted}
           multiline
           numberOfLines={3}
@@ -921,8 +921,6 @@ export default function PdfViewerScreen() {
         <TextInput
           value={passwordInput}
           onChangeText={setPasswordInput}
-          placeholder="PDF password"
-          placeholderTextColor={colors.muted}
           secureTextEntry
           style={[
             styles.input,

@@ -444,14 +444,14 @@ export default function PdfLibraryScreen() {
       {/* Merge PDFs Sheet */}
       <BottomSheetModal
         visible={mergeOpen}
-        title="Merge Multiple PDFs"
-        subtitle="Select 2 or more PDFs in the order you want to combine them (100% offline)."
+        title="Merge PDFs"
+        subtitle="Select 2 or more PDFs in order."
         onClose={() => setMergeOpen(false)}
       >
         <TextInput
           value={mergeTitle}
           onChangeText={setMergeTitle}
-          placeholder="Merged PDF name (optional)"
+          placeholder="Merged title"
           placeholderTextColor={colors.muted}
           style={[
             styles.input,
@@ -522,8 +522,6 @@ export default function PdfLibraryScreen() {
           <TextInput
             value={editTitle}
             onChangeText={setEditTitle}
-            placeholder="Document title"
-            placeholderTextColor={colors.muted}
             style={[
               styles.input,
               { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },

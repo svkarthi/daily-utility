@@ -505,17 +505,11 @@ export default function ScanEditorScreen() {
 
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
-              Document Title
+              Title
             </AppText>
             <TextInput
               value={title}
               onChangeText={setTitle}
-              placeholder={
-                layout === 'idCard'
-                  ? 'e.g., PAN Card, Driving License, Aadhaar'
-                  : 'e.g., Car Insurance 2026, Electricity Bill'
-              }
-              placeholderTextColor={colors.muted}
               style={[
                 styles.input,
                 { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
@@ -525,10 +519,12 @@ export default function ScanEditorScreen() {
 
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
-              Folder / Category
+              Category
             </AppText>
             <View style={styles.chipWrap}>
-              {DOC_CATEGORIES.map((cat) => (
+              {DOC_CATEGORIES.filter((c) =>
+                ['ids', 'bills', 'work', 'other'].includes(c.id),
+              ).map((cat) => (
                 <Chip
                   key={cat.id}
                   label={cat.label}
@@ -541,51 +537,36 @@ export default function ScanEditorScreen() {
           </View>
 
           <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Notes / Tags (optional)
-            </AppText>
-            <TextInput
-              value={notes}
-              onChangeText={setNotes}
-              placeholder="e.g., Policy #12345, valid until Dec 2027"
-              placeholderTextColor={colors.muted}
-              multiline
-              numberOfLines={2}
-              style={[
-                styles.input,
-                styles.multiline,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-              ]}
-            />
-          </View>
-
-          <View style={styles.field}>
             <View style={styles.rowBetween}>
               <AppText size={13} bold color={colors.primaryDark}>
-                Extracted Text (Offline OCR)
+                Extracted Text
               </AppText>
               <Pressable
                 disabled={ocrRunning || pages.length === 0}
                 onPress={() => void handleRunOcr()}
               >
                 <AppText size={12} bold color={colors.primary}>
-                  {ocrRunning ? ocrStatus || 'Reading...' : 'Extract Text'}
+                  {ocrRunning ? ocrStatus || 'Reading...' : 'Extract'}
                 </AppText>
               </Pressable>
             </View>
-            <TextInput
-              value={ocrText}
-              onChangeText={setOcrText}
-              placeholder="Tap 'Extract Text' to read words inside this scan for copying & Universal Search"
-              placeholderTextColor={colors.muted}
-              multiline
-              numberOfLines={3}
-              style={[
-                styles.input,
-                styles.multiline,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-              ]}
-            />
+            {ocrText ? (
+              <TextInput
+                value={ocrText}
+                onChangeText={setOcrText}
+                multiline
+                numberOfLines={3}
+                style={[
+                  styles.input,
+                  styles.multiline,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+            ) : null}
           </View>
         </Card>
 
@@ -597,8 +578,8 @@ export default function ScanEditorScreen() {
             disabled={busy || pages.length === 0}
           />
           <AppButton
-            label="Save & Export (PDF / JPG / PNG)"
-            icon="file-pdf-box"
+            label="Save & Export"
+            icon="export-variant"
             variant="secondary"
             onPress={handleSaveAndOpenExport}
             disabled={busy || pages.length === 0}

@@ -240,10 +240,7 @@ export default function SaveSnapScreen() {
             >
               <MaterialCommunityIcons name="image-plus-outline" size={34} color={colors.primary} />
               <AppText semibold size={14} color={colors.primaryDark}>
-                Import screenshots or take a photo
-              </AppText>
-              <AppText size={12} color={colors.muted}>
-                Pick 1 or multiple screenshots at once to organize them cleanly.
+                Add screenshot or photo
               </AppText>
             </View>
           )}
@@ -275,8 +272,6 @@ export default function SaveSnapScreen() {
             <TextInput
               value={title}
               onChangeText={setTitle}
-              placeholder="e.g., GPay Rent Receipt, Home Wi-Fi Password, Goa Flight PNR"
-              placeholderTextColor={colors.muted}
               style={[
                 styles.input,
                 { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
@@ -303,13 +298,11 @@ export default function SaveSnapScreen() {
 
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
-              Tags (optional)
+              Tags
             </AppText>
             <TextInput
               value={tagText}
               onChangeText={setTagText}
-              placeholder="e.g., #rent #upi #december"
-              placeholderTextColor={colors.muted}
               autoCapitalize="none"
               style={[
                 styles.input,
@@ -320,13 +313,11 @@ export default function SaveSnapScreen() {
 
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
-              Caption / Notes (optional)
+              Notes
             </AppText>
             <TextInput
               value={caption}
               onChangeText={setCaption}
-              placeholder="Add any quick note so you remember why you saved this"
-              placeholderTextColor={colors.muted}
               multiline
               numberOfLines={2}
               style={[
@@ -341,27 +332,31 @@ export default function SaveSnapScreen() {
             <View style={styles.field}>
               <View style={styles.rowBetween}>
                 <AppText size={13} bold color={colors.primaryDark}>
-                  Screenshot Text (Offline OCR)
+                  Extracted Text
                 </AppText>
                 <Pressable disabled={ocrBusy} onPress={() => void handleRunOcr()}>
                   <AppText size={12} bold color={colors.primary}>
-                    {ocrBusy ? ocrStatus || 'Reading...' : 'Extract Text'}
+                    {ocrBusy ? ocrStatus || 'Reading...' : 'Extract'}
                   </AppText>
                 </Pressable>
               </View>
-              <TextInput
-                value={ocrText}
-                onChangeText={setOcrText}
-                placeholder="Tap 'Extract Text' to index UPI IDs, PNRs, codes, or quotes for Universal Search"
-                placeholderTextColor={colors.muted}
-                multiline
-                numberOfLines={3}
-                style={[
-                  styles.input,
-                  styles.multiline,
-                  { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-                ]}
-              />
+              {ocrText ? (
+                <TextInput
+                  value={ocrText}
+                  onChangeText={setOcrText}
+                  multiline
+                  numberOfLines={3}
+                  style={[
+                    styles.input,
+                    styles.multiline,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
+                  ]}
+                />
+              ) : null}
             </View>
           ) : null}
         </Card>

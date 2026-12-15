@@ -35,7 +35,7 @@ export type CategoryMeta = {
 export const PLACE_CATEGORIES: CategoryMeta[] = [
   {
     id: 'friends',
-    label: 'Friends & Family',
+    label: 'Friends & Relatives',
     icon: 'home-heart',
     tint: '#3B82F6',
     tintBg: '#DBEAFE',
@@ -50,24 +50,8 @@ export const PLACE_CATEGORIES: CategoryMeta[] = [
     darkTintBg: '#27295E',
   },
   {
-    id: 'food',
-    label: 'Food & Cafe',
-    icon: 'silverware-fork-knife',
-    tint: '#F59E0B',
-    tintBg: '#FEF3C7',
-    darkTintBg: '#422F10',
-  },
-  {
-    id: 'parking',
-    label: 'Parking',
-    icon: 'car-outline',
-    tint: '#14B8A6',
-    tintBg: '#CCFBF1',
-    darkTintBg: '#123A38',
-  },
-  {
     id: 'errands',
-    label: 'Shops & Errands',
+    label: 'Shops',
     icon: 'storefront-outline',
     tint: '#A855F7',
     tintBg: '#F3E8FF',
@@ -75,7 +59,7 @@ export const PLACE_CATEGORIES: CategoryMeta[] = [
   },
   {
     id: 'other',
-    label: 'Other',
+    label: 'Others',
     icon: 'map-marker-outline',
     tint: '#64748B',
     tintBg: '#E2E8F0',

@@ -329,11 +329,11 @@ export default function SavePlaceScreen() {
           ) : null}
         </Card>
 
-        {/* Landmark Photo Attachment */}
+        {/* Photo Attachment */}
         <Card style={styles.photoCard}>
           <View style={styles.gpsHeader}>
             <AppText bold size={15} color={colors.primaryDark}>
-              Landmark / Gate Photo (optional)
+              Photo
             </AppText>
             {photoUri ? (
               <Pressable onPress={() => setPhotoUri(undefined)}>
@@ -344,13 +344,7 @@ export default function SavePlaceScreen() {
             ) : null}
           </View>
 
-          {photoUri ? (
-            <Image source={{ uri: photoUri }} style={styles.photoPreview} />
-          ) : (
-            <AppText size={12} color={colors.muted}>
-              Snap a photo of the gate, building entrance, or parking pillar so you recognize it immediately next time.
-            </AppText>
-          )}
+          {photoUri ? <Image source={{ uri: photoUri }} style={styles.photoPreview} /> : null}
 
           <View style={styles.photoBtns}>
             {Platform.OS !== 'web' ? (
@@ -381,8 +375,6 @@ export default function SavePlaceScreen() {
             <TextInput
               value={name}
               onChangeText={setName}
-              placeholder="e.g., Ramesh's House, Client Office, Great Dosa Spot"
-              placeholderTextColor={colors.muted}
               style={[
                 styles.input,
                 { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
@@ -410,13 +402,11 @@ export default function SavePlaceScreen() {
 
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
-              Person / Contact (optional)
+              Person
             </AppText>
             <TextInput
               value={person}
               onChangeText={setPerson}
-              placeholder="Whose place is this? (e.g., Ramesh, Uncle)"
-              placeholderTextColor={colors.muted}
               style={[
                 styles.input,
                 { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
@@ -431,8 +421,6 @@ export default function SavePlaceScreen() {
             <TextInput
               value={address}
               onChangeText={setAddress}
-              placeholder="Auto-filled from GPS, or type street / area"
-              placeholderTextColor={colors.muted}
               style={[
                 styles.input,
                 styles.multiline,
@@ -445,13 +433,11 @@ export default function SavePlaceScreen() {
 
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
-              Notes / Landmark (optional)
+              Notes
             </AppText>
             <TextInput
               value={notes}
               onChangeText={setNotes}
-              placeholder="e.g., Blue gate, 2nd left after temple, park on right"
-              placeholderTextColor={colors.muted}
               style={[
                 styles.input,
                 styles.multiline,
@@ -464,7 +450,7 @@ export default function SavePlaceScreen() {
         </Card>
 
         <AppButton
-          label={existing ? 'Save Changes' : 'Save This Place'}
+          label={existing ? 'Save Changes' : 'Save Place'}
           icon="content-save-outline"
           onPress={handleSave}
           disabled={locating && !hasValidCoords}
