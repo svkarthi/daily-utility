@@ -24,6 +24,11 @@ import {
   hasAnyGoogleClientId,
   uploadSuiteBackupToDrive,
 } from '../sync/googleDriveBackup';
+import {
+  isNativeGoogleSignInSupported,
+  nativeGoogleSignIn,
+  nativeGoogleSignOut,
+} from '../sync/nativeGoogleSignIn';
 import { radius, spacing, useTheme } from '../theme';
 import { BottomSheetModal } from './BottomSheetModal';
 import { useToast } from './ToastProvider';
@@ -56,14 +61,19 @@ export function GoogleDriveBackupCard() {
   const [iosDraft, setIosDraft] = useState(iosId);
   const [busy, setBusy] = useState<'backup' | 'restore' | null>(null);
 
-  const configured = hasAnyGoogleClientId({
-    webClientId: webId,
-    androidClientId: androidId,
-    iosClientId: iosId,
-  });
+  const useNativeAndroidSignIn = isNativeGoogleSignInSupported();
 
-  const activePlatformClientId =
-    Platform.OS === 'android'
+  const configured =
+    useNativeAndroidSignIn ||
+    hasAnyGoogleClientId({
+      webClientId: webId,
+      androidClientId: androidId,
+      iosClientId: iosId,
+    });
+
+  const activePlatformClientId = useNativeAndroidSignIn
+    ? 'native-android-play-services'
+    : Platform.OS === 'android'
       ? androidId || webId
       : Platform.OS === 'ios'
         ? iosId || webId
@@ -99,7 +109,29 @@ export function GoogleDriveBackupCard() {
     }
   }, [response, dispatch, showToast]);
 
-  const handleSignInPress = () => {
+  const handleSignInPress = async () => {
+    if (useNativeAndroidSignIn) {
+      setBusy('backup');
+      try {
+        const res = await nativeGoogleSignIn();
+        if (!res) {
+          showToast('Google sign-in cancelled', 'info');
+          return;
+        }
+        dispatch(setGoogleDriveSession({ accessToken: res.accessToken, userEmail: res.email }));
+        showToast(
+          res.email ? `Connected Google Drive (${res.email})` : 'Connected Google Drive',
+          'success',
+        );
+      } catch (err) {
+        captureError(err, 'googleDrive.nativeSignIn');
+        showToast(err instanceof Error ? err.message : 'Google sign-in failed', 'error');
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+
     if (!configured || !activePlatformClientId) {
       setWebDraft(webId);
       setAndroidDraft(androidId);
@@ -231,6 +263,7 @@ export function GoogleDriveBackupCard() {
                 icon="logout"
                 variant="secondary"
                 onPress={() => {
+                  void nativeGoogleSignOut();
                   dispatch(clearGoogleDriveSession());
                   showToast('Disconnected Google Drive', 'info');
                 }}
@@ -239,22 +272,26 @@ export function GoogleDriveBackupCard() {
           ) : (
             <>
               <AppButton
-                label="Sign in with Google"
+                label={busy ? 'Signing in...' : 'Sign in with Google'}
                 icon="google"
-                disabled={Boolean(configured && !request)}
-                onPress={handleSignInPress}
+                disabled={busy !== null || (!useNativeAndroidSignIn && Boolean(configured && !request))}
+                onPress={() => void handleSignInPress()}
               />
-              <AppButton
-                label={configured ? 'Edit Google OAuth Client IDs' : 'Configure Google OAuth Client ID'}
-                icon="cog-outline"
-                variant="secondary"
-                onPress={() => {
-                  setWebDraft(webId);
-                  setAndroidDraft(androidId);
-                  setIosDraft(iosId);
-                  setConfigSheetOpen(true);
-                }}
-              />
+              {!useNativeAndroidSignIn ? (
+                <AppButton
+                  label={
+                    configured ? 'Edit Google OAuth Client IDs' : 'Configure Google OAuth Client ID'
+                  }
+                  icon="cog-outline"
+                  variant="secondary"
+                  onPress={() => {
+                    setWebDraft(webId);
+                    setAndroidDraft(androidId);
+                    setIosDraft(iosId);
+                    setConfigSheetOpen(true);
+                  }}
+                />
+              ) : null}
             </>
           )}
         </View>
