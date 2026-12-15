@@ -70,27 +70,11 @@ export const PDF_CATEGORIES: PdfCategoryMeta[] = [
   },
   {
     id: 'books',
-    label: 'Books',
+    label: 'Books & Study',
     icon: 'book-open-page-variant-outline',
     tint: '#7C3AED',
     tintBg: '#EDE9FE',
     darkTintBg: '#2E1065',
-  },
-  {
-    id: 'study',
-    label: 'Study',
-    icon: 'school-outline',
-    tint: '#D97706',
-    tintBg: '#FEF3C7',
-    darkTintBg: '#451A03',
-  },
-  {
-    id: 'personal',
-    label: 'Personal',
-    icon: 'account-outline',
-    tint: '#DC2626',
-    tintBg: '#FEE2E2',
-    darkTintBg: '#450A0A',
   },
   {
     id: 'other',

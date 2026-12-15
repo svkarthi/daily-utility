@@ -34,7 +34,7 @@ export type SnapCollectionMeta = {
 export const SNAP_COLLECTIONS: SnapCollectionMeta[] = [
   {
     id: 'payments',
-    label: 'Payments & UPI',
+    label: 'Payments',
     icon: 'cash-check',
     tint: '#15803D',
     tintBg: '#DCFCE7',
@@ -42,27 +42,11 @@ export const SNAP_COLLECTIONS: SnapCollectionMeta[] = [
   },
   {
     id: 'tickets',
-    label: 'Tickets & Travel',
+    label: 'Tickets',
     icon: 'ticket-confirmation-outline',
     tint: '#2563EB',
     tintBg: '#DBEAFE',
     darkTintBg: '#1E3A5F',
-  },
-  {
-    id: 'ideas',
-    label: 'Ideas & Inspo',
-    icon: 'lightbulb-outline',
-    tint: '#D97706',
-    tintBg: '#FEF3C7',
-    darkTintBg: '#422F10',
-  },
-  {
-    id: 'shopping',
-    label: 'Shopping',
-    icon: 'shopping-outline',
-    tint: '#DB2777',
-    tintBg: '#FCE7F3',
-    darkTintBg: '#4A1933',
   },
   {
     id: 'info',
@@ -71,14 +55,6 @@ export const SNAP_COLLECTIONS: SnapCollectionMeta[] = [
     tint: '#7C3AED',
     tintBg: '#EDE9FE',
     darkTintBg: '#322059',
-  },
-  {
-    id: 'memories',
-    label: 'Photos',
-    icon: 'image-outline',
-    tint: '#0F766E',
-    tintBg: '#CCFBF1',
-    darkTintBg: '#123A38',
   },
   {
     id: 'other',
