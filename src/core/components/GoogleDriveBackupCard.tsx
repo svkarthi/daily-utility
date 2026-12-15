@@ -19,6 +19,7 @@ import {
 import {
   downloadSuiteBackupFromDrive,
   fetchGoogleUserEmail,
+  getDefaultGoogleClientIds,
   GOOGLE_DRIVE_SCOPES,
   hasAnyGoogleClientId,
   uploadSuiteBackupToDrive,
@@ -41,9 +42,10 @@ export function GoogleDriveBackupCard() {
   const snaps = useAppSelector((s) => s.snaps.items);
   const pdfFiles = useAppSelector((s) => s.pdfFiles.items);
 
-  const webId = googleDrive?.webClientId ?? '';
-  const androidId = googleDrive?.androidClientId ?? '';
-  const iosId = googleDrive?.iosClientId ?? '';
+  const envDefaults = getDefaultGoogleClientIds();
+  const webId = googleDrive?.webClientId?.trim() || envDefaults.webClientId;
+  const androidId = googleDrive?.androidClientId?.trim() || envDefaults.androidClientId;
+  const iosId = googleDrive?.iosClientId?.trim() || envDefaults.iosClientId;
   const accessToken = googleDrive?.accessToken ?? null;
   const userEmail = googleDrive?.userEmail ?? null;
   const lastBackedUpAt = googleDrive?.lastBackedUpAt ?? null;

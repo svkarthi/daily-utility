@@ -44,6 +44,10 @@ jobs:
 
       - name: Build optimized release APK (ARM-only + R8 + compressed native libs)
         working-directory: android
+        env:
+          EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID }}
+          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
+          EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID }}
         run: ./gradlew assembleRelease --no-daemon
 
       - name: Prepare APK artifact
