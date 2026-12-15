@@ -14,6 +14,8 @@ import {
   View,
 } from 'react-native';
 
+import { ConfirmSheet } from '@core/components/BottomSheetModal';
+import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -22,8 +24,7 @@ import { formatSavedDate } from '../../places/utils/maps';
 import ExportPdfSheet from '../components/ExportPdfSheet';
 import type { ScannerStackParamList } from '../navigation/types';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
-import { isAutoCornerScannerAvailable } from '../services/scanImageService';
-import { toggleDocumentFavorite } from '../store/documentsSlice';
+import { deleteDocument, toggleDocumentFavorite } from '../store/documentsSlice';
 import {
   DOC_CATEGORIES,
   getDocCategoryMeta,
@@ -47,6 +48,9 @@ export default function ScannerListScreen() {
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [exportDoc, setExportDoc] = useState<ScannedDocument | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmDeleteIds, setConfirmDeleteIds] = useState<string[] | null>(null);
 
   const filtered = useMemo(
     () => filterDocuments(docs, search, categoryFilter, favoritesOnly),
@@ -75,19 +79,75 @@ export default function ScannerListScreen() {
     }
   };
 
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    const visibleIds = filtered.map((d) => d.id);
+    if (selectedIds.length >= visibleIds.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(visibleIds);
+    }
+  };
+
+  const handleConfirmDelete = () => {
+    if (!confirmDeleteIds || confirmDeleteIds.length === 0) return;
+    for (const id of confirmDeleteIds) {
+      dispatch(deleteDocument(id));
+    }
+    showToast(
+      confirmDeleteIds.length === 1
+        ? 'Document deleted'
+        : `Deleted ${confirmDeleteIds.length} documents`,
+      'info',
+    );
+    setConfirmDeleteIds(null);
+    setSelectedIds([]);
+    setSelecting(false);
+  };
+
   const renderDocCard = ({ item }: { item: ScannedDocument }) => {
     const cat = getDocCategoryMeta(item.category);
     const catBg = isDark ? cat.darkTintBg : cat.tintBg;
     const coverUri = item.pages[0]?.uri;
+    const isSelected = selectedIds.includes(item.id);
 
     return (
       <Pressable
         accessibilityRole="button"
-        onPress={() => navigation.navigate('DocumentDetail', { documentId: item.id })}
+        onPress={() => {
+          if (selecting) {
+            toggleSelectId(item.id);
+          } else {
+            navigation.navigate('DocumentDetail', { documentId: item.id });
+          }
+        }}
+        onLongPress={() => {
+          if (!selecting) {
+            setSelecting(true);
+            setSelectedIds([item.id]);
+          }
+        }}
         style={({ pressed }) => pressed && styles.pressed}
       >
-        <Card style={styles.docCard}>
+        <Card
+          style={[
+            styles.docCard,
+            isSelected && { borderColor: colors.primary, borderWidth: 2 },
+          ]}
+        >
           <View style={styles.cardTop}>
+            {selecting ? (
+              <MaterialCommunityIcons
+                name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                size={24}
+                color={isSelected ? colors.primary : colors.muted}
+              />
+            ) : null}
             {coverUri ? (
               <Image source={{ uri: coverUri }} style={[styles.thumb, { borderColor: colors.border }]} />
             ) : (
@@ -111,6 +171,20 @@ export default function ScannerListScreen() {
                     color={item.isFavorite ? '#F59E0B' : colors.muted}
                   />
                 </Pressable>
+                {!selecting ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${item.title}`}
+                    hitSlop={10}
+                    onPress={() => setConfirmDeleteIds([item.id])}
+                  >
+                    <MaterialCommunityIcons
+                      name="trash-can-outline"
+                      size={20}
+                      color={colors.danger}
+                    />
+                  </Pressable>
+                ) : null}
               </View>
 
               <View style={styles.metaRow}>
@@ -273,6 +347,22 @@ export default function ScannerListScreen() {
                     />
                   ))}
                 </ScrollView>
+
+                <BulkSelectBar
+                  totalCount={filtered.length}
+                  selectedCount={selectedIds.length}
+                  selecting={selecting}
+                  onEnterSelect={() => {
+                    setSelecting(true);
+                    setSelectedIds([]);
+                  }}
+                  onToggleSelectAll={handleToggleSelectAll}
+                  onDeleteSelected={() => setConfirmDeleteIds(selectedIds)}
+                  onCancelSelect={() => {
+                    setSelecting(false);
+                    setSelectedIds([]);
+                  }}
+                />
               </>
             ) : null}
           </View>
@@ -298,6 +388,20 @@ export default function ScannerListScreen() {
         busy={exportBusy}
         onClose={() => setExportDoc(null)}
         onExport={(quality, layout) => void handleRunExport(quality, layout)}
+      />
+
+      <ConfirmSheet
+        visible={confirmDeleteIds !== null}
+        title={
+          confirmDeleteIds && confirmDeleteIds.length > 1
+            ? `Delete ${confirmDeleteIds.length} scans?`
+            : 'Delete this scan?'
+        }
+        message="This will permanently remove the selected document(s) and their scanned pages."
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setConfirmDeleteIds(null)}
+        onConfirm={handleConfirmDelete}
       />
     </View>
   );

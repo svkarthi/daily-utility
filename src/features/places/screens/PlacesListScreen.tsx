@@ -14,13 +14,15 @@ import {
   View,
 } from 'react-native';
 
+import { ConfirmSheet } from '@core/components/BottomSheetModal';
+import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import type { PlacesStackParamList } from '../navigation/types';
 import { captureCurrentLocation, getSilentCurrentCoords } from '../services/locationService';
-import { recordVisit, toggleFavorite } from '../store/placesSlice';
+import { deletePlace, recordVisit, toggleFavorite } from '../store/placesSlice';
 import {
   getCategoryMeta,
   PLACE_CATEGORIES,
@@ -61,6 +63,9 @@ export default function PlacesListScreen() {
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [sortMode, setSortMode] = useState<PlaceSortMode>('recent');
   const [userCoords, setUserCoords] = useState<LatLng | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmDeleteIds, setConfirmDeleteIds] = useState<string[] | null>(null);
 
   useEffect(() => {
     void getSilentCurrentCoords().then((coords) => {
@@ -102,21 +107,77 @@ export default function PlacesListScreen() {
     void openNavigation(place, mapApp);
   };
 
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    const visibleIds = filteredAndSorted.map((p) => p.id);
+    if (selectedIds.length >= visibleIds.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(visibleIds);
+    }
+  };
+
+  const handleConfirmDelete = () => {
+    if (!confirmDeleteIds || confirmDeleteIds.length === 0) return;
+    for (const id of confirmDeleteIds) {
+      dispatch(deletePlace(id));
+    }
+    showToast(
+      confirmDeleteIds.length === 1
+        ? 'Place deleted'
+        : `Deleted ${confirmDeleteIds.length} places`,
+      'info',
+    );
+    setConfirmDeleteIds(null);
+    setSelectedIds([]);
+    setSelecting(false);
+  };
+
   const renderPlaceCard = ({ item }: { item: SavedPlace }) => {
     const cat = getCategoryMeta(item.category);
     const catBg = isDark ? cat.darkTintBg : cat.tintBg;
     const distanceText = userCoords
       ? formatDistance(haversineDistanceMeters(userCoords, item))
       : null;
+    const isSelected = selectedIds.includes(item.id);
 
     return (
       <Pressable
         accessibilityRole="button"
-        onPress={() => navigation.navigate('PlaceDetail', { placeId: item.id })}
+        onPress={() => {
+          if (selecting) {
+            toggleSelectId(item.id);
+          } else {
+            navigation.navigate('PlaceDetail', { placeId: item.id });
+          }
+        }}
+        onLongPress={() => {
+          if (!selecting) {
+            setSelecting(true);
+            setSelectedIds([item.id]);
+          }
+        }}
         style={({ pressed }) => pressed && styles.pressed}
       >
-        <Card style={styles.placeCard}>
+        <Card
+          style={[
+            styles.placeCard,
+            isSelected && { borderColor: colors.primary, borderWidth: 2 },
+          ]}
+        >
           <View style={styles.cardTop}>
+            {selecting ? (
+              <MaterialCommunityIcons
+                name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                size={24}
+                color={isSelected ? colors.primary : colors.muted}
+              />
+            ) : null}
             {item.photoUri ? (
               <Image source={{ uri: item.photoUri }} style={styles.thumb} />
             ) : (
@@ -140,6 +201,20 @@ export default function PlacesListScreen() {
                     color={item.isFavorite ? '#F59E0B' : colors.muted}
                   />
                 </Pressable>
+                {!selecting ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${item.name}`}
+                    hitSlop={10}
+                    onPress={() => setConfirmDeleteIds([item.id])}
+                  >
+                    <MaterialCommunityIcons
+                      name="trash-can-outline"
+                      size={20}
+                      color={colors.danger}
+                    />
+                  </Pressable>
+                ) : null}
               </View>
 
               <View style={styles.metaRow}>
@@ -313,6 +388,22 @@ export default function PlacesListScreen() {
                     ))}
                   </ScrollView>
                 ) : null}
+
+                <BulkSelectBar
+                  totalCount={filteredAndSorted.length}
+                  selectedCount={selectedIds.length}
+                  selecting={selecting}
+                  onEnterSelect={() => {
+                    setSelecting(true);
+                    setSelectedIds([]);
+                  }}
+                  onToggleSelectAll={handleToggleSelectAll}
+                  onDeleteSelected={() => setConfirmDeleteIds(selectedIds)}
+                  onCancelSelect={() => {
+                    setSelecting(false);
+                    setSelectedIds([]);
+                  }}
+                />
               </>
             ) : null}
           </View>
@@ -330,6 +421,20 @@ export default function PlacesListScreen() {
             </AppText>
           </Card>
         }
+      />
+
+      <ConfirmSheet
+        visible={confirmDeleteIds !== null}
+        title={
+          confirmDeleteIds && confirmDeleteIds.length > 1
+            ? `Delete ${confirmDeleteIds.length} places?`
+            : 'Delete this place?'
+        }
+        message="This will permanently remove the selected place(s) from this device."
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setConfirmDeleteIds(null)}
+        onConfirm={handleConfirmDelete}
       />
     </View>
   );

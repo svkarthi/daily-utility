@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { BottomSheetModal, ConfirmSheet } from '@core/components/BottomSheetModal';
+import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { useToast } from '@core/components/ToastProvider';
 import {
   AppButton,
@@ -79,6 +80,9 @@ export default function PdfLibraryScreen() {
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState<PdfCategory>('other');
   const [deleteTarget, setDeleteTarget] = useState<SavedPdf | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDeleteIds, setBulkDeleteIds] = useState<string[] | null>(null);
 
   const autoImportedRef = useRef(false);
 
@@ -201,6 +205,37 @@ export default function PdfLibraryScreen() {
     }
   };
 
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    const visibleIds = filteredPdfs.map((p) => p.id);
+    if (selectedIds.length >= visibleIds.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(visibleIds);
+    }
+  };
+
+  const handleConfirmBulkDelete = () => {
+    if (!bulkDeleteIds || bulkDeleteIds.length === 0) return;
+    for (const id of bulkDeleteIds) {
+      dispatch(deletePdfFile(id));
+    }
+    showToast(
+      bulkDeleteIds.length === 1
+        ? 'PDF deleted'
+        : `Deleted ${bulkDeleteIds.length} PDFs`,
+      'info',
+    );
+    setBulkDeleteIds(null);
+    setSelectedIds([]);
+    setSelecting(false);
+  };
+
   return (
     <ScrollView
       contentContainerStyle={[
@@ -288,7 +323,7 @@ export default function PdfLibraryScreen() {
           {pdfs.length > 1 ? (
             <View style={styles.sortRow}>
               <AppText size={12} bold color={colors.muted}>
-                {filteredPdfs.length} {filteredPdfs.length === 1 ? 'PDF' : 'PDFs'}
+                SORT
               </AppText>
               <View style={styles.sortPills}>
                 {(
@@ -321,6 +356,22 @@ export default function PdfLibraryScreen() {
               </View>
             </View>
           ) : null}
+
+          <BulkSelectBar
+            totalCount={filteredPdfs.length}
+            selectedCount={selectedIds.length}
+            selecting={selecting}
+            onEnterSelect={() => {
+              setSelecting(true);
+              setSelectedIds([]);
+            }}
+            onToggleSelectAll={handleToggleSelectAll}
+            onDeleteSelected={() => setBulkDeleteIds(selectedIds)}
+            onCancelSelect={() => {
+              setSelecting(false);
+              setSelectedIds([]);
+            }}
+          />
         </>
       ) : null}
 
@@ -339,12 +390,39 @@ export default function PdfLibraryScreen() {
             const catBg = isDark ? cat.darkTintBg : cat.tintBg;
             const progress = getReadingProgress(pdf);
 
+            const isSelected = selectedIds.includes(pdf.id);
+
             return (
-              <Card key={pdf.id} style={styles.pdfCard}>
+              <Card
+                key={pdf.id}
+                style={[
+                  styles.pdfCard,
+                  isSelected && { borderColor: colors.primary, borderWidth: 2 },
+                ]}
+              >
                 <Pressable
-                  onPress={() => navigation.navigate('PdfViewer', { pdfId: pdf.id })}
+                  onPress={() => {
+                    if (selecting) {
+                      toggleSelectId(pdf.id);
+                    } else {
+                      navigation.navigate('PdfViewer', { pdfId: pdf.id });
+                    }
+                  }}
+                  onLongPress={() => {
+                    if (!selecting) {
+                      setSelecting(true);
+                      setSelectedIds([pdf.id]);
+                    }
+                  }}
                   style={styles.pdfRow}
                 >
+                  {selecting ? (
+                    <MaterialCommunityIcons
+                      name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                      size={24}
+                      color={isSelected ? colors.primary : colors.muted}
+                    />
+                  ) : null}
                   <IconBadge icon="file-pdf-box" color="#DC2626" bg={isDark ? '#450A0A' : '#FEE2E2'} size={44} />
                   <View style={styles.flex}>
                     <View style={styles.titleRow}>
@@ -562,6 +640,16 @@ export default function PdfLibraryScreen() {
           }
           setDeleteTarget(null);
         }}
+      />
+
+      <ConfirmSheet
+        visible={bulkDeleteIds !== null}
+        title={`Delete ${bulkDeleteIds?.length ?? 0} PDFs?`}
+        message="This will permanently remove the selected PDFs along with their bookmarks and notes."
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setBulkDeleteIds(null)}
+        onConfirm={handleConfirmBulkDelete}
       />
     </ScrollView>
   );

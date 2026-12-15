@@ -15,6 +15,8 @@ import {
   View,
 } from 'react-native';
 
+import { ConfirmSheet } from '@core/components/BottomSheetModal';
+import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -26,7 +28,7 @@ import {
   requestScreenshotsPermission,
   type DeviceScreenshotAsset,
 } from '../services/recentScreenshotsService';
-import { toggleSnapFavorite } from '../store/snapsSlice';
+import { deleteSnap, toggleSnapFavorite } from '../store/snapsSlice';
 import { getSnapCollectionMeta, SNAP_COLLECTIONS, type SavedSnap } from '../types';
 import { collectPopularTags, filterSnaps } from '../utils/snapUtils';
 
@@ -47,6 +49,9 @@ export default function SnapsGridScreen() {
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [recentPermission, setRecentPermission] = useState(false);
   const [recentScreenshots, setRecentScreenshots] = useState<DeviceScreenshotAsset[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmDeleteIds, setConfirmDeleteIds] = useState<string[] | null>(null);
 
   const loadRecentScreenshots = useCallback(async () => {
     if (Platform.OS === 'web') return;
@@ -89,37 +94,106 @@ export default function SnapsGridScreen() {
     showToast(snap.isFavorite ? 'Removed from favorites' : 'Added to favorites ★', 'info');
   };
 
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    const visibleIds = filtered.map((s) => s.id);
+    if (selectedIds.length >= visibleIds.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(visibleIds);
+    }
+  };
+
+  const handleConfirmDelete = () => {
+    if (!confirmDeleteIds || confirmDeleteIds.length === 0) return;
+    for (const id of confirmDeleteIds) {
+      dispatch(deleteSnap(id));
+    }
+    showToast(
+      confirmDeleteIds.length === 1
+        ? 'Snap deleted'
+        : `Deleted ${confirmDeleteIds.length} snaps`,
+      'info',
+    );
+    setConfirmDeleteIds(null);
+    setSelectedIds([]);
+    setSelecting(false);
+  };
+
   const renderTile = ({ item }: { item: SavedSnap }) => {
     const col = getSnapCollectionMeta(item.collection);
     const colBg = isDark ? col.darkTintBg : col.tintBg;
+    const isSelected = selectedIds.includes(item.id);
 
     return (
       <Pressable
         accessibilityRole="button"
-        onPress={() => navigation.navigate('SnapDetail', { snapId: item.id })}
+        onPress={() => {
+          if (selecting) {
+            toggleSelectId(item.id);
+          } else {
+            navigation.navigate('SnapDetail', { snapId: item.id });
+          }
+        }}
+        onLongPress={() => {
+          if (!selecting) {
+            setSelecting(true);
+            setSelectedIds([item.id]);
+          }
+        }}
         style={({ pressed }) => [styles.gridCell, pressed && styles.pressed]}
       >
         <View
           style={[
             styles.tileCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
+            {
+              backgroundColor: colors.card,
+              borderColor: isSelected ? colors.primary : colors.border,
+              borderWidth: isSelected ? 2 : 1,
+            },
           ]}
         >
           <View style={[styles.imageWrap, { backgroundColor: colors.surface }]}>
             <Image source={{ uri: item.imageUri }} resizeMode="cover" style={styles.image} />
 
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={8}
-              onPress={() => handleToggleFavorite(item)}
-              style={styles.favBadge}
-            >
-              <MaterialCommunityIcons
-                name={item.isFavorite ? 'star' : 'star-outline'}
-                size={18}
-                color={item.isFavorite ? '#FBBF24' : '#FFFFFF'}
-              />
-            </Pressable>
+            {selecting ? (
+              <View style={styles.favBadge}>
+                <MaterialCommunityIcons
+                  name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                  size={20}
+                  color={isSelected ? '#A78BFA' : '#FFFFFF'}
+                />
+              </View>
+            ) : (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => handleToggleFavorite(item)}
+                  style={styles.favBadge}
+                >
+                  <MaterialCommunityIcons
+                    name={item.isFavorite ? 'star' : 'star-outline'}
+                    size={18}
+                    color={item.isFavorite ? '#FBBF24' : '#FFFFFF'}
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${item.title}`}
+                  hitSlop={8}
+                  onPress={() => setConfirmDeleteIds([item.id])}
+                  style={styles.deleteBadge}
+                >
+                  <MaterialCommunityIcons name="trash-can-outline" size={16} color="#FFFFFF" />
+                </Pressable>
+              </>
+            )}
 
             {item.ocrText ? (
               <View style={styles.ocrPill}>
@@ -316,6 +390,22 @@ export default function SnapsGridScreen() {
                     ))}
                   </ScrollView>
                 ) : null}
+
+                <BulkSelectBar
+                  totalCount={filtered.length}
+                  selectedCount={selectedIds.length}
+                  selecting={selecting}
+                  onEnterSelect={() => {
+                    setSelecting(true);
+                    setSelectedIds([]);
+                  }}
+                  onToggleSelectAll={handleToggleSelectAll}
+                  onDeleteSelected={() => setConfirmDeleteIds(selectedIds)}
+                  onCancelSelect={() => {
+                    setSelecting(false);
+                    setSelectedIds([]);
+                  }}
+                />
               </>
             ) : null}
           </View>
@@ -333,6 +423,20 @@ export default function SnapsGridScreen() {
             </AppText>
           </Card>
         }
+      />
+
+      <ConfirmSheet
+        visible={confirmDeleteIds !== null}
+        title={
+          confirmDeleteIds && confirmDeleteIds.length > 1
+            ? `Delete ${confirmDeleteIds.length} snaps?`
+            : 'Delete this snap?'
+        }
+        message="This will permanently remove the selected screenshot(s) from Snap Vault."
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setConfirmDeleteIds(null)}
+        onConfirm={handleConfirmDelete}
       />
     </View>
   );
@@ -376,6 +480,17 @@ const styles = StyleSheet.create({
     height: 30,
     borderRadius: 15,
     backgroundColor: 'rgba(15, 23, 42, 0.58)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(220, 38, 38, 0.82)',
     alignItems: 'center',
     justifyContent: 'center',
   },
