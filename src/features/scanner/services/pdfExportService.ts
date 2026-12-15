@@ -2,8 +2,13 @@ import { File, Paths } from 'expo-file-system';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { PDFDocument } from 'pdf-lib';
 import { Platform } from 'react-native';
 
+import {
+  persistExternalPdfUri,
+  type PickedPdfFile,
+} from '../../pdfreader/services/pdfFileService';
 import {
   PDF_QUALITY_PRESETS,
   type DocLayout,
@@ -156,4 +161,90 @@ export async function exportDocumentAsPdf(
     dialogTitle: `Share ${filename}`,
     UTI: 'com.adobe.pdf',
   });
+}
+
+function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+/**
+ * Generates a real watermark-free PDF from a ScannedDocument and stores it in
+ * the PDF Reader library so it can be opened directly in PdfViewerScreen.
+ */
+export async function saveScannedDocToPdfReader(
+  doc: ScannedDocument,
+  options: PdfExportOptions = {},
+): Promise<PickedPdfFile> {
+  if (doc.pages.length === 0) {
+    throw new Error('Add at least one page before opening in PDF Reader.');
+  }
+
+  const quality: PdfQuality = options.quality ?? 'medium';
+  const layout: DocLayout = options.layout ?? doc.layout ?? 'standard';
+  const filename = sanitizePdfFilename(doc.title);
+
+  const resolvedPages = await Promise.all(
+    doc.pages.map(async (page) => ({
+      page,
+      dataUri: await resolveCompressedPageDataUri(page, quality),
+    })),
+  );
+
+  if (Platform.OS === 'web') {
+    const pdfDoc = await PDFDocument.create();
+    const A4_W = 595.28;
+    const A4_H = 841.89;
+    const MARGIN = 28;
+
+    for (const item of resolvedPages) {
+      const bytes = dataUrlToBytes(item.dataUri);
+      const isPng = item.dataUri.startsWith('data:image/png');
+      const img = isPng ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
+      const page = pdfDoc.addPage([A4_W, A4_H]);
+      const maxW = A4_W - MARGIN * 2;
+      const maxH = A4_H - MARGIN * 2;
+      const scale = Math.min(maxW / img.width, maxH / img.height);
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
+      page.drawImage(img, {
+        x: (A4_W - drawW) / 2,
+        y: (A4_H - drawH) / 2,
+        width: drawW,
+        height: drawH,
+      });
+    }
+
+    const pdfBytes = await pdfDoc.save();
+    return {
+      title: doc.title,
+      fileName: filename,
+      fileUri: `data:application/pdf;base64,${bytesToBase64(pdfBytes)}`,
+      fileSizeBytes: pdfBytes.byteLength,
+      pageCount: pdfDoc.getPageCount(),
+      category: doc.category === 'work' ? 'work' : doc.category === 'bills' ? 'bills' : 'other',
+    };
+  }
+
+  const html = buildPdfHtml(doc, resolvedPages, layout);
+  const { uri: tempPdfUri } = await Print.printToFileAsync({ html });
+  const persisted = await persistExternalPdfUri(tempPdfUri, filename);
+  return {
+    ...persisted,
+    title: doc.title,
+    pageCount: persisted.pageCount || doc.pages.length,
+    category: doc.category === 'work' ? 'work' : doc.category === 'bills' ? 'bills' : 'other',
+  };
 }

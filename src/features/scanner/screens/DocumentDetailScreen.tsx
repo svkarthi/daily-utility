@@ -10,15 +10,17 @@ import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
+import type { RootStackParamList } from '@core/navigation/types';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
+import { addPdfFile } from '../../pdfreader/store/pdfFilesSlice';
 import { formatSavedDate } from '../../places/utils/maps';
 import ExportPdfSheet from '../components/ExportPdfSheet';
 import PagePreviewImage from '../components/PagePreviewImage';
 import type { ScannerStackParamList } from '../navigation/types';
 import { extractTextFromPages } from '../services/ocrService';
 import { exportPageAsImage, saveDocumentImagesToGallery } from '../services/imageExportService';
-import { exportDocumentAsPdf } from '../services/pdfExportService';
+import { exportDocumentAsPdf, saveScannedDocToPdfReader } from '../services/pdfExportService';
 import {
   deleteDocument,
   setDocumentOcrText,
@@ -39,6 +41,7 @@ export default function DocumentDetailScreen() {
   );
   const [exportSheetOpen, setExportSheetOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [openingPdfReader, setOpeningPdfReader] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -64,6 +67,31 @@ export default function DocumentDetailScreen() {
     }
     dispatch(toggleDocumentFavorite(doc.id));
     showToast(doc.isFavorite ? 'Removed from favorites' : 'Added to favorites ★', 'info');
+  };
+
+  const handleOpenInPdfReader = async () => {
+    setOpeningPdfReader(true);
+    try {
+      const created = await saveScannedDocToPdfReader(doc);
+      const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      dispatch(
+        addPdfFile({
+          ...created,
+          id,
+          extractedPreview: doc.ocrText?.slice(0, 1200),
+        }),
+      );
+      showToast('Opened in PDF Reader', 'success');
+      const rootNav = navigation.getParent<NativeStackNavigationProp<RootStackParamList>>();
+      rootNav?.navigate('PdfReader', {
+        screen: 'PdfViewer',
+        params: { pdfId: id },
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not open in PDF Reader', 'error');
+    } finally {
+      setOpeningPdfReader(false);
+    }
   };
 
   const handleRunExport = async (quality: PdfQuality, layout: DocLayout) => {
@@ -193,11 +221,20 @@ export default function DocumentDetailScreen() {
           </View>
         ) : null}
 
-        <AppButton
-          label="Export & Share (PDF / JPG / PNG)"
-          icon="export-variant"
-          onPress={() => setExportSheetOpen(true)}
-        />
+        <View style={styles.actionStack}>
+          <AppButton
+            label="Export & Share"
+            icon="export-variant"
+            onPress={() => setExportSheetOpen(true)}
+          />
+          <AppButton
+            label={openingPdfReader ? 'Opening in PDF Reader...' : 'Open in PDF Reader'}
+            icon="file-pdf-box"
+            variant="secondary"
+            disabled={openingPdfReader}
+            onPress={() => void handleOpenInPdfReader()}
+          />
+        </View>
       </Card>
 
       {/* Offline On-Device OCR Card */}
