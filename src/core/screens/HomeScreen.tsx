@@ -12,6 +12,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import {
   collectRecentActivity,
@@ -23,6 +24,13 @@ import type { RootStackParamList } from '../navigation/types';
 import type { PluginRouteTarget } from '../plugins/types';
 import { useAppSelector } from '../store/hooks';
 import { radius, spacing, useTheme } from '../theme';
+
+const TILE_TAGLINES: Record<string, string> = {
+  places: 'Pin & navigate',
+  scanner: 'Scan & export',
+  snaps: 'Save screenshots',
+  pdfreader: 'Read & sign',
+};
 
 export default function HomeScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -62,141 +70,90 @@ export default function HomeScreen() {
 
   return (
     <ScrollView
+      style={{ backgroundColor: colors.bg }}
       contentContainerStyle={[
-        styles.container,
-        { backgroundColor: colors.bg, paddingBottom: bottomInset },
+        styles.scrollContent,
+        { backgroundColor: colors.bg, paddingBottom: bottomInset + 84 },
       ]}
       keyboardShouldPersistTaps="handled"
     >
-      {/* Compact Universal Search */}
-      <View
-        style={[
-          styles.searchBar,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search all apps..."
-          placeholderTextColor={colors.muted}
-          style={[styles.searchInput, { color: colors.text }]}
-          returnKeyType="search"
-        />
-        {isSearching ? (
-          <Pressable onPress={() => setQuery('')} hitSlop={8}>
-            <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
-          </Pressable>
-        ) : null}
+      {/* Ambient Violet Backdrop: Adani OneApp gradient (Light) / District radial glow (Dark) */}
+      <View style={isDark ? styles.darkGlowBackdrop : styles.lightHeroBackdrop} pointerEvents="none">
+        {isDark ? (
+          <Svg width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 400 320">
+            <Defs>
+              <RadialGradient id="districtGlow" cx="50%" cy="18%" r="72%">
+                <Stop offset="0%" stopColor="#7C3AED" stopOpacity="0.58" />
+                <Stop offset="48%" stopColor="#4C1D95" stopOpacity="0.32" />
+                <Stop offset="100%" stopColor="#0B0A12" stopOpacity="0" />
+              </RadialGradient>
+            </Defs>
+            <Rect x="0" y="0" width="400" height="320" fill="url(#districtGlow)" />
+          </Svg>
+        ) : (
+          <Svg width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 400 90">
+            <Defs>
+              <LinearGradient id="adaniHeader" x1="0%" y1="0%" x2="100%" y2="100%">
+                <Stop offset="0%" stopColor="#6D28D9" />
+                <Stop offset="55%" stopColor="#8B2FC9" />
+                <Stop offset="100%" stopColor="#A21CAF" />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="400" height="90" fill="url(#adaniHeader)" />
+            <Circle cx="360" cy="18" r="56" fill="#FFFFFF" fillOpacity="0.08" />
+            <Circle cx="44" cy="76" r="42" fill="#FFFFFF" fillOpacity="0.06" />
+          </Svg>
+        )}
       </View>
 
-      {isSearching ? (
-        <View style={styles.sectionBlock}>
-          <View style={styles.sectionHeader}>
-            <AppText size={12} bold color={colors.muted}>
-              RESULTS ({searchHits.length})
-            </AppText>
-          </View>
-          {searchHits.length === 0 ? (
-            <Card style={styles.emptySearch}>
-              <MaterialCommunityIcons name="magnify-close" size={26} color={colors.muted} />
-              <AppText semibold size={14} color={colors.primaryDark}>
-                No matches for “{query.trim()}”
-              </AppText>
-            </Card>
-          ) : (
-            <Card style={styles.listCard}>
-              {searchHits.map((hit, idx) => (
-                <Pressable
-                  key={hit.id}
-                  onPress={() => navigateTarget(hit.target)}
-                  style={({ pressed }) => [
-                    styles.activityRow,
-                    idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <IconBadge
-                    icon={hit.icon}
-                    color={hit.tint}
-                    bg={isDark ? hit.darkTintBg : hit.tintBg}
-                    size={38}
-                  />
-                  <View style={styles.flex}>
-                    <AppText bold size={14} color={colors.primaryDark} numberOfLines={1}>
-                      {hit.title}
-                    </AppText>
-                    <AppText size={12} color={colors.muted} numberOfLines={1}>
-                      {hit.subtitle}
-                    </AppText>
-                  </View>
-                  <Chip
-                    label={hit.pluginTitle}
-                    color={hit.tint}
-                    bg={isDark ? hit.darkTintBg : hit.tintBg}
-                  />
-                </Pressable>
-              ))}
-            </Card>
-          )}
+      <View style={styles.container}>
+        {/* Floating Overlapping Search Bar */}
+        <View
+          style={[
+            styles.searchBar,
+            {
+              backgroundColor: colors.card,
+              borderColor: isDark ? '#322B52' : '#ECE7F8',
+              shadowColor: isDark ? '#000000' : '#3B0764',
+            },
+          ]}
+        >
+          <MaterialCommunityIcons name="magnify" size={20} color={colors.primary} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search places, docs, snaps, PDFs..."
+            placeholderTextColor={colors.muted}
+            style={[styles.searchInput, { color: colors.text }]}
+            returnKeyType="search"
+          />
+          {isSearching ? (
+            <Pressable onPress={() => setQuery('')} hitSlop={8}>
+              <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+            </Pressable>
+          ) : null}
         </View>
-      ) : (
-        <>
-          {/* Clean 4-App Launcher Grid */}
-          <View style={styles.grid}>
-            {SUB_APPS.map((app) => {
-              const badge = app.getSummaryBadge?.(rootState) ?? null;
-              const tileBg = isDark ? app.darkTintBg : app.tintBg;
 
-              return (
-                <Pressable
-                  key={app.id}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    if (Platform.OS !== 'web') {
-                      void Haptics.selectionAsync();
-                    }
-                    if (app.route) navigation.navigate(app.route);
-                  }}
-                  style={({ pressed }) => [
-                    styles.cell,
-                    { width: tileWidth },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Card style={styles.tile}>
-                    <View style={[styles.tileAccent, { backgroundColor: app.tint }]} />
-                    <IconBadge icon={app.icon} color={app.tint} bg={tileBg} size={56} />
-                    <AppText bold size={16} color={colors.primaryDark} style={styles.tileTitle}>
-                      {app.title}
-                    </AppText>
-                    {badge ? (
-                      <View style={[styles.tileBadge, { backgroundColor: tileBg }]}>
-                        <AppText size={11} bold color={app.tint} numberOfLines={1}>
-                          {badge}
-                        </AppText>
-                      </View>
-                    ) : null}
-                  </Card>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {/* Recent Activity (only shown once user has saved items) */}
-          {recentActivity.length > 0 ? (
-            <View style={styles.sectionBlock}>
-              <View style={styles.sectionHeader}>
-                <AppText size={12} bold color={colors.muted}>
-                  RECENT
+        {isSearching ? (
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeader}>
+              <AppText size={11} bold color={colors.muted} style={styles.sectionLabel}>
+                RESULTS ({searchHits.length})
+              </AppText>
+            </View>
+            {searchHits.length === 0 ? (
+              <Card style={styles.emptySearch}>
+                <MaterialCommunityIcons name="magnify-close" size={26} color={colors.muted} />
+                <AppText semibold size={14} color={colors.primaryDark}>
+                  No matches for “{query.trim()}”
                 </AppText>
-              </View>
+              </Card>
+            ) : (
               <Card style={styles.listCard}>
-                {recentActivity.map((item, idx) => (
+                {searchHits.map((hit, idx) => (
                   <Pressable
-                    key={item.id}
-                    onPress={() => navigateTarget(item.target)}
+                    key={hit.id}
+                    onPress={() => navigateTarget(hit.target)}
                     style={({ pressed }) => [
                       styles.activityRow,
                       idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
@@ -204,47 +161,173 @@ export default function HomeScreen() {
                     ]}
                   >
                     <IconBadge
-                      icon={item.icon}
-                      color={item.tint}
-                      bg={isDark ? item.darkTintBg : item.tintBg}
+                      icon={hit.icon}
+                      color={hit.tint}
+                      bg={isDark ? hit.darkTintBg : hit.tintBg}
                       size={38}
                     />
                     <View style={styles.flex}>
                       <AppText bold size={14} color={colors.primaryDark} numberOfLines={1}>
-                        {item.title}
+                        {hit.title}
                       </AppText>
                       <AppText size={12} color={colors.muted} numberOfLines={1}>
-                        {item.subtitle}
+                        {hit.subtitle}
                       </AppText>
                     </View>
-                    <MaterialCommunityIcons name="chevron-right" size={18} color={colors.muted} />
+                    <Chip
+                      label={hit.pluginTitle}
+                      color={hit.tint}
+                      bg={isDark ? hit.darkTintBg : hit.tintBg}
+                    />
                   </Pressable>
                 ))}
               </Card>
+            )}
+          </View>
+        ) : (
+          <>
+            {/* 4 Flagship Utility Tiles */}
+            <View style={styles.grid}>
+              {SUB_APPS.map((app) => {
+                const badge = app.getSummaryBadge?.(rootState) ?? null;
+                const tileBg = isDark ? app.darkTintBg : app.tintBg;
+                const tagline = TILE_TAGLINES[app.id] ?? app.description;
+
+                return (
+                  <Pressable
+                    key={app.id}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      if (Platform.OS !== 'web') {
+                        void Haptics.selectionAsync();
+                      }
+                      if (app.route) navigation.navigate(app.route);
+                    }}
+                    style={({ pressed }) => [
+                      styles.cell,
+                      { width: tileWidth },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Card
+                      style={[
+                        styles.tile,
+                        isDark && styles.darkTile,
+                      ]}
+                    >
+                      {badge ? (
+                        <View style={[styles.countPill, { backgroundColor: tileBg }]}>
+                          <AppText size={10.5} bold color={app.tint} numberOfLines={1}>
+                            {badge}
+                          </AppText>
+                        </View>
+                      ) : null}
+                      <IconBadge icon={app.icon} color={app.tint} bg={tileBg} size={56} />
+                      <View style={styles.tileTextGroup}>
+                        <AppText bold size={16} color={colors.text} style={styles.tileTitle}>
+                          {app.title}
+                        </AppText>
+                        <AppText
+                          size={12}
+                          color={colors.muted}
+                          style={styles.tileSubtitle}
+                          numberOfLines={1}
+                        >
+                          {tagline}
+                        </AppText>
+                      </View>
+                    </Card>
+                  </Pressable>
+                );
+              })}
             </View>
-          ) : null}
-        </>
-      )}
+
+            {/* Recent Activity (only shown once user has saved items) */}
+            {recentActivity.length > 0 ? (
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeader}>
+                  <AppText size={11} bold color={colors.muted} style={styles.sectionLabel}>
+                    RECENT
+                  </AppText>
+                </View>
+                <Card style={styles.listCard}>
+                  {recentActivity.map((item, idx) => (
+                    <Pressable
+                      key={item.id}
+                      onPress={() => navigateTarget(item.target)}
+                      style={({ pressed }) => [
+                        styles.activityRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border },
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <IconBadge
+                        icon={item.icon}
+                        color={item.tint}
+                        bg={isDark ? item.darkTintBg : item.tintBg}
+                        size={38}
+                      />
+                      <View style={styles.flex}>
+                        <AppText bold size={14} color={colors.text} numberOfLines={1}>
+                          {item.title}
+                        </AppText>
+                        <AppText size={12} color={colors.muted} numberOfLines={1}>
+                          {item.subtitle}
+                        </AppText>
+                      </View>
+                      <MaterialCommunityIcons name="chevron-right" size={18} color={colors.muted} />
+                    </Pressable>
+                  ))}
+                </Card>
+              </View>
+            ) : null}
+          </>
+        )}
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: spacing.md,
-    gap: spacing.md,
+  scrollContent: {
     flexGrow: 1,
   },
+  lightHeroBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 62,
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+    overflow: 'hidden',
+  },
+  darkGlowBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 360,
+  },
+  container: {
+    paddingHorizontal: spacing.md,
+    paddingTop: 14,
+    gap: spacing.md,
+  },
   flex: { flex: 1 },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.985 }] },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.98 }] },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
     borderWidth: 1,
-    borderRadius: radius.lg,
-    paddingHorizontal: 14,
-    paddingVertical: Platform.OS === 'ios' ? 12 : 7,
+    borderRadius: radius.pill,
+    paddingHorizontal: 16,
+    paddingVertical: Platform.OS === 'ios' ? 13 : 9,
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 5,
   },
   searchInput: {
     flex: 1,
@@ -255,39 +338,53 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 2,
+    paddingHorizontal: 4,
+  },
+  sectionLabel: {
+    letterSpacing: 1.1,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     marginHorizontal: -spacing.xs,
+    marginTop: 2,
   },
   cell: { padding: spacing.xs },
   tile: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    gap: 12,
     minHeight: 164,
-    paddingVertical: spacing.lg,
-    overflow: 'hidden',
+    paddingVertical: 22,
+    paddingHorizontal: 12,
+    borderRadius: radius.xl,
   },
-  tileAccent: {
+  darkTile: {
+    backgroundColor: 'rgba(23, 21, 36, 0.92)',
+  },
+  countPill: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 3.5,
-    opacity: 0.85,
+    top: 10,
+    right: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  tileTextGroup: {
+    alignItems: 'center',
+    gap: 2,
   },
   tileTitle: {
     textAlign: 'center',
   },
-  tileBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
+  tileSubtitle: {
+    textAlign: 'center',
   },
-  listCard: { paddingVertical: 4, paddingHorizontal: 12 },
+  listCard: {
+    paddingVertical: 4,
+    paddingHorizontal: 14,
+    borderRadius: radius.xl,
+  },
   activityRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -298,5 +395,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingVertical: spacing.lg,
+    borderRadius: radius.xl,
   },
 });

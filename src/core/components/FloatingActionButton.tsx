@@ -39,7 +39,7 @@ export function FloatingActionButton({
         styles.fab,
         {
           backgroundColor: colors.primary,
-          bottom: Math.max(bottomInset, spacing.md),
+          bottom: Math.max(bottomInset, spacing.md) + 72,
         },
         pressed && styles.pressed,
         disabled && styles.disabled,

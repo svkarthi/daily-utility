@@ -54,6 +54,9 @@ export default function SavePlaceScreen() {
     existing?.accuracyMeters,
   );
   const [showManualCoords, setShowManualCoords] = useState(false);
+  const [showMoreDetails, setShowMoreDetails] = useState(
+    Boolean(existing?.person?.trim() || existing?.notes?.trim()),
+  );
 
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -400,53 +403,81 @@ export default function SavePlaceScreen() {
             </View>
           </View>
 
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Person
-            </AppText>
-            <TextInput
-              value={person}
-              onChangeText={setPerson}
-              style={[
-                styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-              ]}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setShowMoreDetails((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.moreToggle,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={showMoreDetails ? 'minus-circle-outline' : 'plus-circle-outline'}
+              size={18}
+              color={colors.primary}
             />
-          </View>
+            <AppText size={13} semibold color={colors.primary} style={styles.flex}>
+              {showMoreDetails ? 'Hide extra details' : 'Add person, address or notes'}
+            </AppText>
+            <MaterialCommunityIcons
+              name={showMoreDetails ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={colors.muted}
+            />
+          </Pressable>
 
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Address
-            </AppText>
-            <TextInput
-              value={address}
-              onChangeText={setAddress}
-              style={[
-                styles.input,
-                styles.multiline,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-              ]}
-              multiline
-              numberOfLines={2}
-            />
-          </View>
+          {showMoreDetails ? (
+            <>
+              <View style={styles.field}>
+                <AppText size={13} bold color={colors.primaryDark}>
+                  Person
+                </AppText>
+                <TextInput
+                  value={person}
+                  onChangeText={setPerson}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                  ]}
+                />
+              </View>
 
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Notes
-            </AppText>
-            <TextInput
-              value={notes}
-              onChangeText={setNotes}
-              style={[
-                styles.input,
-                styles.multiline,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-              ]}
-              multiline
-              numberOfLines={3}
-            />
-          </View>
+              <View style={styles.field}>
+                <AppText size={13} bold color={colors.primaryDark}>
+                  Address
+                </AppText>
+                <TextInput
+                  value={address}
+                  onChangeText={setAddress}
+                  style={[
+                    styles.input,
+                    styles.multiline,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                  ]}
+                  multiline
+                  numberOfLines={2}
+                />
+              </View>
+
+              <View style={styles.field}>
+                <AppText size={13} bold color={colors.primaryDark}>
+                  Notes
+                </AppText>
+                <TextInput
+                  value={notes}
+                  onChangeText={setNotes}
+                  style={[
+                    styles.input,
+                    styles.multiline,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                  ]}
+                  multiline
+                  numberOfLines={3}
+                />
+              </View>
+            </>
+          ) : null}
         </Card>
 
         <AppButton
@@ -520,6 +551,15 @@ const styles = StyleSheet.create({
   },
   photoBtns: { flexDirection: 'row', gap: spacing.sm },
   formCard: { gap: spacing.md },
+  moreToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
   field: { gap: 6 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
   input: {
