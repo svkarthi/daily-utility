@@ -47,13 +47,15 @@ jobs:
           cp public/daily-utility-promo-reel.mp4 dist/daily-utility-promo-reel.mp4
           cp public/promo-poster.jpg dist/promo-poster.jpg
           cp public/manifest.json dist/manifest.json
-          cp assets/android-icon-foreground.png dist/icon-512.png
-          cp assets/android-icon-foreground.png dist/icon-192.png
+          cp public/icon-192.png dist/icon-192.png
+          cp public/icon-512.png dist/icon-512.png
+          cp public/maskable-icon-512.png dist/maskable-icon-512.png
+          cp public/apple-touch-icon.png dist/apple-touch-icon.png
           node -e '
             const fs = require("fs");
             const p = "dist/index.html";
             let html = fs.readFileSync(p, "utf8");
-            const headTags = "<link rel=\"manifest\" href=\"/daily-utility/manifest.json\" /><meta name=\"theme-color\" content=\"#3B0764\" /><link rel=\"apple-touch-icon\" href=\"/daily-utility/icon-192.png\" />";
+            const headTags = "<link rel=\"manifest\" href=\"/daily-utility/manifest.json\" /><meta name=\"theme-color\" content=\"#1A0B3E\" /><link rel=\"apple-touch-icon\" href=\"/daily-utility/apple-touch-icon.png\" />";
             html = html.replace("</head>", headTags + "</head>");
             fs.writeFileSync(p, html);
           '
