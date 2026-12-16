@@ -203,28 +203,6 @@ export default function PdfViewerScreen() {
           </Pressable>
           <Pressable
             hitSlop={10}
-            onPress={() => setNotesOpen(true)}
-            accessibilityLabel="Notes and highlights"
-          >
-            <MaterialCommunityIcons name="note-edit-outline" size={22} color={colors.heroText} />
-          </Pressable>
-          <Pressable
-            hitSlop={10}
-            onPress={() => {
-              setContentsTab(outline.length > 0 ? 'outline' : 'goto');
-              setGotoInput(String(currentPage));
-              setContentsOpen(true);
-            }}
-            accessibilityLabel="Table of contents and page jump"
-          >
-            <MaterialCommunityIcons
-              name="format-list-bulleted"
-              size={22}
-              color={colors.heroText}
-            />
-          </Pressable>
-          <Pressable
-            hitSlop={10}
             onPress={() => setToolsOpen(true)}
             accessibilityLabel="Reading settings and PDF tools"
           >
@@ -501,6 +479,26 @@ export default function PdfViewerScreen() {
         </View>
 
         <View style={styles.zoomControls}>
+          <Pressable
+            hitSlop={8}
+            onPress={() => setNotesOpen(true)}
+            accessibilityLabel="Notes and highlights"
+            style={styles.ctrlBtn}
+          >
+            <MaterialCommunityIcons name="note-edit-outline" size={20} color={colors.primaryDark} />
+          </Pressable>
+          <Pressable
+            hitSlop={8}
+            onPress={() => {
+              setContentsTab(outline.length > 0 ? 'outline' : 'goto');
+              setGotoInput(String(currentPage));
+              setContentsOpen(true);
+            }}
+            accessibilityLabel="Contents and bookmarks"
+            style={styles.ctrlBtn}
+          >
+            <MaterialCommunityIcons name="format-list-bulleted" size={20} color={colors.primaryDark} />
+          </Pressable>
           <Pressable hitSlop={8} onPress={() => adjustZoom(-0.2)} style={styles.ctrlBtn}>
             <MaterialCommunityIcons name="magnify-minus-outline" size={20} color={colors.primaryDark} />
           </Pressable>

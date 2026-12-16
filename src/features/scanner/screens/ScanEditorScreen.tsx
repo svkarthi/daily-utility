@@ -38,6 +38,7 @@ import {
   type DocCategory,
   type DocLayout,
   type PageAnnotation,
+  type PdfExtraOptions,
   type PdfQuality,
   type ScanFilter,
   type ScannedDocument,
@@ -268,13 +269,17 @@ export default function ScanEditorScreen() {
     setExportSheetDoc(saved);
   };
 
-  const handleExportConfirm = async (quality: PdfQuality, chosenLayout: DocLayout) => {
+  const handleExportConfirm = async (
+    quality: PdfQuality,
+    chosenLayout: DocLayout,
+    extra?: PdfExtraOptions,
+  ) => {
     if (!exportSheetDoc) return;
     setBusy(true);
     try {
-      await exportDocumentAsPdf(exportSheetDoc, { quality, layout: chosenLayout });
+      await exportDocumentAsPdf(exportSheetDoc, { quality, layout: chosenLayout, ...extra });
       setExportSheetDoc(null);
-      showToast('Saved & exported watermark-free PDF', 'success');
+      showToast('Saved & exported PDF', 'success');
       navigation.goBack();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'PDF export failed', 'error');
@@ -605,7 +610,9 @@ export default function ScanEditorScreen() {
           setExportSheetDoc(null);
           navigation.goBack();
         }}
-        onExport={(quality, chosenLayout) => void handleExportConfirm(quality, chosenLayout)}
+        onExport={(quality, chosenLayout, extra) =>
+          void handleExportConfirm(quality, chosenLayout, extra)
+        }
       />
     </KeyboardAvoidingView>
   );

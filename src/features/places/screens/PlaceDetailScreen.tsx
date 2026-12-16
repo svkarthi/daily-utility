@@ -6,6 +6,7 @@ import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { ActionStrip } from '@core/components/ActionStrip';
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { useToast } from '@core/components/ToastProvider';
@@ -130,6 +131,36 @@ export default function PlaceDetailScreen() {
           icon="navigation-variant-outline"
           onPress={handleNavigate}
         />
+
+        <ActionStrip
+          items={[
+            {
+              id: 'whatsapp',
+              label: 'WhatsApp',
+              icon: 'whatsapp',
+              onPress: () => void shareOnWhatsApp(place),
+            },
+            {
+              id: 'share',
+              label: 'Share',
+              icon: 'share-variant-outline',
+              onPress: () => void sharePlace(place),
+            },
+            {
+              id: 'edit',
+              label: 'Edit',
+              icon: 'pencil-outline',
+              onPress: () => navigation.navigate('SavePlace', { placeId: place.id }),
+            },
+            {
+              id: 'delete',
+              label: 'Delete',
+              icon: 'trash-can-outline',
+              danger: true,
+              onPress: () => setConfirmDeleteOpen(true),
+            },
+          ]}
+        />
       </Card>
 
       <Card style={styles.infoCard}>
@@ -205,37 +236,6 @@ export default function PlaceDetailScreen() {
           </View>
         ) : null}
       </Card>
-
-      <View style={styles.actionStack}>
-        <View style={styles.shareRow}>
-          <AppButton
-            label="WhatsApp"
-            icon="whatsapp"
-            variant="secondary"
-            onPress={() => void shareOnWhatsApp(place)}
-            style={styles.flex}
-          />
-          <AppButton
-            label="Share Link"
-            icon="share-variant-outline"
-            variant="secondary"
-            onPress={() => void sharePlace(place)}
-            style={styles.flex}
-          />
-        </View>
-        <AppButton
-          label="Edit Details"
-          icon="pencil-outline"
-          variant="secondary"
-          onPress={() => navigation.navigate('SavePlace', { placeId: place.id })}
-        />
-        <AppButton
-          label="Delete Place"
-          icon="trash-can-outline"
-          variant="danger"
-          onPress={() => setConfirmDeleteOpen(true)}
-        />
-      </View>
 
       {place.photoUri ? (
         <ImageLightboxModal

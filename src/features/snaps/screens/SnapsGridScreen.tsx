@@ -17,6 +17,7 @@ import {
 
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { BulkSelectBar } from '@core/components/BulkSelectBar';
+import { FloatingActionButton } from '@core/components/FloatingActionButton';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -239,25 +240,17 @@ export default function SnapsGridScreen() {
         keyExtractor={(item) => item.id}
         renderItem={renderTile}
         columnWrapperStyle={styles.columnWrap}
-        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset }]}
+        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + 84 }]}
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            <View style={styles.ctaRow}>
+            {Platform.OS !== 'web' ? (
               <AppButton
-                label="Add Snap"
-                icon="image-plus-outline"
-                onPress={() => navigation.navigate('SaveSnap', { initialSource: 'library' })}
-                style={styles.flex}
+                label="Camera"
+                icon="camera-outline"
+                variant="secondary"
+                onPress={() => navigation.navigate('SaveSnap', { initialSource: 'camera' })}
               />
-              {Platform.OS !== 'web' ? (
-                <AppButton
-                  label="Camera"
-                  icon="camera-outline"
-                  variant="secondary"
-                  onPress={() => navigation.navigate('SaveSnap', { initialSource: 'camera' })}
-                />
-              ) : null}
-            </View>
+            ) : null}
 
             {/* Live Recent Device Screenshots Strip (Android / iOS) */}
             {Platform.OS !== 'web' ? (
@@ -424,6 +417,14 @@ export default function SnapsGridScreen() {
           </Card>
         }
       />
+
+      {!selecting ? (
+        <FloatingActionButton
+          label="Add Snap"
+          icon="image-plus-outline"
+          onPress={() => navigation.navigate('SaveSnap', { initialSource: 'library' })}
+        />
+      ) : null}
 
       <ConfirmSheet
         visible={confirmDeleteIds !== null}

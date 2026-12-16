@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import * as Haptics from 'expo-haptics';
 import { useMemo, useState } from 'react';
 import {
   Platform,
@@ -30,7 +31,15 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const tileWidth = width >= 960 ? '25%' : '50%';
 
-  const rootState = useAppSelector((s) => s);
+  const places = useAppSelector((s) => s.places);
+  const documents = useAppSelector((s) => s.documents);
+  const snaps = useAppSelector((s) => s.snaps);
+  const pdfFiles = useAppSelector((s) => s.pdfFiles);
+  const settings = useAppSelector((s) => s.settings);
+  const rootState = useMemo(
+    () => ({ settings, places, documents, snaps, pdfFiles }),
+    [settings, places, documents, snaps, pdfFiles],
+  );
   const [query, setQuery] = useState('');
 
   const recentActivity = useMemo(() => collectRecentActivity(rootState, 4), [rootState]);
@@ -144,7 +153,12 @@ export default function HomeScreen() {
                 <Pressable
                   key={app.id}
                   accessibilityRole="button"
-                  onPress={() => app.route && navigation.navigate(app.route)}
+                  onPress={() => {
+                    if (Platform.OS !== 'web') {
+                      void Haptics.selectionAsync();
+                    }
+                    if (app.route) navigation.navigate(app.route);
+                  }}
                   style={({ pressed }) => [
                     styles.cell,
                     { width: tileWidth },
@@ -152,6 +166,7 @@ export default function HomeScreen() {
                   ]}
                 >
                   <Card style={styles.tile}>
+                    <View style={[styles.tileAccent, { backgroundColor: app.tint }]} />
                     <IconBadge icon={app.icon} color={app.tint} bg={tileBg} size={56} />
                     <AppText bold size={16} color={colors.primaryDark} style={styles.tileTitle}>
                       {app.title}
@@ -254,6 +269,15 @@ const styles = StyleSheet.create({
     gap: 10,
     minHeight: 164,
     paddingVertical: spacing.lg,
+    overflow: 'hidden',
+  },
+  tileAccent: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3.5,
+    opacity: 0.85,
   },
   tileTitle: {
     textAlign: 'center',

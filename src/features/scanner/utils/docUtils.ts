@@ -3,6 +3,7 @@ import {
   type DocLayout,
   type PageAnnotation,
   type PageRotation,
+  type PdfExtraOptions,
   type PdfQuality,
   type ScanFilter,
   type ScannedDocument,
@@ -166,13 +167,33 @@ export function buildPdfHtml(
   doc: ScannedDocument,
   resolvedPages: { page: ScannedPage; dataUri: string }[],
   overrideLayout?: DocLayout,
+  extra: PdfExtraOptions = {},
 ): string {
   const layout: DocLayout = overrideLayout ?? doc.layout ?? 'standard';
+  const pageSize = extra.pageSize ?? 'a4';
+  const showPageNumbers = Boolean(extra.showPageNumbers);
+  const watermarkText = (extra.watermarkText ?? '').trim();
+
+  const pageCssSize =
+    pageSize === 'letter' ? 'letter' : pageSize === 'fit' ? 'auto' : 'A4';
+  const pageCssMargin = pageSize === 'fit' ? '4mm' : '10mm';
+
+  const watermarkHtml = watermarkText
+    ? `<div class="watermark-overlay"><span>${escapeHtml(watermarkText)}</span></div>`
+    : '';
+
+  const buildFooter = (sheetIndex: number, totalSheets: number) =>
+    showPageNumbers
+      ? `<div class="page-number">Page ${sheetIndex + 1} of ${totalSheets}</div>`
+      : '';
+
   let sectionsHtml = '';
 
   if (layout === 'idCard') {
     const sheets: string[] = [];
+    const totalSheets = Math.ceil(resolvedPages.length / 2);
     for (let i = 0; i < resolvedPages.length; i += 2) {
+      const sheetIdx = Math.floor(i / 2);
       const front = resolvedPages[i];
       const back = resolvedPages[i + 1];
       const frontHtml = renderAnnotatedPageBlock(front.page, front.dataUri, true);
@@ -182,15 +203,18 @@ export function buildPdfHtml(
           <div class="id-label">FRONT</div>
           ${frontHtml}
           ${back ? `<div class="id-label">BACK</div>${backHtml}` : ''}
+          ${watermarkHtml}
+          ${buildFooter(sheetIdx, totalSheets)}
         </section>`,
       );
     }
     sectionsHtml = sheets.join('\n');
   } else {
+    const totalSheets = resolvedPages.length;
     sectionsHtml = resolvedPages
       .map(
-        ({ page, dataUri }) =>
-          `<section class="page">${renderAnnotatedPageBlock(page, dataUri, false)}</section>`,
+        ({ page, dataUri }, idx) =>
+          `<section class="page">${renderAnnotatedPageBlock(page, dataUri, false)}${watermarkHtml}${buildFooter(idx, totalSheets)}</section>`,
       )
       .join('\n');
   }
@@ -201,10 +225,11 @@ export function buildPdfHtml(
   <meta charset="utf-8" />
   <title>${escapeHtml(doc.title)}</title>
   <style>
-    @page { size: A4; margin: 10mm; }
+    @page { size: ${pageCssSize}; margin: ${pageCssMargin}; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; background: #ffffff; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
     .page {
+      position: relative;
       width: 100%;
       height: 100vh;
       display: flex;
@@ -249,6 +274,37 @@ export function buildPdfHtml(
       align-items: center;
       justify-content: center;
       overflow: hidden;
+    }
+    .watermark-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .watermark-overlay span {
+      transform: rotate(-30deg);
+      font-size: 36px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      color: rgba(109, 40, 217, 0.22);
+      border: 3px solid rgba(109, 40, 217, 0.22);
+      padding: 10px 24px;
+      border-radius: 10px;
+      text-align: center;
+      max-width: 85%;
+    }
+    .page-number {
+      position: absolute;
+      bottom: 6px;
+      right: 12px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #64748b;
+      z-index: 12;
     }
   </style>
 </head>

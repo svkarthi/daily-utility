@@ -7,7 +7,6 @@ import { BottomSheetModal } from '../components/BottomSheetModal';
 import { GoogleDriveBackupCard } from '../components/GoogleDriveBackupCard';
 import { useToast } from '../components/ToastProvider';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '../components/ui';
-import { isMonitoringEnabled } from '../monitoring/sentry';
 import { canUseBiometricAuth } from '../security/biometricAuth';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import {
@@ -193,15 +192,8 @@ export default function SettingsScreen() {
             search, bookmark, or split it offline.
           </AppText>
         </View>
-        <View style={styles.diagRow}>
-          <MaterialCommunityIcons name="shield-check-outline" size={18} color={colors.primary} />
-          <AppText size={13} color={colors.muted} style={styles.flex}>
-            Crash monitoring (Sentry):{' '}
-            {isMonitoringEnabled() ? 'Active' : 'Ready (set EXPO_PUBLIC_SENTRY_DSN)'}
-          </AppText>
-        </View>
         <AppText size={12} color={colors.muted}>
-          Daily Utility v{appVersion} · Modular React Native &amp; Expo Suite
+          Daily Utility v{appVersion}
         </AppText>
       </Card>
 

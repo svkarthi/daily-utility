@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { useToast } from '@core/components/ToastProvider';
@@ -13,19 +13,28 @@ import {
 import {
   PDF_QUALITY_PRESETS,
   type DocLayout,
+  type PdfExtraOptions,
+  type PdfPageSize,
   type PdfQuality,
   type ScannedDocument,
 } from '../types';
 import { estimatePdfSizeLabel } from '../utils/docUtils';
 
 type ExportFormat = 'pdf' | ImageExportFormat;
+type StampPreset = 'none' | 'kyc' | 'attested' | 'confidential' | 'custom';
+
+const STAMP_LABELS: Record<Exclude<StampPreset, 'none' | 'custom'>, string> = {
+  kyc: 'FOR KYC ONLY',
+  attested: 'SELF ATTESTED',
+  confidential: 'CONFIDENTIAL',
+};
 
 type ExportPdfSheetProps = {
   visible: boolean;
   doc: ScannedDocument | null;
   busy?: boolean;
   onClose: () => void;
-  onExport: (quality: PdfQuality, layout: DocLayout) => void;
+  onExport: (quality: PdfQuality, layout: DocLayout, extra?: PdfExtraOptions) => void;
 };
 
 export default function ExportPdfSheet({
@@ -40,6 +49,10 @@ export default function ExportPdfSheet({
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [quality, setQuality] = useState<PdfQuality>('medium');
   const [layout, setLayout] = useState<DocLayout>(doc?.layout ?? 'standard');
+  const [pageSize, setPageSize] = useState<PdfPageSize>('a4');
+  const [showPageNumbers, setShowPageNumbers] = useState(false);
+  const [stampPreset, setStampPreset] = useState<StampPreset>('none');
+  const [customStamp, setCustomStamp] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
   const [imageBusy, setImageBusy] = useState(false);
 
@@ -179,32 +192,116 @@ export default function ExportPdfSheet({
 
       {format === 'pdf' ? (
         <>
-          {/* Page Layout */}
+          {/* Page Layout & Size */}
           <View style={styles.section}>
             <AppText size={12} bold color={colors.muted}>
-              A4 PAGE LAYOUT
+              PAGE LAYOUT &amp; SIZE
             </AppText>
             <View style={styles.chipRow}>
               <Chip
-                label="Standard (1 per sheet)"
+                label="Standard"
                 icon="file-document-outline"
                 active={layout === 'standard'}
                 onPress={() => setLayout('standard')}
               />
               <Chip
-                label="ID Card (Front + Back on 1)"
+                label="ID Card 2-in-1"
                 icon="card-account-details-outline"
                 active={layout === 'idCard'}
                 onPress={() => setLayout('idCard')}
               />
+              <Chip
+                label="A4"
+                active={pageSize === 'a4'}
+                onPress={() => setPageSize('a4')}
+              />
+              <Chip
+                label="Letter"
+                active={pageSize === 'letter'}
+                onPress={() => setPageSize('letter')}
+              />
+              <Chip
+                label="Auto-Fit"
+                active={pageSize === 'fit'}
+                onPress={() => setPageSize('fit')}
+              />
+              <Chip
+                label="Page #"
+                icon="format-list-numbered"
+                active={showPageNumbers}
+                onPress={() => setShowPageNumbers((v) => !v)}
+              />
             </View>
           </View>
 
+          {/* Anti-Theft Stamp / Watermark */}
+          <View style={styles.section}>
+            <AppText size={12} bold color={colors.muted}>
+              ANTI-THEFT STAMP
+            </AppText>
+            <View style={styles.chipRow}>
+              <Chip
+                label="None"
+                active={stampPreset === 'none'}
+                onPress={() => setStampPreset('none')}
+              />
+              <Chip
+                label="For KYC Only"
+                active={stampPreset === 'kyc'}
+                onPress={() => setStampPreset('kyc')}
+              />
+              <Chip
+                label="Self Attested"
+                active={stampPreset === 'attested'}
+                onPress={() => setStampPreset('attested')}
+              />
+              <Chip
+                label="Confidential"
+                active={stampPreset === 'confidential'}
+                onPress={() => setStampPreset('confidential')}
+              />
+              <Chip
+                label="Custom"
+                icon="pencil-outline"
+                active={stampPreset === 'custom'}
+                onPress={() => setStampPreset('custom')}
+              />
+            </View>
+            {stampPreset === 'custom' ? (
+              <TextInput
+                value={customStamp}
+                onChangeText={setCustomStamp}
+                placeholder="Stamp text"
+                placeholderTextColor={colors.muted}
+                style={[
+                  styles.stampInput,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+            ) : null}
+          </View>
+
           <AppButton
-            label={isBusy ? 'Compressing & Generating PDF...' : 'Generate & Share PDF'}
+            label={isBusy ? 'Generating PDF...' : 'Generate & Share PDF'}
             icon="file-pdf-box"
             disabled={isBusy}
-            onPress={() => onExport(quality, layout)}
+            onPress={() => {
+              const watermarkText =
+                stampPreset === 'none'
+                  ? undefined
+                  : stampPreset === 'custom'
+                    ? customStamp.trim() || undefined
+                    : STAMP_LABELS[stampPreset];
+              onExport(quality, layout, {
+                pageSize,
+                showPageNumbers,
+                watermarkText,
+              });
+            }}
           />
         </>
       ) : (
@@ -291,5 +388,13 @@ const styles = StyleSheet.create({
   },
   actionStack: {
     gap: spacing.sm,
+  },
+  stampInput: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+    marginTop: 4,
   },
 });

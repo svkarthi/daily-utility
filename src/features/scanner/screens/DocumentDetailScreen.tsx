@@ -4,8 +4,9 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
+import { ActionStrip } from '@core/components/ActionStrip';
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { useToast } from '@core/components/ToastProvider';
@@ -26,7 +27,7 @@ import {
   setDocumentOcrText,
   toggleDocumentFavorite,
 } from '../store/documentsSlice';
-import { getDocCategoryMeta, type DocLayout, type PdfQuality } from '../types';
+import { getDocCategoryMeta, type DocLayout, type PdfExtraOptions, type PdfQuality } from '../types';
 
 export default function DocumentDetailScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ScannerStackParamList>>();
@@ -94,12 +95,16 @@ export default function DocumentDetailScreen() {
     }
   };
 
-  const handleRunExport = async (quality: PdfQuality, layout: DocLayout) => {
+  const handleRunExport = async (
+    quality: PdfQuality,
+    layout: DocLayout,
+    extra?: PdfExtraOptions,
+  ) => {
     setExporting(true);
     try {
-      await exportDocumentAsPdf(doc, { quality, layout });
+      await exportDocumentAsPdf(doc, { quality, layout, ...extra });
       setExportSheetOpen(false);
-      showToast('Watermark-free PDF ready', 'success');
+      showToast('PDF ready to share', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'PDF export failed', 'error');
     } finally {
@@ -163,6 +168,15 @@ export default function DocumentDetailScreen() {
     showToast('Copied extracted text to clipboard', 'success');
   };
 
+  const handleShareOcrText = async () => {
+    if (!doc.ocrText) return;
+    try {
+      await Share.share({ title: doc.title, message: doc.ocrText });
+    } catch {
+      showToast('Share unavailable', 'info');
+    }
+  };
+
   const handleConfirmDelete = () => {
     setConfirmDeleteOpen(false);
     dispatch(deleteDocument(doc.id));
@@ -221,74 +235,87 @@ export default function DocumentDetailScreen() {
           </View>
         ) : null}
 
-        <View style={styles.actionStack}>
-          <AppButton
-            label="Export & Share"
-            icon="export-variant"
-            onPress={() => setExportSheetOpen(true)}
-          />
-          <AppButton
-            label={openingPdfReader ? 'Opening in PDF Reader...' : 'Open in PDF Reader'}
-            icon="file-pdf-box"
-            variant="secondary"
-            disabled={openingPdfReader}
-            onPress={() => void handleOpenInPdfReader()}
-          />
-        </View>
+        <AppButton
+          label="Export & Share"
+          icon="export-variant"
+          onPress={() => setExportSheetOpen(true)}
+        />
+
+        <ActionStrip
+          items={[
+            {
+              id: 'pdf-reader',
+              label: openingPdfReader ? 'Opening...' : 'PDF Reader',
+              icon: 'file-pdf-box',
+              disabled: openingPdfReader,
+              onPress: () => void handleOpenInPdfReader(),
+            },
+            {
+              id: 'ocr',
+              label: ocrBusy ? 'Reading...' : 'OCR Text',
+              icon: 'text-recognition',
+              disabled: ocrBusy,
+              onPress: () => void handleRunOcr(),
+            },
+            {
+              id: 'edit',
+              label: 'Edit',
+              icon: 'draw-pen',
+              onPress: () => navigation.navigate('ScanEditor', { documentId: doc.id }),
+            },
+            {
+              id: 'delete',
+              label: 'Delete',
+              icon: 'trash-can-outline',
+              danger: true,
+              onPress: () => setConfirmDeleteOpen(true),
+            },
+          ]}
+        />
       </Card>
 
-      {/* Offline On-Device OCR Card */}
-      <Card style={styles.ocrCard}>
-        <View style={styles.rowBetween}>
-          <View style={styles.ocrTitleRow}>
-            <MaterialCommunityIcons name="text-recognition" size={20} color={colors.primary} />
-            <AppText bold size={15} color={colors.primaryDark}>
-              Extracted Text (Offline OCR)
-            </AppText>
-          </View>
-          {doc.ocrText ? (
-            <Pressable
-              onPress={() => void handleCopyOcrText()}
-              style={[styles.copyPill, { backgroundColor: colors.primaryBg }]}
-            >
-              <MaterialCommunityIcons name="content-copy" size={14} color={colors.primary} />
-              <AppText size={12} bold color={colors.primary}>
-                Copy
-              </AppText>
-            </Pressable>
-          ) : null}
-        </View>
-
-        {doc.ocrText ? (
-          <>
-            <View style={[styles.ocrBox, { backgroundColor: colors.surface }]}>
-              <AppText size={13} color={colors.text} selectable>
-                {doc.ocrText}
+      {/* Extracted Text Card (shown only when text exists) */}
+      {doc.ocrText ? (
+        <Card style={styles.ocrCard}>
+          <View style={styles.rowBetween}>
+            <View style={styles.ocrTitleRow}>
+              <MaterialCommunityIcons name="text-recognition" size={20} color={colors.primary} />
+              <AppText bold size={15} color={colors.primaryDark}>
+                Extracted Text
               </AppText>
             </View>
-            <AppButton
-              label={ocrBusy ? ocrStatus || 'Re-scanning...' : 'Re-run Offline OCR'}
-              icon="refresh"
-              variant="secondary"
-              disabled={ocrBusy}
-              onPress={() => void handleRunOcr()}
-            />
-          </>
-        ) : (
-          <>
-            <AppText size={13} color={colors.muted}>
-              Extract printed text offline so you can copy numbers/details and search this scan from Home Universal Search.
+            <View style={styles.chipRow}>
+              <Pressable
+                onPress={() => void handleCopyOcrText()}
+                style={[styles.copyPill, { backgroundColor: colors.primaryBg }]}
+              >
+                <MaterialCommunityIcons name="content-copy" size={14} color={colors.primary} />
+                <AppText size={12} bold color={colors.primary}>
+                  Copy
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => void handleShareOcrText()}
+                style={[styles.copyPill, { backgroundColor: colors.surface }]}
+              >
+                <MaterialCommunityIcons
+                  name="share-variant-outline"
+                  size={14}
+                  color={colors.primaryDark}
+                />
+                <AppText size={12} semibold color={colors.primaryDark}>
+                  Share
+                </AppText>
+              </Pressable>
+            </View>
+          </View>
+          <View style={[styles.ocrBox, { backgroundColor: colors.surface }]}>
+            <AppText size={13} color={colors.text} selectable>
+              {doc.ocrText}
             </AppText>
-            <AppButton
-              label={ocrBusy ? ocrStatus || 'Recognizing text...' : 'Extract Text Offline (OCR)'}
-              icon="text-recognition"
-              variant="secondary"
-              disabled={ocrBusy}
-              onPress={() => void handleRunOcr()}
-            />
-          </>
-        )}
-      </Card>
+          </View>
+        </Card>
+      ) : null}
 
       {/* Full Page Viewer */}
       <View style={styles.pagesSection}>
@@ -358,27 +385,12 @@ export default function DocumentDetailScreen() {
         ))}
       </View>
 
-      <View style={styles.actionStack}>
-        <AppButton
-          label="Edit / Sign / Redact Pages"
-          icon="draw-pen"
-          variant="secondary"
-          onPress={() => navigation.navigate('ScanEditor', { documentId: doc.id })}
-        />
-        <AppButton
-          label="Delete Document"
-          icon="trash-can-outline"
-          variant="danger"
-          onPress={() => setConfirmDeleteOpen(true)}
-        />
-      </View>
-
       <ExportPdfSheet
         visible={exportSheetOpen}
         doc={doc}
         busy={exporting}
         onClose={() => setExportSheetOpen(false)}
-        onExport={(quality, layout) => void handleRunExport(quality, layout)}
+        onExport={(quality, layout, extra) => void handleRunExport(quality, layout, extra)}
       />
 
       <ImageLightboxModal

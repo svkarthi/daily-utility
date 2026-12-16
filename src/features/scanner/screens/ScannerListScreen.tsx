@@ -16,6 +16,7 @@ import {
 
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { BulkSelectBar } from '@core/components/BulkSelectBar';
+import { FloatingActionButton } from '@core/components/FloatingActionButton';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -29,6 +30,7 @@ import {
   DOC_CATEGORIES,
   getDocCategoryMeta,
   type DocLayout,
+  type PdfExtraOptions,
   type PdfQuality,
   type ScannedDocument,
 } from '../types';
@@ -65,13 +67,17 @@ export default function ScannerListScreen() {
     showToast(doc.isFavorite ? 'Removed from favorites' : 'Added to favorites ★', 'info');
   };
 
-  const handleRunExport = async (quality: PdfQuality, layout: DocLayout) => {
+  const handleRunExport = async (
+    quality: PdfQuality,
+    layout: DocLayout,
+    extra?: PdfExtraOptions,
+  ) => {
     if (!exportDoc) return;
     setExportBusy(true);
     try {
-      await exportDocumentAsPdf(exportDoc, { quality, layout });
+      await exportDocumentAsPdf(exportDoc, { quality, layout, ...extra });
       setExportDoc(null);
-      showToast('Watermark-free PDF ready', 'success');
+      showToast('PDF ready to share', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'PDF export failed', 'error');
     } finally {
@@ -271,26 +277,17 @@ export default function ScannerListScreen() {
         data={filtered}
         keyExtractor={(item) => item.id}
         renderItem={renderDocCard}
-        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset }]}
+        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + 84 }]}
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            <View style={styles.ctaRow}>
-              {Platform.OS !== 'web' ? (
-                <AppButton
-                  label="Scan"
-                  icon="camera-document"
-                  onPress={() => navigation.navigate('ScanEditor', { initialSource: 'camera' })}
-                  style={styles.flex}
-                />
-              ) : null}
+            {Platform.OS !== 'web' ? (
               <AppButton
-                label={Platform.OS === 'web' ? 'Import Pages' : 'Gallery'}
+                label="Import from Gallery"
                 icon="file-image-plus-outline"
-                variant={Platform.OS === 'web' ? 'primary' : 'secondary'}
+                variant="secondary"
                 onPress={() => navigation.navigate('ScanEditor', { initialSource: 'library' })}
-                style={styles.flex}
               />
-            </View>
+            ) : null}
 
             {docs.length > 0 ? (
               <>
@@ -382,12 +379,24 @@ export default function ScannerListScreen() {
         }
       />
 
+      {!selecting ? (
+        <FloatingActionButton
+          label={Platform.OS === 'web' ? 'Import' : 'Scan'}
+          icon={Platform.OS === 'web' ? 'file-image-plus-outline' : 'camera-document'}
+          onPress={() =>
+            navigation.navigate('ScanEditor', {
+              initialSource: Platform.OS === 'web' ? 'library' : 'camera',
+            })
+          }
+        />
+      ) : null}
+
       <ExportPdfSheet
         visible={exportDoc !== null}
         doc={exportDoc}
         busy={exportBusy}
         onClose={() => setExportDoc(null)}
-        onExport={(quality, layout) => void handleRunExport(quality, layout)}
+        onExport={(quality, layout, extra) => void handleRunExport(quality, layout, extra)}
       />
 
       <ConfirmSheet

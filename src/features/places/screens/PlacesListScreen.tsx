@@ -16,8 +16,9 @@ import {
 
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { BulkSelectBar } from '@core/components/BulkSelectBar';
+import { FloatingActionButton } from '@core/components/FloatingActionButton';
 import { useToast } from '@core/components/ToastProvider';
-import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
+import { AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import type { PlacesStackParamList } from '../navigation/types';
@@ -304,16 +305,10 @@ export default function PlacesListScreen() {
         data={filteredAndSorted}
         keyExtractor={(item) => item.id}
         renderItem={renderPlaceCard}
-        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset }]}
+        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + 84 }]}
         ListHeaderComponent={
-          <View style={styles.headerBlock}>
-            <AppButton
-              label="Save Current Location"
-              icon="crosshairs-gps"
-              onPress={() => navigation.navigate('SavePlace', {})}
-            />
-
-            {places.length > 0 ? (
+          places.length > 0 ? (
+            <View style={styles.headerBlock}>
               <>
                 <View
                   style={[
@@ -405,8 +400,8 @@ export default function PlacesListScreen() {
                   }}
                 />
               </>
-            ) : null}
-          </View>
+            </View>
+          ) : undefined
         }
         ListEmptyComponent={
           <Card style={styles.emptyCard}>
@@ -422,6 +417,14 @@ export default function PlacesListScreen() {
           </Card>
         }
       />
+
+      {!selecting ? (
+        <FloatingActionButton
+          label="Pin Spot"
+          icon="crosshairs-gps"
+          onPress={() => navigation.navigate('SavePlace', {})}
+        />
+      ) : null}
 
       <ConfirmSheet
         visible={confirmDeleteIds !== null}

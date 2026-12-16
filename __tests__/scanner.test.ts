@@ -144,6 +144,16 @@ describe('docUtils & signature SVG', () => {
     expect(idCardHtml).toContain('>BACK<');
     // Both front and back combined into 1 single <section> sheet!
     expect(idCardHtml.match(/<section /g)).toHaveLength(1);
+
+    const stampedHtml = buildPdfHtml(doc, resolved, 'standard', {
+      pageSize: 'letter',
+      showPageNumbers: true,
+      watermarkText: 'FOR KYC ONLY',
+    });
+    expect(stampedHtml).toContain('size: letter;');
+    expect(stampedHtml).toContain('FOR KYC ONLY');
+    expect(stampedHtml).toContain('Page 1 of 2');
+    expect(stampedHtml).toContain('Page 2 of 2');
   });
 
   it('filters documents by title, notes, AND extracted OCR text', () => {

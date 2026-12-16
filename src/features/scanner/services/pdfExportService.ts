@@ -12,6 +12,7 @@ import {
 import {
   PDF_QUALITY_PRESETS,
   type DocLayout,
+  type PdfExtraOptions,
   type PdfQuality,
   type ScannedDocument,
   type ScannedPage,
@@ -21,7 +22,7 @@ import { buildPdfHtml, sanitizePdfFilename } from '../utils/docUtils';
 export type PdfExportOptions = {
   quality?: PdfQuality;
   layout?: DocLayout;
-};
+} & PdfExtraOptions;
 
 async function compressWebDataUri(
   uri: string,
@@ -114,7 +115,11 @@ export async function exportDocumentAsPdf(
     })),
   );
 
-  const html = buildPdfHtml(doc, resolvedPages, layout);
+  const html = buildPdfHtml(doc, resolvedPages, layout, {
+    pageSize: options.pageSize,
+    showPageNumbers: options.showPageNumbers,
+    watermarkText: options.watermarkText,
+  });
 
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined') {
@@ -238,7 +243,11 @@ export async function saveScannedDocToPdfReader(
     };
   }
 
-  const html = buildPdfHtml(doc, resolvedPages, layout);
+  const html = buildPdfHtml(doc, resolvedPages, layout, {
+    pageSize: options.pageSize,
+    showPageNumbers: options.showPageNumbers,
+    watermarkText: options.watermarkText,
+  });
   const { uri: tempPdfUri } = await Print.printToFileAsync({ html });
   const persisted = await persistExternalPdfUri(tempPdfUri, filename);
   return {

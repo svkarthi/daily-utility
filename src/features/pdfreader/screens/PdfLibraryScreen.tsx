@@ -14,6 +14,7 @@ import {
 
 import { BottomSheetModal, ConfirmSheet } from '@core/components/BottomSheetModal';
 import { BulkSelectBar } from '@core/components/BulkSelectBar';
+import { FloatingActionButton } from '@core/components/FloatingActionButton';
 import { useToast } from '@core/components/ToastProvider';
 import {
   AppButton,
@@ -267,25 +268,18 @@ export default function PdfLibraryScreen() {
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={[
-        styles.container,
-        { backgroundColor: colors.bg, paddingBottom: bottomInset },
-      ]}
-      keyboardShouldPersistTaps="handled"
-    >
-      {/* Primary Action Row */}
-      <View style={styles.heroActions}>
-        <AppButton
-          label={importing ? 'Opening...' : 'Open PDF'}
-          icon="file-plus-outline"
-          disabled={importing}
-          onPress={() => void handleImport()}
-          style={styles.flex}
-        />
+    <View style={[styles.flex, { backgroundColor: colors.bg }]}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.container,
+          { backgroundColor: colors.bg, paddingBottom: bottomInset + 84 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Secondary Merge Action (only when 2+ PDFs exist) */}
         {pdfs.length >= 2 ? (
           <AppButton
-            label="Merge"
+            label="Merge PDFs"
             icon="call-merge"
             variant="secondary"
             onPress={() => {
@@ -295,7 +289,6 @@ export default function PdfLibraryScreen() {
             }}
           />
         ) : null}
-      </View>
 
       {pdfs.length > 0 ? (
         <>
@@ -726,7 +719,17 @@ export default function PdfLibraryScreen() {
         onCancel={() => setBulkDeleteIds(null)}
         onConfirm={handleConfirmBulkDelete}
       />
-    </ScrollView>
+      </ScrollView>
+
+      {!selecting ? (
+        <FloatingActionButton
+          label={importing ? 'Opening...' : 'Open PDF'}
+          icon="file-plus-outline"
+          disabled={importing}
+          onPress={() => void handleImport()}
+        />
+      ) : null}
+    </View>
   );
 }
 

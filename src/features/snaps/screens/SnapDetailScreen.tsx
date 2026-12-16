@@ -4,8 +4,9 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
+import { ActionStrip } from '@core/components/ActionStrip';
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { useToast } from '@core/components/ToastProvider';
@@ -80,6 +81,15 @@ export default function SnapDetailScreen() {
     if (!snap.ocrText) return;
     await Clipboard.setStringAsync(snap.ocrText);
     showToast('Copied text to clipboard', 'success');
+  };
+
+  const handleShareOcr = async () => {
+    if (!snap.ocrText) return;
+    try {
+      await Share.share({ title: snap.title, message: snap.ocrText });
+    } catch {
+      showToast('Share unavailable', 'info');
+    }
   };
 
   const handleShare = async () => {
@@ -165,80 +175,80 @@ export default function SnapDetailScreen() {
           </View>
         ) : null}
 
-        <AppButton
-          label="Share Screenshot / Photo"
-          icon="share-variant-outline"
-          onPress={() => void handleShare()}
+        <ActionStrip
+          items={[
+            {
+              id: 'share',
+              label: 'Share',
+              icon: 'share-variant-outline',
+              onPress: () => void handleShare(),
+            },
+            {
+              id: 'ocr',
+              label: ocrBusy ? 'Reading...' : 'Extract Text',
+              icon: 'text-recognition',
+              disabled: ocrBusy,
+              onPress: () => void handleRunOcr(),
+            },
+            {
+              id: 'edit',
+              label: 'Edit',
+              icon: 'pencil-outline',
+              onPress: () => navigation.navigate('SaveSnap', { snapId: snap.id }),
+            },
+            {
+              id: 'delete',
+              label: 'Delete',
+              icon: 'trash-can-outline',
+              danger: true,
+              onPress: () => setConfirmDeleteOpen(true),
+            },
+          ]}
         />
       </Card>
 
-      {/* Offline OCR Text Card */}
-      <Card style={styles.ocrCard}>
-        <View style={styles.rowBetween}>
-          <View style={styles.ocrTitleRow}>
-            <MaterialCommunityIcons name="text-recognition" size={20} color={colors.primary} />
-            <AppText bold size={15} color={colors.primaryDark}>
-              Text Inside Screenshot (OCR)
-            </AppText>
-          </View>
-          {snap.ocrText ? (
-            <Pressable
-              onPress={() => void handleCopyOcr()}
-              style={[styles.copyPill, { backgroundColor: colors.primaryBg }]}
-            >
-              <MaterialCommunityIcons name="content-copy" size={14} color={colors.primary} />
-              <AppText size={12} bold color={colors.primary}>
-                Copy
-              </AppText>
-            </Pressable>
-          ) : null}
-        </View>
-
-        {snap.ocrText ? (
-          <>
-            <View style={[styles.ocrBox, { backgroundColor: colors.surface }]}>
-              <AppText size={13} color={colors.text} selectable>
-                {snap.ocrText}
+      {/* Extracted Text Card (shown only when text exists) */}
+      {snap.ocrText ? (
+        <Card style={styles.ocrCard}>
+          <View style={styles.rowBetween}>
+            <View style={styles.ocrTitleRow}>
+              <MaterialCommunityIcons name="text-recognition" size={20} color={colors.primary} />
+              <AppText bold size={15} color={colors.primaryDark}>
+                Extracted Text
               </AppText>
             </View>
-            <AppButton
-              label={ocrBusy ? ocrStatus || 'Re-scanning...' : 'Re-run Offline OCR'}
-              icon="refresh"
-              variant="secondary"
-              disabled={ocrBusy}
-              onPress={() => void handleRunOcr()}
-            />
-          </>
-        ) : (
-          <>
-            <AppText size={13} color={colors.muted}>
-              Extract UPI IDs, PNR codes, Wi-Fi passwords, or quotes offline so you can copy them or search this screenshot from Home.
+            <View style={styles.metaRow}>
+              <Pressable
+                onPress={() => void handleCopyOcr()}
+                style={[styles.copyPill, { backgroundColor: colors.primaryBg }]}
+              >
+                <MaterialCommunityIcons name="content-copy" size={14} color={colors.primary} />
+                <AppText size={12} bold color={colors.primary}>
+                  Copy
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => void handleShareOcr()}
+                style={[styles.copyPill, { backgroundColor: colors.surface }]}
+              >
+                <MaterialCommunityIcons
+                  name="share-variant-outline"
+                  size={14}
+                  color={colors.primaryDark}
+                />
+                <AppText size={12} semibold color={colors.primaryDark}>
+                  Share
+                </AppText>
+              </Pressable>
+            </View>
+          </View>
+          <View style={[styles.ocrBox, { backgroundColor: colors.surface }]}>
+            <AppText size={13} color={colors.text} selectable>
+              {snap.ocrText}
             </AppText>
-            <AppButton
-              label={ocrBusy ? ocrStatus || 'Reading text...' : 'Extract Text Offline (OCR)'}
-              icon="text-recognition"
-              variant="secondary"
-              disabled={ocrBusy}
-              onPress={() => void handleRunOcr()}
-            />
-          </>
-        )}
-      </Card>
-
-      <View style={styles.actionStack}>
-        <AppButton
-          label="Edit Title, Tags & Collection"
-          icon="pencil-outline"
-          variant="secondary"
-          onPress={() => navigation.navigate('SaveSnap', { snapId: snap.id })}
-        />
-        <AppButton
-          label="Delete Snap"
-          icon="trash-can-outline"
-          variant="danger"
-          onPress={() => setConfirmDeleteOpen(true)}
-        />
-      </View>
+          </View>
+        </Card>
+      ) : null}
 
       <ImageLightboxModal
         visible={lightboxOpen}

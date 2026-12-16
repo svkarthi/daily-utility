@@ -10,6 +10,14 @@ export type DocLayout = 'standard' | 'idCard';
 
 export type PdfQuality = 'small' | 'medium' | 'high';
 
+export type PdfPageSize = 'a4' | 'letter' | 'fit';
+
+export type PdfExtraOptions = {
+  pageSize?: PdfPageSize;
+  showPageNumbers?: boolean;
+  watermarkText?: string;
+};
+
 export type PageAnnotation =
   | {
       id: string;
