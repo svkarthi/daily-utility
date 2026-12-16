@@ -151,7 +151,7 @@ export async function deleteDriveBackupFile(accessToken: string): Promise<boolea
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
-  if (!res.ok && res.status !== 204) {
+  if (!res.ok) {
     throw new Error(`Failed to delete Google Drive backup (HTTP ${res.status}).`);
   }
   return true;
