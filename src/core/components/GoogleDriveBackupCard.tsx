@@ -1,7 +1,8 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Platform, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { importPdfFiles } from '../../features/pdfreader/store/pdfFilesSlice';
 import { importPlaces } from '../../features/places/store/placesSlice';
@@ -32,7 +33,7 @@ import {
 import { radius, spacing, useTheme } from '../theme';
 import { BottomSheetModal } from './BottomSheetModal';
 import { useToast } from './ToastProvider';
-import { AppButton, AppText, Card, Chip } from './ui';
+import { AppButton, AppText, Card, Chip, IconBadge } from './ui';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -225,76 +226,71 @@ export function GoogleDriveBackupCard() {
     <>
       <Card style={styles.section}>
         <View style={styles.rowBetween}>
-          <AppText bold size={16} color={colors.primaryDark}>
-            Google Drive Backup (Free)
-          </AppText>
-          <Chip
-            label={isConnected ? 'Connected' : 'Not Connected'}
-            icon="google-drive"
-            color={isConnected ? colors.success : colors.muted}
-            bg={isConnected ? colors.successBg : colors.surface}
-          />
-        </View>
-
-        <AppText size={13} color={colors.muted}>
-          {isConnected
-            ? `Signed in${userEmail ? ` as ${userEmail}` : ''}. Backups are stored privately in your own Google Drive app folder (like WhatsApp backup).${lastBackedUpAt ? ` Last backup: ${new Date(lastBackedUpAt).toLocaleString()}` : ''}`
-            : 'Back up & restore your entire suite (Places, Doc Scanner & Snap Vault) in a private hidden folder inside your own Google Drive — $0 forever.'}
-        </AppText>
-
-        <View style={styles.buttonStack}>
+          <View style={styles.titleRow}>
+            <IconBadge
+              icon="google-drive"
+              color={isConnected ? colors.success : colors.primary}
+              bg={isConnected ? colors.successBg : colors.surface}
+              size={32}
+            />
+            <View style={styles.flex}>
+              <AppText semibold size={15} color={colors.text}>
+                Google Drive Backup
+              </AppText>
+              <AppText size={12} color={colors.muted} numberOfLines={1}>
+                {isConnected
+                  ? `${userEmail || 'Connected'}${lastBackedUpAt ? ` · ${new Date(lastBackedUpAt).toLocaleDateString()}` : ''}`
+                  : 'Private cloud backup'}
+              </AppText>
+            </View>
+          </View>
           {isConnected ? (
-            <>
-              <AppButton
-                label={busy === 'backup' ? 'Backing up...' : 'Back Up to Google Drive'}
-                icon="cloud-upload-outline"
-                disabled={busy !== null}
-                onPress={() => void handleBackupNow()}
-              />
-              <AppButton
-                label={busy === 'restore' ? 'Restoring...' : 'Restore from Google Drive'}
-                icon="cloud-download-outline"
-                variant="secondary"
-                disabled={busy !== null}
-                onPress={() => void handleRestoreNow()}
-              />
-              <AppButton
-                label="Disconnect Google Account"
-                icon="logout"
-                variant="secondary"
-                onPress={() => {
-                  void nativeGoogleSignOut();
-                  dispatch(clearGoogleDriveSession());
-                  showToast('Disconnected Google Drive', 'info');
-                }}
-              />
-            </>
+            <Pressable
+              accessibilityLabel="Disconnect Google Drive"
+              onPress={() => {
+                void nativeGoogleSignOut();
+                dispatch(clearGoogleDriveSession());
+                showToast('Disconnected Google Drive', 'info');
+              }}
+              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
+            >
+              <MaterialCommunityIcons name="logout" size={18} color={colors.muted} />
+            </Pressable>
           ) : (
-            <>
-              <AppButton
-                label={busy ? 'Signing in...' : 'Sign in with Google'}
-                icon="google"
-                disabled={busy !== null || (!useNativeAndroidSignIn && Boolean(configured && !request))}
-                onPress={() => void handleSignInPress()}
-              />
-              {!useNativeAndroidSignIn ? (
-                <AppButton
-                  label={
-                    configured ? 'Edit Google OAuth Client IDs' : 'Configure Google OAuth Client ID'
-                  }
-                  icon="cog-outline"
-                  variant="secondary"
-                  onPress={() => {
-                    setWebDraft(webId);
-                    setAndroidDraft(androidId);
-                    setIosDraft(iosId);
-                    setConfigSheetOpen(true);
-                  }}
-                />
-              ) : null}
-            </>
+            <Chip
+              label="Off"
+              color={colors.muted}
+              bg={colors.surface}
+            />
           )}
         </View>
+
+        {isConnected ? (
+          <View style={styles.actionRow}>
+            <AppButton
+              label={busy === 'backup' ? 'Backing up…' : 'Back Up'}
+              icon="cloud-upload-outline"
+              disabled={busy !== null}
+              onPress={() => void handleBackupNow()}
+              style={styles.flex}
+            />
+            <AppButton
+              label={busy === 'restore' ? 'Restoring…' : 'Restore'}
+              icon="cloud-download-outline"
+              variant="secondary"
+              disabled={busy !== null}
+              onPress={() => void handleRestoreNow()}
+              style={styles.flex}
+            />
+          </View>
+        ) : (
+          <AppButton
+            label={busy ? 'Signing in…' : 'Sign in with Google'}
+            icon="google"
+            disabled={busy !== null || (!useNativeAndroidSignIn && Boolean(configured && !request))}
+            onPress={() => void handleSignInPress()}
+          />
+        )}
       </Card>
 
       <BottomSheetModal
@@ -365,16 +361,33 @@ export function GoogleDriveBackupCard() {
 }
 
 const styles = StyleSheet.create({
-  section: { gap: spacing.sm },
+  section: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 12,
+  },
+  flex: { flex: 1 },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
   },
-  buttonStack: {
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  actionRow: {
+    flexDirection: 'row',
     gap: spacing.sm,
-    marginTop: 4,
+  },
+  iconBtn: {
+    padding: 6,
+  },
+  pressed: {
+    opacity: 0.7,
   },
   field: { gap: 5 },
   input: {

@@ -1,12 +1,12 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import { BottomSheetModal } from '../components/BottomSheetModal';
 import { GoogleDriveBackupCard } from '../components/GoogleDriveBackupCard';
 import { useToast } from '../components/ToastProvider';
-import { AppButton, AppText, Card, Chip, useBottomInset } from '../components/ui';
+import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '../components/ui';
 import { canUseBiometricAuth } from '../security/biometricAuth';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import {
@@ -23,13 +23,14 @@ export default function SettingsScreen() {
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
 
-  const appVersion = Constants.expoConfig?.version ?? '1.8.2';
+  const appVersion = Constants.expoConfig?.version ?? '2.1.1';
 
   const mapApp = useAppSelector((s) => s.settings.mapApp);
   const themeMode = useAppSelector((s) => s.settings.themeMode);
   const security = useAppSelector((s) => s.settings.security);
 
   const [lockSheetOpen, setLockSheetOpen] = useState(false);
+  const [tipsSheetOpen, setTipsSheetOpen] = useState(false);
   const [pinDraft, setPinDraft] = useState('');
 
   const handleSelectTheme = (mode: ThemeMode) => {
@@ -39,13 +40,13 @@ export default function SettingsScreen() {
 
   const handleSelectMapApp = (pref: MapAppPreference) => {
     dispatch(setMapApp(pref));
-    showToast(pref === 'google' ? 'Using Google Maps' : 'Using system default maps', 'info');
+    showToast(pref === 'google' ? 'Using Google Maps' : 'Using default maps', 'info');
   };
 
   const handleEnableLock = async () => {
     const cleanPin = pinDraft.trim();
     if (!/^\d{4}$/.test(cleanPin)) {
-      showToast('Enter a 4-digit numeric PIN', 'error');
+      showToast('Enter a 4-digit PIN', 'error');
       return;
     }
     const bioAvailable = await canUseBiometricAuth();
@@ -53,9 +54,7 @@ export default function SettingsScreen() {
     setPinDraft('');
     setLockSheetOpen(false);
     showToast(
-      bioAvailable
-        ? 'App Lock enabled (Biometrics + 4-digit PIN)'
-        : 'App Lock enabled (4-digit PIN)',
+      bioAvailable ? 'App Lock enabled (Biometrics + PIN)' : 'App Lock enabled',
       'success',
     );
   };
@@ -67,6 +66,15 @@ export default function SettingsScreen() {
 
   const lockEnabled = Boolean(security?.lockEnabled);
 
+  const handleToggleLock = (next: boolean) => {
+    if (next) {
+      setPinDraft('');
+      setLockSheetOpen(true);
+    } else {
+      handleDisableLock();
+    }
+  };
+
   return (
     <ScrollView
       contentContainerStyle={[
@@ -74,145 +82,146 @@ export default function SettingsScreen() {
         { backgroundColor: colors.bg, paddingBottom: bottomInset },
       ]}
     >
-      {/* Theme */}
-      <Card style={styles.section}>
-        <AppText bold size={16} color={colors.primaryDark}>
-          Appearance
-        </AppText>
-        <AppText size={13} color={colors.muted}>
-          Switch between System, Light, and Dark themes across all sub-apps.
-        </AppText>
-        <View style={styles.chipRow}>
-          <Chip
-            label="System"
-            icon="theme-light-dark"
-            active={themeMode === 'system'}
-            onPress={() => handleSelectTheme('system')}
-          />
-          <Chip
-            label="Light"
-            icon="white-balance-sunny"
-            active={themeMode === 'light'}
-            onPress={() => handleSelectTheme('light')}
-          />
-          <Chip
-            label="Dark"
-            icon="weather-night"
-            active={themeMode === 'dark'}
-            onPress={() => handleSelectTheme('dark')}
+      {/* Unified Preferences Card */}
+      <Card style={styles.groupCard}>
+        {/* Theme */}
+        <View style={styles.settingBlock}>
+          <View style={styles.labelRow}>
+            <IconBadge
+              icon="palette-outline"
+              color={colors.primary}
+              bg={colors.surface}
+              size={32}
+            />
+            <AppText semibold size={15} color={colors.text}>
+              Theme
+            </AppText>
+          </View>
+          <View style={styles.chipRow}>
+            <Chip
+              label="System"
+              icon="theme-light-dark"
+              active={themeMode === 'system'}
+              onPress={() => handleSelectTheme('system')}
+            />
+            <Chip
+              label="Light"
+              icon="white-balance-sunny"
+              active={themeMode === 'light'}
+              onPress={() => handleSelectTheme('light')}
+            />
+            <Chip
+              label="Dark"
+              icon="weather-night"
+              active={themeMode === 'dark'}
+              onPress={() => handleSelectTheme('dark')}
+            />
+          </View>
+        </View>
+
+        <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+        {/* Maps */}
+        <View style={styles.settingBlock}>
+          <View style={styles.labelRow}>
+            <IconBadge
+              icon="map-marker-outline"
+              color={colors.primary}
+              bg={colors.surface}
+              size={32}
+            />
+            <AppText semibold size={15} color={colors.text}>
+              Navigation
+            </AppText>
+          </View>
+          <View style={styles.chipRow}>
+            <Chip
+              label="Google Maps"
+              icon="google-maps"
+              active={mapApp === 'google'}
+              onPress={() => handleSelectMapApp('google')}
+            />
+            <Chip
+              label="Default"
+              icon="map-outline"
+              active={mapApp === 'system'}
+              onPress={() => handleSelectMapApp('system')}
+            />
+          </View>
+        </View>
+
+        <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+        {/* App Lock */}
+        <View style={styles.switchRow}>
+          <View style={styles.labelRow}>
+            <IconBadge
+              icon={lockEnabled ? 'shield-lock-outline' : 'lock-open-outline'}
+              color={lockEnabled ? colors.success : colors.primary}
+              bg={lockEnabled ? colors.successBg : colors.surface}
+              size={32}
+            />
+            <View>
+              <AppText semibold size={15} color={colors.text}>
+                App Lock
+              </AppText>
+              <AppText size={12} color={colors.muted}>
+                {lockEnabled ? 'Biometrics & PIN active' : 'Biometrics or 4-digit PIN'}
+              </AppText>
+            </View>
+          </View>
+          <Switch
+            value={lockEnabled}
+            onValueChange={handleToggleLock}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor="#FFFFFF"
           />
         </View>
       </Card>
 
-      {/* Privacy & Biometric App Lock */}
-      <Card style={styles.section}>
-        <View style={styles.rowBetween}>
-          <AppText bold size={16} color={colors.primaryDark}>
-            Privacy &amp; Biometric Lock
-          </AppText>
-          <Chip
-            label={lockEnabled ? 'Protected' : 'Unlocked'}
-            icon={lockEnabled ? 'shield-lock-outline' : 'lock-open-outline'}
-            color={lockEnabled ? colors.success : colors.muted}
-            bg={lockEnabled ? colors.successBg : colors.surface}
-          />
-        </View>
-        <AppText size={13} color={colors.muted}>
-          Protect your scanned IDs, payment screenshots, PDFs, and saved locations with Fingerprint
-          / Face ID and a 4-digit backup PIN whenever the app opens.
-        </AppText>
-        {lockEnabled ? (
-          <AppButton
-            label="Disable App Lock"
-            icon="lock-open-variant-outline"
-            variant="secondary"
-            onPress={handleDisableLock}
-          />
-        ) : (
-          <AppButton
-            label="Enable Biometric / PIN Lock"
-            icon="fingerprint"
-            variant="secondary"
-            onPress={() => setLockSheetOpen(true)}
-          />
-        )}
-      </Card>
-
-      {/* Navigation App */}
-      <Card style={styles.section}>
-        <AppText bold size={16} color={colors.primaryDark}>
-          Navigation App
-        </AppText>
-        <AppText size={13} color={colors.muted}>
-          Choose how Saved Places opens turn-by-turn directions.
-        </AppText>
-        <View style={styles.chipRow}>
-          <Chip
-            label="Google Maps"
-            icon="google-maps"
-            active={mapApp === 'google'}
-            onPress={() => handleSelectMapApp('google')}
-          />
-          <Chip
-            label="System Default"
-            icon="map-outline"
-            active={mapApp === 'system'}
-            onPress={() => handleSelectMapApp('system')}
-          />
-        </View>
-      </Card>
-
-      {/* Google Drive Private Backup (Free) */}
+      {/* Google Drive Backup */}
       <GoogleDriveBackupCard />
 
-      {/* Android Widgets, Quick Settings & Diagnostics */}
-      <Card style={styles.section}>
-        <AppText bold size={16} color={colors.primaryDark}>
-          Android Quick Shortcuts &amp; Diagnostics
-        </AppText>
-        <View style={styles.diagRow}>
-          <MaterialCommunityIcons name="cellphone-screenshot" size={18} color={colors.primary} />
-          <AppText size={13} color={colors.muted} style={styles.flex}>
-            Swipe down Android Quick Settings → Edit tiles → drag “Snap Screenshot” to capture your
-            screen directly into Snap Vault, or use Share → “Save to Snap Vault” from any system
-            screenshot.
-          </AppText>
-        </View>
-        <View style={styles.diagRow}>
-          <MaterialCommunityIcons name="widgets-outline" size={18} color={colors.primary} />
-          <AppText size={13} color={colors.muted} style={styles.flex}>
-            Long-press your Android home screen → Widgets → Daily Utility → “Pin Current Spot” for
-            1-tap GPS capture.
-          </AppText>
-        </View>
-        <View style={styles.diagRow}>
-          <MaterialCommunityIcons name="file-pdf-box" size={18} color={colors.primary} />
-          <AppText size={13} color={colors.muted} style={styles.flex}>
-            Tap any PDF in WhatsApp, Gmail, or Files → Open with “Daily Utility PDF Reader” to read,
-            search, bookmark, or split it offline.
-          </AppText>
-        </View>
-        <AppText size={12} color={colors.muted}>
-          Daily Utility v{appVersion}
-        </AppText>
-      </Card>
+      {/* Shortcuts & Tips (collapsed into a clean 1-line row) */}
+      <Pressable
+        onPress={() => setTipsSheetOpen(true)}
+        style={({ pressed }) => pressed && styles.pressed}
+      >
+        <Card style={styles.linkRow}>
+          <View style={styles.labelRow}>
+            <IconBadge
+              icon="lightning-bolt-outline"
+              color={colors.primary}
+              bg={colors.surface}
+              size={32}
+            />
+            <AppText semibold size={15} color={colors.text}>
+              Shortcuts &amp; Tips
+            </AppText>
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={20} color={colors.muted} />
+        </Card>
+      </Pressable>
+
+      {/* Version Footer */}
+      <AppText size={12} color={colors.muted} style={styles.footer}>
+        Daily Utility v{appVersion}
+      </AppText>
 
       {/* Setup App Lock Sheet */}
       <BottomSheetModal
         visible={lockSheetOpen}
         title="Set Up App Lock"
-        subtitle="Set a 4-digit PIN. On mobile devices with Fingerprint or Face ID enrolled, biometrics will be prompted automatically first."
+        subtitle="Create a 4-digit PIN. Fingerprint or Face ID will prompt automatically when available."
         onClose={() => setLockSheetOpen(false)}
       >
         <View style={styles.field}>
           <AppText size={12} bold color={colors.primaryDark}>
-            4-Digit Backup PIN
+            4-Digit PIN
           </AppText>
           <TextInput
             value={pinDraft}
             onChangeText={(txt) => setPinDraft(txt.replace(/\D/g, '').slice(0, 4))}
-            placeholder="e.g., 2580"
-            placeholderTextColor={colors.muted}
             keyboardType="number-pad"
             maxLength={4}
             secureTextEntry
@@ -229,6 +238,64 @@ export default function SettingsScreen() {
           onPress={() => void handleEnableLock()}
         />
       </BottomSheetModal>
+
+      {/* Shortcuts & Tips Sheet */}
+      <BottomSheetModal
+        visible={tipsSheetOpen}
+        title="Shortcuts & Tips"
+        onClose={() => setTipsSheetOpen(false)}
+      >
+        <View style={styles.tipRow}>
+          <IconBadge
+            icon="cellphone-screenshot"
+            color={colors.primary}
+            bg={colors.surface}
+            size={34}
+          />
+          <View style={styles.flex}>
+            <AppText semibold size={14} color={colors.text}>
+              Quick Screenshot
+            </AppText>
+            <AppText size={12} color={colors.muted}>
+              Add “Snap Screenshot” to Android Quick Settings, or Share any screenshot to Snap Vault.
+            </AppText>
+          </View>
+        </View>
+
+        <View style={styles.tipRow}>
+          <IconBadge
+            icon="widgets-outline"
+            color={colors.primary}
+            bg={colors.surface}
+            size={34}
+          />
+          <View style={styles.flex}>
+            <AppText semibold size={14} color={colors.text}>
+              Home Screen Widget
+            </AppText>
+            <AppText size={12} color={colors.muted}>
+              Long-press your home screen → Widgets → Daily Utility → “Pin Current Spot”.
+            </AppText>
+          </View>
+        </View>
+
+        <View style={styles.tipRow}>
+          <IconBadge
+            icon="file-pdf-box"
+            color={colors.primary}
+            bg={colors.surface}
+            size={34}
+          />
+          <View style={styles.flex}>
+            <AppText semibold size={14} color={colors.text}>
+              Open PDFs Anywhere
+            </AppText>
+            <AppText size={12} color={colors.muted}>
+              Tap any PDF in WhatsApp, Gmail, or Files → Open with Daily Utility.
+            </AppText>
+          </View>
+        </View>
+      </BottomSheetModal>
     </ScrollView>
   );
 }
@@ -240,23 +307,51 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   flex: { flex: 1 },
-  section: { gap: spacing.sm },
-  rowBetween: {
+  groupCard: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 12,
+  },
+  settingBlock: {
+    gap: 10,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
   },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
-    marginTop: 4,
   },
-  diagRow: {
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  pressed: {
+    opacity: 0.85,
+  },
+  tipRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
+    gap: 12,
+  },
+  footer: {
+    textAlign: 'center',
+    marginTop: 4,
   },
   field: { gap: 5 },
   input: {
@@ -264,6 +359,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontSize: 14,
+    fontSize: 16,
+    letterSpacing: 4,
   },
 });
