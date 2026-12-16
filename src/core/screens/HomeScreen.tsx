@@ -113,8 +113,8 @@ export default function HomeScreen() {
             styles.searchBar,
             {
               backgroundColor: colors.card,
-              borderColor: isDark ? '#322B52' : '#ECE7F8',
-              shadowColor: isDark ? '#000000' : '#3B0764',
+              borderColor: colors.border,
+              shadowColor: colors.primaryDark,
             },
           ]}
         >
@@ -367,6 +367,7 @@ const styles = StyleSheet.create({
     paddingVertical: 22,
     paddingHorizontal: 12,
     borderRadius: radius.xl,
+    position: 'relative',
   },
   darkTile: {
     backgroundColor: 'rgba(23, 21, 36, 0.92)',
@@ -381,6 +382,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 7,
     borderRadius: radius.pill,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
   },
   tileTextGroup: {
     alignItems: 'center',
