@@ -2,7 +2,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { PDFDocument } from 'pdf-lib';
+import { degrees, PDFDocument, rgb, StandardFonts } from '@cantoo/pdf-lib';
 import { Platform } from 'react-native';
 
 import type { SavedPdf } from '../types';
@@ -340,6 +340,115 @@ export async function extractPdfPageRange(
     fileUri: written.fileUri,
     fileSizeBytes: written.fileSizeBytes,
     pageCount: outDoc.getPageCount(),
+    category: pdf.category,
+  };
+}
+
+function hexToPdfRgb(hex: string) {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return rgb(
+    Number.isFinite(r) ? r : 0.11,
+    Number.isFinite(g) ? g : 0.3,
+    Number.isFinite(b) ? b : 0.85,
+  );
+}
+
+/**
+ * Stamps a vector E-Signature (from SignaturePadModal SVG) and/or Anti-Theft diagonal
+ * watermark and/or Password encryption onto any existing PDF offline.
+ */
+export async function signOrStampExistingPdf(
+  pdf: SavedPdf,
+  options: {
+    page1Based: number;
+    signatureSvg?: string;
+    stampText?: string;
+    password?: string;
+  },
+): Promise<PickedPdfFile> {
+  const b64 = await readPdfAsBase64(pdf.fileUri);
+  const pdfDoc = await PDFDocument.load(base64ToBytes(b64), { ignoreEncryption: true });
+  const pages = pdfDoc.getPages();
+  if (pages.length === 0) {
+    throw new Error('This PDF has no pages.');
+  }
+
+  const pageIdx = Math.max(0, Math.min(pages.length - 1, options.page1Based - 1));
+  const targetPage = pages[pageIdx];
+  const { width: pageW, height: pageH } = targetPage.getSize();
+
+  if (options.signatureSvg) {
+    const vbMatch = options.signatureSvg.match(/viewBox="0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)"/);
+    const svgW = vbMatch ? Math.max(1, parseFloat(vbMatch[1])) : 320;
+    const svgH = vbMatch ? Math.max(1, parseFloat(vbMatch[2])) : 160;
+
+    const targetW = Math.min(180, pageW * 0.35);
+    const scale = targetW / svgW;
+    const targetH = svgH * scale;
+    const originX = pageW - targetW - 36;
+    const originY = 44 + targetH;
+
+    const pathRegex = /<path[^>]*d="([^"]+)"[^>]*stroke="([^"]+)"/g;
+    let match: RegExpExecArray | null;
+    while ((match = pathRegex.exec(options.signatureSvg)) !== null) {
+      const d = match[1];
+      const strokeHex = match[2];
+      targetPage.drawSvgPath(d, {
+        x: originX,
+        y: originY,
+        scale,
+        borderColor: hexToPdfRgb(strokeHex),
+        borderWidth: 2.2,
+      });
+    }
+  }
+
+  const stamp = (options.stampText ?? '').trim();
+  if (stamp) {
+    const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const fontSize = Math.max(22, Math.min(36, Math.round(pageW / 16)));
+    const textWidth = font.widthOfTextAtSize(stamp.toUpperCase(), fontSize);
+    for (const p of pages) {
+      const { width: pw, height: ph } = p.getSize();
+      p.drawText(stamp.toUpperCase(), {
+        x: Math.max(24, (pw - textWidth * 0.85) / 2),
+        y: ph * 0.45,
+        size: fontSize,
+        font,
+        color: rgb(0.43, 0.16, 0.85),
+        opacity: 0.22,
+        rotate: degrees(30),
+      });
+    }
+  }
+
+  const pwd = (options.password ?? '').trim();
+  if (pwd) {
+    pdfDoc.encrypt({
+      userPassword: pwd,
+      ownerPassword: pwd,
+      permissions: {
+        printing: 'highResolution',
+        modifying: false,
+        copying: true,
+      },
+    });
+  }
+
+  const savedBytes = await pdfDoc.save();
+  const suffix = options.signatureSvg ? 'Signed' : pwd ? 'Locked' : 'Stamped';
+  const title = `${pdf.title} (${suffix})`;
+  const written = await writePdfBytesToLibrary(savedBytes, `${title}.pdf`);
+
+  return {
+    title,
+    fileName: written.fileName,
+    fileUri: written.fileUri,
+    fileSizeBytes: written.fileSizeBytes,
+    pageCount: pdfDoc.getPageCount(),
     category: pdf.category,
   };
 }

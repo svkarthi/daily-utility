@@ -5,6 +5,7 @@ import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Chip } from '@core/components/ui';
 import { radius, spacing, useTheme } from '@core/theme';
+import { exportDocumentAsDocx } from '../services/docxExportService';
 import {
   exportPageAsImage,
   saveDocumentImagesToGallery,
@@ -20,7 +21,7 @@ import {
 } from '../types';
 import { estimatePdfSizeLabel } from '../utils/docUtils';
 
-type ExportFormat = 'pdf' | ImageExportFormat;
+type ExportFormat = 'pdf' | 'docx' | ImageExportFormat;
 type StampPreset = 'none' | 'kyc' | 'attested' | 'confidential' | 'custom';
 
 const STAMP_LABELS: Record<Exclude<StampPreset, 'none' | 'custom'>, string> = {
@@ -53,6 +54,8 @@ export default function ExportPdfSheet({
   const [showPageNumbers, setShowPageNumbers] = useState(false);
   const [stampPreset, setStampPreset] = useState<StampPreset>('none');
   const [customStamp, setCustomStamp] = useState('');
+  const [lockPdf, setLockPdf] = useState(false);
+  const [pdfPassword, setPdfPassword] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
   const [imageBusy, setImageBusy] = useState(false);
 
@@ -66,14 +69,30 @@ export default function ExportPdfSheet({
   if (!doc) return null;
 
   const isBusy = busy || imageBusy;
-  const isImage = format !== 'pdf';
+  const isImage = format === 'jpeg' || format === 'png';
   const formatLabel = format === 'png' ? 'PNG' : 'JPG';
   const safePageIndex = Math.min(pageIndex, Math.max(0, doc.pages.length - 1));
   const sizeEstimate = estimatePdfSizeLabel(isImage ? 1 : doc.pages.length, quality);
 
+  const handleExportDocx = async () => {
+    setImageBusy(true);
+    try {
+      await exportDocumentAsDocx(doc);
+      onClose();
+      showToast(
+        Platform.OS === 'web' ? 'Downloaded Word (.docx)' : 'Word (.docx) ready to share',
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Word export failed', 'error');
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
   const handleShareImage = async () => {
     const targetPage = doc.pages[safePageIndex];
-    if (!targetPage || format === 'pdf') return;
+    if (!targetPage || (format !== 'jpeg' && format !== 'png')) return;
     setImageBusy(true);
     try {
       await exportPageAsImage(doc.title, targetPage, safePageIndex, {
@@ -95,7 +114,7 @@ export default function ExportPdfSheet({
   };
 
   const handleSaveToGallery = async (allPages: boolean) => {
-    if (format === 'pdf') return;
+    if (format !== 'jpeg' && format !== 'png') return;
     setImageBusy(true);
     try {
       const count = await saveDocumentImagesToGallery(doc, {
@@ -137,13 +156,19 @@ export default function ExportPdfSheet({
             onPress={() => setFormat('pdf')}
           />
           <Chip
-            label="JPG Image"
+            label="Word (.docx)"
+            icon="file-word-box"
+            active={format === 'docx'}
+            onPress={() => setFormat('docx')}
+          />
+          <Chip
+            label="JPG"
             icon="file-jpg-box"
             active={format === 'jpeg'}
             onPress={() => setFormat('jpeg')}
           />
           <Chip
-            label="PNG Image"
+            label="PNG"
             icon="file-png-box"
             active={format === 'png'}
             onPress={() => setFormat('png')}
@@ -151,46 +176,55 @@ export default function ExportPdfSheet({
         </View>
       </View>
 
-      {/* Quality / Compression */}
-      <View style={styles.section}>
-        <View style={styles.rowBetween}>
-          <AppText size={12} bold color={colors.muted}>
-            FILE SIZE &amp; QUALITY
-          </AppText>
-          <AppText size={12} bold color={colors.primary}>
-            Est. {sizeEstimate}
-            {isImage ? ' / page' : ''}
-          </AppText>
+      {/* Quality / Compression (for PDF & Image) */}
+      {format !== 'docx' ? (
+        <View style={styles.section}>
+          <View style={styles.rowBetween}>
+            <AppText size={12} bold color={colors.muted}>
+              FILE SIZE &amp; QUALITY
+            </AppText>
+            <AppText size={12} bold color={colors.primary}>
+              Est. {sizeEstimate}
+              {isImage ? ' / page' : ''}
+            </AppText>
+          </View>
+          <View style={styles.qualityGrid}>
+            {(['small', 'medium', 'high'] as PdfQuality[]).map((q) => {
+              const preset = PDF_QUALITY_PRESETS[q];
+              const selected = quality === q;
+              return (
+                <Pressable
+                  key={q}
+                  onPress={() => setQuality(q)}
+                  style={[
+                    styles.qualityCard,
+                    {
+                      backgroundColor: selected ? colors.primaryBg : colors.surface,
+                      borderColor: selected ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <AppText bold size={14} color={selected ? colors.primary : colors.primaryDark}>
+                    {preset.label}
+                  </AppText>
+                  <AppText size={11} color={colors.muted} numberOfLines={2}>
+                    {preset.subtitle}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-        <View style={styles.qualityGrid}>
-          {(['small', 'medium', 'high'] as PdfQuality[]).map((q) => {
-            const preset = PDF_QUALITY_PRESETS[q];
-            const selected = quality === q;
-            return (
-              <Pressable
-                key={q}
-                onPress={() => setQuality(q)}
-                style={[
-                  styles.qualityCard,
-                  {
-                    backgroundColor: selected ? colors.primaryBg : colors.surface,
-                    borderColor: selected ? colors.primary : colors.border,
-                  },
-                ]}
-              >
-                <AppText bold size={14} color={selected ? colors.primary : colors.primaryDark}>
-                  {preset.label}
-                </AppText>
-                <AppText size={11} color={colors.muted} numberOfLines={2}>
-                  {preset.subtitle}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      ) : null}
 
-      {format === 'pdf' ? (
+      {format === 'docx' ? (
+        <AppButton
+          label={isBusy ? 'Generating Word (.docx)...' : 'Generate & Share Word (.docx)'}
+          icon="file-word-box"
+          disabled={isBusy}
+          onPress={() => void handleExportDocx()}
+        />
+      ) : format === 'pdf' ? (
         <>
           {/* Page Layout & Size */}
           <View style={styles.section}>
@@ -231,7 +265,30 @@ export default function ExportPdfSheet({
                 active={showPageNumbers}
                 onPress={() => setShowPageNumbers((v) => !v)}
               />
+              <Chip
+                label="Lock PDF"
+                icon="lock-outline"
+                active={lockPdf}
+                onPress={() => setLockPdf((v) => !v)}
+              />
             </View>
+            {lockPdf ? (
+              <TextInput
+                value={pdfPassword}
+                onChangeText={setPdfPassword}
+                placeholder="PDF password"
+                placeholderTextColor={colors.muted}
+                secureTextEntry
+                style={[
+                  styles.stampInput,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+            ) : null}
           </View>
 
           {/* Anti-Theft Stamp / Watermark */}
@@ -286,9 +343,15 @@ export default function ExportPdfSheet({
           </View>
 
           <AppButton
-            label={isBusy ? 'Generating PDF...' : 'Generate & Share PDF'}
-            icon="file-pdf-box"
-            disabled={isBusy}
+            label={
+              isBusy
+                ? 'Generating PDF...'
+                : lockPdf && pdfPassword.trim()
+                  ? 'Generate Password-Protected PDF'
+                  : 'Generate & Share PDF'
+            }
+            icon={lockPdf && pdfPassword.trim() ? 'lock-check-outline' : 'file-pdf-box'}
+            disabled={isBusy || (lockPdf && !pdfPassword.trim())}
             onPress={() => {
               const watermarkText =
                 stampPreset === 'none'
@@ -300,6 +363,7 @@ export default function ExportPdfSheet({
                 pageSize,
                 showPageNumbers,
                 watermarkText,
+                password: lockPdf ? pdfPassword.trim() || undefined : undefined,
               });
             }}
           />

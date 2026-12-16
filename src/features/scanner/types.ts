@@ -16,6 +16,7 @@ export type PdfExtraOptions = {
   pageSize?: PdfPageSize;
   showPageNumbers?: boolean;
   watermarkText?: string;
+  password?: string;
 };
 
 export type PageAnnotation =

@@ -18,7 +18,9 @@ import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Chip, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
+import { setSavedSignatureSvg } from '@core/store/settingsSlice';
 import { radius, spacing, useTheme } from '@core/theme';
+import SignaturePadModal from '../../scanner/components/SignaturePadModal';
 import PdfJsCanvasViewer, {
   type PdfOutlineItem,
   type PdfViewerHandle,
@@ -30,6 +32,7 @@ import {
   printPdfFile,
   readPdfAsBase64,
   sharePdfFile,
+  signOrStampExistingPdf,
 } from '../services/pdfFileService';
 import {
   addPdfAnnotation,
@@ -99,6 +102,10 @@ export default function PdfViewerScreen() {
   const [splitRange, setSplitRange] = useState('');
   const [splitTitle, setSplitTitle] = useState('');
   const [splitting, setSplitting] = useState(false);
+
+  const [signPadOpen, setSignPadOpen] = useState(false);
+  const [signingBusy, setSigningBusy] = useState(false);
+  const savedSignatureSvg = useAppSelector((s) => s.settings.savedSignatureSvg);
 
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordIncorrect, setPasswordIncorrect] = useState(false);
@@ -294,6 +301,27 @@ export default function PdfViewerScreen() {
     );
     setNoteText('');
     showToast(noteKind === 'highlight' ? 'Highlight saved' : 'Note saved', 'success');
+  };
+
+  const handleApplySignatureToPdf = async (svgMarkup: string) => {
+    if (!pdf) return;
+    setSignPadOpen(false);
+    setSigningBusy(true);
+    try {
+      dispatch(setSavedSignatureSvg(svgMarkup));
+      const created = await signOrStampExistingPdf(pdf, {
+        page1Based: currentPage,
+        signatureSvg: svgMarkup,
+      });
+      const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      dispatch(addPdfFile({ ...created, id }));
+      showToast(`Signed Page ${currentPage} — saved new PDF`, 'success');
+      navigation.replace('PdfViewer', { pdfId: id });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not sign PDF', 'error');
+    } finally {
+      setSigningBusy(false);
+    }
   };
 
   const handleSplitPdf = async () => {
@@ -819,6 +847,31 @@ export default function PdfViewerScreen() {
 
         <View style={styles.sheetActionStack}>
           <AppButton
+            label={signingBusy ? 'Signing PDF...' : `Sign Page ${currentPage} (E-Signature)`}
+            icon="draw-pen"
+            disabled={signingBusy}
+            onPress={() => {
+              setToolsOpen(false);
+              if (savedSignatureSvg) {
+                void handleApplySignatureToPdf(savedSignatureSvg);
+              } else {
+                setSignPadOpen(true);
+              }
+            }}
+          />
+          {savedSignatureSvg ? (
+            <AppButton
+              label="Draw New Signature"
+              icon="pencil-outline"
+              variant="secondary"
+              disabled={signingBusy}
+              onPress={() => {
+                setToolsOpen(false);
+                setSignPadOpen(true);
+              }}
+            />
+          ) : null}
+          <AppButton
             label={`Copy Text From Page ${currentPage}`}
             icon="content-copy"
             variant="secondary"
@@ -936,6 +989,12 @@ export default function PdfViewerScreen() {
           }}
         />
       </BottomSheetModal>
+
+      <SignaturePadModal
+        visible={signPadOpen}
+        onClose={() => setSignPadOpen(false)}
+        onSaveSignature={(svg) => void handleApplySignatureToPdf(svg)}
+      />
     </View>
   );
 }

@@ -2,7 +2,7 @@ import { File, Paths } from 'expo-file-system';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument } from '@cantoo/pdf-lib';
 import { Platform } from 'react-native';
 
 import {
@@ -121,7 +121,53 @@ export async function exportDocumentAsPdf(
     watermarkText: options.watermarkText,
   });
 
+  const password = (options.password ?? '').trim();
+
   if (Platform.OS === 'web') {
+    if (password) {
+      const pdfDoc = await PDFDocument.create();
+      const A4_W = 595.28;
+      const A4_H = 841.89;
+      const MARGIN = 28;
+
+      for (const item of resolvedPages) {
+        const bytes = dataUrlToBytes(item.dataUri);
+        const isPng = item.dataUri.startsWith('data:image/png');
+        const img = isPng ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
+        const page = pdfDoc.addPage([A4_W, A4_H]);
+        const scale = Math.min((A4_W - MARGIN * 2) / img.width, (A4_H - MARGIN * 2) / img.height);
+        const drawW = img.width * scale;
+        const drawH = img.height * scale;
+        page.drawImage(img, {
+          x: (A4_W - drawW) / 2,
+          y: (A4_H - drawH) / 2,
+          width: drawW,
+          height: drawH,
+        });
+      }
+
+      pdfDoc.encrypt({
+        userPassword: password,
+        ownerPassword: password,
+        permissions: {
+          printing: 'highResolution',
+          modifying: false,
+          copying: true,
+        },
+      });
+      const encryptedBytes = await pdfDoc.save();
+      const filename = sanitizePdfFilename(doc.title);
+      if (typeof document !== 'undefined') {
+        const a = document.createElement('a');
+        a.href = `data:application/pdf;base64,${bytesToBase64(encryptedBytes)}`;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
+      return;
+    }
+
     if (typeof window !== 'undefined') {
       const printWin = window.open('', '_blank');
       if (printWin) {
@@ -149,7 +195,25 @@ export async function exportDocumentAsPdf(
       namedFile.delete();
     }
     const tempFile = new File(tempPdfUri);
-    tempFile.copy(namedFile);
+    if (password) {
+      const rawB64 = await tempFile.base64();
+      const rawBytes = dataUrlToBytes(rawB64);
+      const pdfDoc = await PDFDocument.load(rawBytes, { ignoreEncryption: true });
+      pdfDoc.encrypt({
+        userPassword: password,
+        ownerPassword: password,
+        permissions: {
+          printing: 'highResolution',
+          modifying: false,
+          copying: true,
+        },
+      });
+      const encryptedBytes = await pdfDoc.save();
+      namedFile.create({ overwrite: true });
+      namedFile.write(encryptedBytes);
+    } else {
+      tempFile.copy(namedFile);
+    }
     shareUri = namedFile.uri;
   } catch {
     shareUri = tempPdfUri;
