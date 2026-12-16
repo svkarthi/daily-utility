@@ -86,7 +86,7 @@ export function Card({ variant = 'default', style, children }: CardProps) {
         {
           backgroundColor: variant === 'hero' ? colors.heroBg : colors.card,
           borderColor: variant === 'hero' ? colors.heroBg : colors.border,
-          shadowColor: colors.primaryDark,
+          shadowColor: '#000000',
           shadowOpacity: colors.isDark ? 0.22 : 0.06,
           shadowRadius: 12,
           shadowOffset: { width: 0, height: 4 },

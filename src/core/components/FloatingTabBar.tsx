@@ -44,8 +44,8 @@ export function FloatingTabBar({ activeTab, onSelect }: FloatingTabBarProps) {
           styles.pill,
           {
             backgroundColor: isDark ? '#1B1829' : '#FFFFFF',
-            borderColor: isDark ? colors.border : colors.border,
-            shadowColor: colors.primaryDark,
+            borderColor: colors.border,
+            shadowColor: '#000000',
           },
         ]}
       >

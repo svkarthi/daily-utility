@@ -114,7 +114,7 @@ export default function HomeScreen() {
             {
               backgroundColor: colors.card,
               borderColor: colors.border,
-              shadowColor: colors.primaryDark,
+              shadowColor: '#000000',
             },
           ]}
         >
