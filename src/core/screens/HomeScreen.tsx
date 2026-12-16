@@ -189,7 +189,16 @@ export default function HomeScreen() {
             {/* 4 Flagship Utility Tiles */}
             <View style={styles.grid}>
               {SUB_APPS.map((app) => {
-                const badge = app.getSummaryBadge?.(rootState) ?? null;
+                const itemCount =
+                  app.id === 'places'
+                    ? places.items.length
+                    : app.id === 'scanner'
+                      ? documents.items.length
+                      : app.id === 'snaps'
+                        ? snaps.items.length
+                        : app.id === 'pdfreader'
+                          ? pdfFiles.items.length
+                          : 0;
                 const tileBg = isDark ? app.darkTintBg : app.tintBg;
                 const tagline = TILE_TAGLINES[app.id] ?? app.description;
 
@@ -215,10 +224,10 @@ export default function HomeScreen() {
                         isDark && styles.darkTile,
                       ]}
                     >
-                      {badge ? (
+                      {itemCount > 0 ? (
                         <View style={[styles.countPill, { backgroundColor: tileBg }]}>
-                          <AppText size={10.5} bold color={app.tint} numberOfLines={1}>
-                            {badge}
+                          <AppText size={11} bold color={app.tint}>
+                            {itemCount}
                           </AppText>
                         </View>
                       ) : null}
@@ -366,8 +375,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 10,
     right: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    minWidth: 24,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 7,
     borderRadius: radius.pill,
   },
   tileTextGroup: {

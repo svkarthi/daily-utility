@@ -92,9 +92,9 @@ export default function RootNavigator() {
     (tab: FloatingTabKey) => {
       if (!navigationRef.isReady()) return;
       if (tab === 'Home') {
-        navigationRef.navigate('Home');
+        navigationRef.reset({ index: 0, routes: [{ name: 'Home' }] });
       } else {
-        navigationRef.navigate(tab);
+        navigationRef.reset({ index: 1, routes: [{ name: 'Home' }, { name: tab }] });
       }
     },
     [navigationRef],
@@ -132,6 +132,8 @@ export default function RootNavigator() {
             component={HomeScreen}
             options={({ navigation }) => ({
               title: 'Daily Utility',
+              headerBackVisible: false,
+              headerLeft: () => null,
               headerRight: () => (
                 <Pressable
                   accessibilityRole="button"
