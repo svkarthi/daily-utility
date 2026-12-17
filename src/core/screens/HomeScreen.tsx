@@ -25,13 +25,6 @@ import type { PluginRouteTarget } from '../plugins/types';
 import { useAppSelector } from '../store/hooks';
 import { radius, spacing, useTheme } from '../theme';
 
-const TILE_TAGLINES: Record<string, string> = {
-  places: 'Pin & navigate',
-  scanner: 'Scan & export',
-  snaps: 'Save screenshots',
-  pdfreader: 'Read & sign',
-};
-
 export default function HomeScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { colors, isDark } = useTheme();
@@ -189,6 +182,7 @@ export default function HomeScreen() {
             {/* 4 Flagship Utility Tiles */}
             <View style={styles.grid}>
               {SUB_APPS.map((app) => {
+                const tileBg = isDark ? app.darkTintBg : app.tintBg;
                 const itemCount =
                   app.id === 'places'
                     ? places.items.length
@@ -199,8 +193,6 @@ export default function HomeScreen() {
                         : app.id === 'pdfreader'
                           ? pdfFiles.items.length
                           : 0;
-                const tileBg = isDark ? app.darkTintBg : app.tintBg;
-                const tagline = TILE_TAGLINES[app.id] ?? app.description;
 
                 return (
                   <Pressable
@@ -235,14 +227,6 @@ export default function HomeScreen() {
                       <View style={styles.tileTextGroup}>
                         <AppText bold size={16} color={colors.text} style={styles.tileTitle}>
                           {app.title}
-                        </AppText>
-                        <AppText
-                          size={12}
-                          color={colors.muted}
-                          style={styles.tileSubtitle}
-                          numberOfLines={1}
-                        >
-                          {tagline}
                         </AppText>
                       </View>
                     </Card>
@@ -279,9 +263,6 @@ export default function HomeScreen() {
                       <View style={styles.flex}>
                         <AppText bold size={14} color={colors.text} numberOfLines={1}>
                           {item.title}
-                        </AppText>
-                        <AppText size={12} color={colors.muted} numberOfLines={1}>
-                          {item.subtitle}
                         </AppText>
                       </View>
                       <MaterialCommunityIcons name="chevron-right" size={18} color={colors.muted} />
@@ -393,9 +374,6 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   tileTitle: {
-    textAlign: 'center',
-  },
-  tileSubtitle: {
     textAlign: 'center',
   },
   listCard: {
