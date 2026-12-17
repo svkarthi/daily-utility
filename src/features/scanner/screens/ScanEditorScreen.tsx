@@ -207,7 +207,7 @@ export default function ScanEditorScreen() {
     const docId = existing?.id ?? `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
     if (Platform.OS !== 'web') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
 
     if (existing) {

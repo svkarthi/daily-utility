@@ -56,7 +56,6 @@ export async function pickSnapImages(
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: ['images'],
     allowsMultipleSelection: source === 'library' && allowMultiple,
-    allowsEditing: source === 'camera',
     quality: 0.8,
     base64: Platform.OS === 'web',
   };

@@ -50,7 +50,7 @@ export const SNAP_COLLECTIONS: SnapCollectionMeta[] = [
   },
   {
     id: 'info',
-    label: 'Info & Codes',
+    label: 'Info',
     icon: 'key-outline',
     tint: '#7C3AED',
     tintBg: '#EDE9FE',

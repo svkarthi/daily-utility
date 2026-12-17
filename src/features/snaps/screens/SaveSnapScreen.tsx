@@ -133,7 +133,7 @@ export default function SaveSnapScreen() {
     const parsedTags = parseTagInput(tagText);
 
     if (Platform.OS !== 'web') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
 
     if (existing) {
