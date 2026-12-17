@@ -471,7 +471,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs + 2,
   },
   sortLabel: { marginRight: 2 },
-  placeCard: { gap: spacing.sm },
+  placeCard: { gap: spacing.sm, overflow: 'hidden' },
   cardTop: { flexDirection: 'row', gap: spacing.sm + 2, alignItems: 'center' },
   thumb: {
     width: 48,
@@ -508,6 +508,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xs + 2,
     borderTopWidth: 1,
     gap: 8,
+    flexWrap: 'wrap',
   },
   quickBtns: { flexDirection: 'row', gap: 8 },
   smallBtn: {
