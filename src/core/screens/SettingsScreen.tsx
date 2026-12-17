@@ -219,16 +219,28 @@ export default function SettingsScreen() {
           <AppText size={12} bold color={colors.primaryDark}>
             4-Digit PIN
           </AppText>
+          {/* Visible PIN dots so user can see how many digits they've entered */}
+          <View style={styles.pinDotsRow}>
+            {[0, 1, 2, 3].map((i) => (
+              <View
+                key={i}
+                style={[
+                  styles.pinDot,
+                  {
+                    backgroundColor: i < pinDraft.length ? colors.primary : colors.surface,
+                    borderColor: i < pinDraft.length ? colors.primary : colors.border,
+                  },
+                ]}
+              />
+            ))}
+          </View>
           <TextInput
             value={pinDraft}
             onChangeText={(txt) => setPinDraft(txt.replace(/\D/g, '').slice(0, 4))}
             keyboardType="number-pad"
             maxLength={4}
             secureTextEntry
-            style={[
-              styles.input,
-              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-            ]}
+            style={styles.hiddenPinInput}
           />
         </View>
         <AppButton
@@ -354,7 +366,25 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 4,
   },
-  field: { gap: 5 },
+  field: { gap: 8 },
+  pinDotsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 16,
+    paddingVertical: 8,
+  },
+  pinDot: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+  },
+  hiddenPinInput: {
+    position: 'absolute',
+    opacity: 0,
+    height: 0,
+    width: 0,
+  },
   input: {
     borderWidth: 1,
     borderRadius: radius.md,
