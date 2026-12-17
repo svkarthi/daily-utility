@@ -141,7 +141,7 @@ export function Chip({ label, color, bg, icon, active, onPress }: ChipProps) {
   const content = (
     <View style={[styles.chip, { backgroundColor }]}>
       {icon ? <MaterialCommunityIcons name={icon} size={14} color={fg} /> : null}
-      <AppText size={12} semibold color={fg}>
+      <AppText size={12} semibold color={fg} numberOfLines={1} ellipsizeMode="tail" style={{ maxWidth: 200 }}>
         {label}
       </AppText>
     </View>
