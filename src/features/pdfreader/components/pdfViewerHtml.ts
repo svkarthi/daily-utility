@@ -98,18 +98,6 @@ export function buildPdfViewerHtml(): string {
     filter: var(--page-filter);
     transition: filter 0.2s ease;
   }
-  .page-badge {
-    position: absolute;
-    bottom: 8px;
-    right: 8px;
-    background: var(--badge-bg);
-    color: var(--badge-fg);
-    font-size: 11px;
-    font-weight: 600;
-    padding: 3px 8px;
-    border-radius: 999px;
-    pointer-events: none;
-  }
   .match-ring {
     outline: 3px solid #F59E0B;
     outline-offset: 2px;
@@ -313,6 +301,9 @@ export function buildPdfViewerHtml(): string {
     const clamped = Math.max(1, Math.min(totalPages || 1, pageNum));
     currentPage = clamped;
     if (viewMode === 'single') {
+      // Force re-render of target page: canvas content can be lost when hidden
+      // via display:none on some Android WebView versions, so don't skip render
+      renderedPages.delete(clamped);
       applyViewModeVisibility();
       window.scrollTo({ top: 0, behavior: 'auto' });
     } else {
@@ -349,11 +340,6 @@ export function buildPdfViewerHtml(): string {
       wrap.dataset.page = String(i);
       wrap.style.width = estW + 'px';
       wrap.style.height = estH + 'px';
-
-      const badge = document.createElement('div');
-      badge.className = 'page-badge';
-      badge.textContent = i + ' / ' + totalPages;
-      wrap.appendChild(badge);
 
       viewer.appendChild(wrap);
       pageWraps.push(wrap);
