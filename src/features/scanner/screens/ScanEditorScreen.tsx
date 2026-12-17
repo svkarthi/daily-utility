@@ -364,7 +364,7 @@ export default function ScanEditorScreen() {
                 >
                   <MaterialCommunityIcons name="draw-pen" size={16} color={colors.primary} />
                   <AppText size={12} bold color={colors.primary}>
-                    Sign / Redact{activeMarkupCount > 0 ? ` (${activeMarkupCount})` : ''}
+                    Sign/Redact{activeMarkupCount > 0 ? ` (${activeMarkupCount})` : ''}
                   </AppText>
                 </Pressable>
 
@@ -402,14 +402,21 @@ export default function ScanEditorScreen() {
                 >
                   <MaterialCommunityIcons name="arrow-right" size={16} color={colors.primaryDark} />
                 </Pressable>
-
-                <Pressable
-                  onPress={handleRemovePage}
-                  style={[styles.toolBtn, { backgroundColor: colors.dangerBg }]}
-                >
-                  <MaterialCommunityIcons name="trash-can-outline" size={16} color={colors.danger} />
-                </Pressable>
               </View>
+
+              {/* Delete page — given its own row so it's easy to tap and won't be missed */}
+              <Pressable
+                onPress={handleRemovePage}
+                style={[
+                  styles.deleteRow,
+                  { backgroundColor: colors.dangerBg },
+                ]}
+              >
+                <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.danger} />
+                <AppText size={12} semibold color={colors.danger}>
+                  Delete Page
+                </AppText>
+              </Pressable>
 
               {/* Multi-Page Thumbnail Strip */}
               {pages.length > 1 ? (
@@ -642,6 +649,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: radius.sm,
+  },
+  deleteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: radius.sm,
+    marginTop: spacing.xs,
   },
   thumbStrip: { gap: spacing.sm, paddingVertical: 4 },
   thumbItem: {
