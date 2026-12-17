@@ -1,6 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
-import * as Sharing from 'expo-sharing';
 import { Platform, Share } from 'react-native';
 
 import {
@@ -105,24 +104,25 @@ export async function extractTextFromSnap(
 }
 
 export async function shareSnapImage(snap: SavedSnap): Promise<void> {
-  if (Platform.OS !== 'web') {
-    const canShare = await Sharing.isAvailableAsync();
-    if (canShare && !snap.imageUri.startsWith('data:')) {
-      await Sharing.shareAsync(snap.imageUri, {
-        dialogTitle: snap.title,
-      });
-      return;
-    }
-  }
-
   const lines = [
     snap.title,
     snap.caption ? snap.caption : null,
     snap.ocrText ? `Extracted text:\n${snap.ocrText}` : null,
   ].filter(Boolean);
+  const message = lines.join('\n\n');
+
+  // On native, share both the image file and the text (title/caption/OCR)
+  if (Platform.OS !== 'web' && !snap.imageUri.startsWith('data:')) {
+    await Share.share({
+      title: snap.title,
+      message,
+      url: snap.imageUri,
+    });
+    return;
+  }
 
   await Share.share({
     title: snap.title,
-    message: lines.join('\n\n'),
+    message,
   });
 }
