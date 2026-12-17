@@ -1,0 +1,98 @@
+import { act, render } from '@testing-library/react-native';
+import { createRef } from 'react';
+
+import PdfJsCanvasViewer, { type PdfViewerHandle } from '../src/features/pdfreader/components/PdfJsCanvasViewer';
+
+const mockInject = jest.fn();
+let mockReceive: (event: { nativeEvent: { data: string } }) => void;
+
+jest.mock('react-native-webview', () => ({
+  WebView: require('react').forwardRef((props: {
+    onMessage: typeof mockReceive;
+  }, ref: React.Ref<{ injectJavaScript: typeof mockInject }>) => {
+    require('react').useImperativeHandle(ref, () => ({ injectJavaScript: mockInject }));
+    mockReceive = props.onMessage;
+    return null;
+  }),
+}));
+
+async function receive(message: unknown) {
+  await act(async () => {
+    mockReceive({ nativeEvent: { data: JSON.stringify(message) } });
+  });
+}
+
+function sentCommands() {
+  return mockInject.mock.calls.map(([script]) => JSON.parse(
+    script.slice(script.indexOf('__(') + 3, script.lastIndexOf('); true;')),
+  ));
+}
+
+beforeEach(() => mockInject.mockClear());
+
+it('waits for the PDF engine, then loads the saved page and sends reader controls', async () => {
+  const ref = createRef<PdfViewerHandle>();
+  const props = { base64: 'first-pdf', initialPage: 4, theme: 'dark', viewMode: 'single', zoom: 1 } as const;
+  const view = await render(<PdfJsCanvasViewer ref={ref} {...props} />);
+  expect(mockInject).not.toHaveBeenCalled();
+
+  await receive({ type: 'engineReady' });
+  expect(sentCommands()).toEqual([
+    { type: 'theme', theme: 'dark' },
+    { type: 'viewMode', mode: 'single' },
+    { type: 'load', base64: 'first-pdf', initialPage: 4 },
+  ]);
+  mockInject.mockClear();
+
+  await view.rerender(<PdfJsCanvasViewer ref={ref} {...props} theme="sepia" zoom={1.2} initialPage={3} />);
+  expect(sentCommands()).toEqual([{ type: 'theme', theme: 'sepia' }, { type: 'zoom', scale: 1.2 }]);
+  await view.rerender(<PdfJsCanvasViewer ref={ref} {...props} theme="sepia" zoom={1.2} base64="second-pdf" />);
+  expect(sentCommands().at(-1)).toEqual({ type: 'load', base64: 'second-pdf', initialPage: 4 });
+
+  mockInject.mockClear();
+  ref.current?.gotoPage(6);
+  ref.current?.search('booking');
+  ref.current?.searchNext();
+  ref.current?.searchPrev();
+  ref.current?.extractPageText(6);
+  ref.current?.submitPassword('test-password');
+  expect(sentCommands()).toEqual([
+    { type: 'goto', page: 6 },
+    { type: 'search', query: 'booking' },
+    { type: 'searchNext' },
+    { type: 'searchPrev' },
+    { type: 'extractPageText', page: 6 },
+    { type: 'password', password: 'test-password', initialPage: 4 },
+  ]);
+});
+
+it('exposes page, search, password, and error messages from the renderer', async () => {
+  const onLoaded = jest.fn();
+  const onPageChanged = jest.fn();
+  const onSearchResult = jest.fn();
+  const onPageText = jest.fn();
+  const onPasswordRequired = jest.fn();
+  const onError = jest.fn();
+  await render(
+    <PdfJsCanvasViewer
+      base64="pdf" theme="light" viewMode="continuous" zoom={1}
+      onLoaded={onLoaded} onPageChanged={onPageChanged} onSearchResult={onSearchResult}
+      onPageText={onPageText} onPasswordRequired={onPasswordRequired} onError={onError}
+    />,
+  );
+  await act(async () => { mockReceive({ nativeEvent: { data: 'malformed JSON' } }); });
+  await receive(null);
+  const outline = [{ title: 'Start', page: 2, depth: 0 }];
+  await receive({ type: 'loaded', totalPages: 10, page: 2, outline, extractedPreview: 'Preview' });
+  await receive({ type: 'pageChanged', page: 4, totalPages: 10 });
+  await receive({ type: 'searchResult', totalMatches: 2, currentIndex: 1, pages: [3, 6] });
+  await receive({ type: 'pageText', page: 3, text: 'Booking reference' });
+  await receive({ type: 'passwordRequired', incorrect: true });
+  await receive({ type: 'error', message: 'Invalid PDF' });
+  expect(onLoaded).toHaveBeenCalledWith({ totalPages: 10, page: 2, outline, extractedPreview: 'Preview' });
+  expect(onPageChanged).toHaveBeenCalledWith(4, 10);
+  expect(onSearchResult).toHaveBeenCalledWith({ totalMatches: 2, currentIndex: 1, pages: [3, 6] });
+  expect(onPageText).toHaveBeenCalledWith(3, 'Booking reference');
+  expect(onPasswordRequired).toHaveBeenCalledWith(true);
+  expect(onError).toHaveBeenCalledWith('Invalid PDF');
+});

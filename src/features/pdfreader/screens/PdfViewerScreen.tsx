@@ -52,14 +52,30 @@ import {
 import { parsePageRange } from '../utils/pdfUtils';
 
 export default function PdfViewerScreen() {
-  const navigation = useNavigation<NativeStackNavigationProp<PdfReaderStackParamList>>();
   const route = useRoute<RouteProp<PdfReaderStackParamList, 'PdfViewer'>>();
+  const { pdfId, uri, name } = route.params ?? {};
+
+  // An external open can resolve to the same library ID as the previous request.
+  // Give each incoming file its own loading state and viewer.
+  return (
+    <PdfViewer
+      key={JSON.stringify(pdfId ? [pdfId] : [uri, name])}
+      pdfId={pdfId}
+      uri={uri}
+      name={name}
+    />
+  );
+}
+
+function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
+  const navigation = useNavigation<NativeStackNavigationProp<PdfReaderStackParamList>>();
   const dispatch = useAppDispatch();
   const { colors, isDark } = useTheme();
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
 
-  const [resolvedId, setResolvedId] = useState<string | undefined>(route.params?.pdfId);
+  const [importedId, setImportedId] = useState<string>();
+  const resolvedId = pdfId ?? importedId;
   const pdf = useAppSelector((s) =>
     resolvedId ? s.pdfFiles.items.find((p) => p.id === resolvedId) : undefined,
   );
@@ -116,32 +132,22 @@ export default function PdfViewerScreen() {
   const allPdfsRef = useRef(allPdfs);
   allPdfsRef.current = allPdfs;
   const pageTextIntentRef = useRef<'copy' | 'highlight' | null>(null);
-  const importedUriRef = useRef<string | null>(null);
-
   // Import external Android "Open With" URI if passed
   useEffect(() => {
-    const incomingUri = route.params?.uri;
-    if (route.params?.pdfId) {
-      setResolvedId(route.params.pdfId);
-      return;
-    }
-    if (!incomingUri || importedUriRef.current === incomingUri) return;
-    importedUriRef.current = incomingUri;
+    if (pdfId || !uri) return;
 
     let cancelled = false;
     (async () => {
       try {
-        setLoadingFile(true);
-        const imported = await persistExternalPdfUri(incomingUri, route.params?.name);
+        const imported = await persistExternalPdfUri(uri, name);
         if (cancelled) return;
         const existing = findMatchingPdf(allPdfsRef.current, imported);
         if (existing) {
-          dispatch(recordPdfOpened(existing.id));
-          setResolvedId(existing.id);
+          setImportedId(existing.id);
         } else {
           const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
           dispatch(addPdfFile({ ...imported, id }));
-          setResolvedId(id);
+          setImportedId(id);
         }
       } catch (err) {
         if (!cancelled) {
@@ -154,7 +160,7 @@ export default function PdfViewerScreen() {
     return () => {
       cancelled = true;
     };
-  }, [route.params?.pdfId, route.params?.uri, route.params?.name, dispatch]);
+  }, [pdfId, uri, name, dispatch]);
 
   // Load PDF bytes as base64 once resolved
   useEffect(() => {
@@ -168,6 +174,7 @@ export default function PdfViewerScreen() {
 
     readPdfAsBase64(pdf.fileUri)
       .then((b64) => {
+        if (!b64) throw new Error('This PDF file is empty.');
         if (!cancelled) {
           setBase64(b64);
           setLoadingFile(false);

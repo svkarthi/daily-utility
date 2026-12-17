@@ -4,7 +4,7 @@ import settingsReducer, {
   recordDeletedPlaceId,
   setAppLock,
 } from '../src/core/store/settingsSlice';
-import { mergePlacesLastWriteWins } from '../src/core/sync/supabaseSync';
+import { mergePlacesLastWriteWins, signInWithEmail, signUpWithEmail, syncPlacesWithCloud } from '../src/core/sync/supabaseSync';
 import type { SavedPlace } from '../src/features/places/types';
 import { parsePlacesBackup, serializePlacesBackup } from '../src/features/places/utils/backup';
 import type { ScannedDocument } from '../src/features/scanner/types';
@@ -149,5 +149,78 @@ describe('Settings security & tombstone reducers', () => {
 
     state = settingsReducer(state, clearPendingDeletedPlaceIds());
     expect(state.cloudSync.pendingDeletedPlaceIds).toEqual([]);
+  });
+});
+
+describe('Supabase request flow', () => {
+  const config = { url: 'https://project.example', anonKey: 'test-public-key-long-enough' };
+  const session = { accessToken: 'fake-access-token', userId: 'test user', email: 'user@example.com' };
+  const originalFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  const request = jest.fn();
+  const response = (status: number, data?: unknown) =>
+    ({ status, ok: status >= 200 && status < 300, json: async () => data });
+
+  beforeEach(() => {
+    request.mockReset();
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: request });
+  });
+  afterEach(() => {
+    if (originalFetch) Object.defineProperty(globalThis, 'fetch', originalFetch);
+    else Reflect.deleteProperty(globalThis, 'fetch');
+  });
+
+  it('distinguishes sign-up confirmation, a valid session, and authentication failures', async () => {
+    request.mockResolvedValueOnce(response(200, { user: { id: session.userId } }));
+    await expect(signUpWithEmail(config, ' user@example.com ', 'fake-password'))
+      .resolves.toEqual({ confirmationRequired: true });
+    expect(request).toHaveBeenCalledWith(`${config.url}/auth/v1/signup`, expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ email: session.email, password: 'fake-password' }),
+    }));
+    const auth = { access_token: session.accessToken, user: { id: session.userId } };
+    request.mockResolvedValueOnce(response(200, auth)).mockResolvedValueOnce(response(200, auth));
+    await expect(signInWithEmail(config, session.email, 'fake-password')).resolves.toEqual(session);
+    await expect(signUpWithEmail(config, session.email, 'fake-password')).resolves.toEqual(session);
+    request.mockResolvedValueOnce(response(400, { error_description: 'Invalid credentials' }))
+      .mockResolvedValueOnce(response(422, { msg: 'Account already exists' }));
+    await expect(signInWithEmail(config, session.email, 'bad-password')).rejects.toThrow('Invalid credentials');
+    await expect(signUpWithEmail(config, session.email, 'fake-password')).rejects.toThrow('Account already exists');
+    await expect(signInWithEmail({ ...config, url: '' }, session.email, '')).rejects.toThrow('Project URL');
+  });
+
+  it('deletes tombstones, maps cloud rows, and pushes only newer local records', async () => {
+    const row = {
+      id: 'remote', user_id: session.userId, name: 'Shared spot', category: 'work', person: null,
+      address: 'Remote address', notes: null, latitude: 13, longitude: 80, accuracy_meters: null,
+      is_favorite: true, visit_count: 0, last_visited_at: null,
+      created_at: basePlace.createdAt, updated_at: basePlace.updatedAt,
+    };
+    request.mockResolvedValueOnce(response(204))
+      .mockResolvedValueOnce(response(200, [row, { ...row, id: 'deleted' }]))
+      .mockResolvedValueOnce(response(201));
+    const result = await syncPlacesWithCloud(config, session, [basePlace], ['deleted']);
+    expect(result).toMatchObject({ pushed: 1, pulled: 1, deleted: 1 });
+    expect(result.mergedPlaces).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'remote', name: 'Shared spot', isFavorite: true, syncedAt: result.syncedAt }),
+    ]));
+    expect(result.mergedPlaces.map((p) => p.id).sort()).toEqual(['p1', 'remote']);
+    const [deleteUrl, options] = request.mock.calls[0];
+    expect(decodeURIComponent(deleteUrl)).toContain('user_id=eq.test user&id=in.("deleted")');
+    expect(options).toMatchObject({ method: 'DELETE', headers: { Authorization: `Bearer ${session.accessToken}` } });
+    const [, push] = request.mock.calls[2];
+    expect(push.headers.Prefer).toBe('resolution=merge-duplicates');
+    expect(JSON.parse(push.body)).toMatchObject([{ id: basePlace.id, user_id: session.userId, visit_count: 4 }]);
+  });
+
+  it('keeps locally deleted records hidden during a failed cloud delete and reports failed pulls and pushes', async () => {
+    request.mockResolvedValueOnce(response(403))
+      .mockResolvedValueOnce(response(200, [{ id: 'deleted', created_at: basePlace.createdAt }]));
+    await expect(syncPlacesWithCloud(config, session, [], ['deleted'])).resolves.toMatchObject({
+      pushed: 0, pulled: 0, deleted: 0, mergedPlaces: [],
+    });
+    request.mockResolvedValueOnce(response(503));
+    await expect(syncPlacesWithCloud(config, session, [])).rejects.toThrow('pull failed (HTTP 503)');
+    request.mockResolvedValueOnce(response(200, [])).mockResolvedValueOnce(response(409));
+    await expect(syncPlacesWithCloud(config, session, [basePlace])).rejects.toThrow('push failed (HTTP 409)');
+    await expect(syncPlacesWithCloud({ url: '', anonKey: '' }, session, [])).rejects.toThrow('not configured');
   });
 });
