@@ -9,6 +9,8 @@ import { canUseBiometricAuth, promptBiometricUnlock } from './biometricAuth';
 
 const BACKGROUND_LOCK_GRACE_MS = 15_000;
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as const;
+const MAX_ATTEMPTS = 3;
+const COOLDOWN_MS = 30_000;
 
 export function AppLockGate({ children }: { children: ReactNode }) {
   const { colors } = useTheme();
@@ -20,8 +22,12 @@ export function AppLockGate({ children }: { children: ReactNode }) {
   const [hasBiometric, setHasBiometric] = useState(false);
   const [pinEntry, setPinEntry] = useState('');
   const [pinError, setPinError] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
+  const [cooldownLeft, setCooldownLeft] = useState(0);
   const backgroundedAtRef = useRef<number | null>(null);
   const wasLockEnabledRef = useRef(lockEnabled);
+  const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const attemptBiometric = useCallback(async () => {
     const supported = await canUseBiometricAuth();
@@ -73,8 +79,26 @@ export function AppLockGate({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [lockEnabled]);
 
+  // Cooldown countdown timer
+  useEffect(() => {
+    if (cooldownUntil === null) return;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setCooldownLeft(left);
+      if (left <= 0) {
+        setCooldownUntil(null);
+        setAttempts(0);
+        setPinError(false);
+        if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current);
+      }
+    };
+    tick();
+    cooldownTimerRef.current = setInterval(tick, 1000);
+    return () => { if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current); };
+  }, [cooldownUntil]);
+
   const handleDigit = (key: (typeof PIN_KEYS)[number]) => {
-    if (key === '') return;
+    if (key === '' || cooldownUntil !== null) return;
     setPinError(false);
     if (key === 'del') {
       setPinEntry((prev) => prev.slice(0, -1));
@@ -86,9 +110,18 @@ export function AppLockGate({ children }: { children: ReactNode }) {
       if (next.length === 4) {
         if (savedPin && next === savedPin) {
           setLocked(false);
+          setAttempts(0);
+          setCooldownUntil(null);
           return '';
         }
-        setPinError(true);
+        const nextAttempts = attempts + 1;
+        setAttempts(nextAttempts);
+        if (nextAttempts >= MAX_ATTEMPTS) {
+          setCooldownUntil(Date.now() + COOLDOWN_MS);
+          setPinError(false);
+        } else {
+          setPinError(true);
+        }
         return '';
       }
       return next;
@@ -136,7 +169,11 @@ export function AppLockGate({ children }: { children: ReactNode }) {
               );
             })}
           </View>
-          {pinError ? (
+          {cooldownUntil !== null ? (
+            <AppText size={13} bold color="#FCA5A5">
+              Too many attempts — try again in {cooldownLeft}s
+            </AppText>
+          ) : pinError ? (
             <AppText size={12} bold color="#FCA5A5">
               Incorrect PIN — try again
             </AppText>
@@ -146,12 +183,13 @@ export function AppLockGate({ children }: { children: ReactNode }) {
             {PIN_KEYS.map((key, idx) => (
               <Pressable
                 key={idx}
-                disabled={key === ''}
+                disabled={key === '' || cooldownUntil !== null}
                 onPress={() => handleDigit(key)}
                 style={({ pressed }) => [
                   styles.key,
                   key !== '' && { backgroundColor: colors.heroSurface },
-                  pressed && key !== '' && { opacity: 0.75 },
+                  cooldownUntil !== null && { opacity: 0.35 },
+                  pressed && key !== '' && cooldownUntil === null && { opacity: 0.75 },
                 ]}
               >
                 {key === 'del' ? (
