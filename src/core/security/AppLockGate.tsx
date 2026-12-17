@@ -109,9 +109,7 @@ export function AppLockGate({ children }: { children: ReactNode }) {
           Daily Utility Locked
         </AppText>
         <AppText size={13} color={colors.heroMuted} style={styles.center}>
-          {savedPin
-            ? 'Unlock with your 4-digit PIN or biometrics to access your places, scans & screenshots.'
-            : 'Authenticate to unlock your private suite.'}
+          {savedPin ? 'Enter your PIN to unlock.' : 'Authenticate to unlock.'}
         </AppText>
       </View>
 
