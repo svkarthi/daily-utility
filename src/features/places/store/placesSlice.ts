@@ -63,6 +63,25 @@ const placesSlice = createSlice({
     addPlace(state, action: PayloadAction<AddPlaceInput>) {
       const now = new Date().toISOString();
       const input = action.payload;
+      if (input.id) {
+        const existingIdx = state.items.findIndex((p) => p.id === input.id);
+        if (existingIdx !== -1) {
+          state.items[existingIdx] = {
+            ...state.items[existingIdx],
+            name: input.name.trim(),
+            category: input.category,
+            person: input.person?.trim() || undefined,
+            address: input.address.trim(),
+            notes: input.notes?.trim() || undefined,
+            photoUri: input.photoUri || undefined,
+            latitude: input.latitude,
+            longitude: input.longitude,
+            accuracyMeters: input.accuracyMeters,
+            updatedAt: now,
+          };
+          return;
+        }
+      }
       const newPlace: SavedPlace = {
         id: input.id ?? generateId(),
         name: input.name.trim(),

@@ -309,6 +309,7 @@ export function buildPdfViewerHtml(): string {
     } else {
       const wrap = pageWraps[clamped - 1];
       if (wrap) {
+        programmaticScrollUntil = Date.now() + 450;
         wrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
         renderPage(clamped);
         if (clamped + 1 <= totalPages) renderPage(clamped + 1);
@@ -320,6 +321,55 @@ export function buildPdfViewerHtml(): string {
     }
     post({ type: 'pageChanged', page: currentPage, totalPages: totalPages });
   }
+
+  let scrollRaf = null;
+  let programmaticScrollUntil = 0;
+
+  function updateCurrentPageFromScroll() {
+    if (viewMode === 'single' || !pageWraps.length) return;
+    if (Date.now() < programmaticScrollUntil) return;
+
+    const vh = window.innerHeight || document.documentElement.clientHeight || 600;
+    const scrollY =
+      window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+    const scrollH = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+
+    let bestPage = currentPage;
+    if (totalPages > 1 && scrollY + vh >= scrollH - 20) {
+      bestPage = totalPages;
+    } else if (scrollY <= 12) {
+      bestPage = 1;
+    } else {
+      let bestVisible = -1;
+      for (let i = 0; i < pageWraps.length; i++) {
+        const rect = pageWraps[i].getBoundingClientRect();
+        const visible = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+        if (visible > bestVisible) {
+          bestVisible = visible;
+          bestPage = i + 1;
+        }
+      }
+    }
+
+    if (bestPage !== currentPage) {
+      currentPage = bestPage;
+      post({ type: 'pageChanged', page: currentPage, totalPages: totalPages });
+    }
+    renderPage(bestPage);
+    if (bestPage > 1) renderPage(bestPage - 1);
+    if (bestPage < totalPages) renderPage(bestPage + 1);
+  }
+
+  function onScroll() {
+    if (scrollRaf) return;
+    scrollRaf = requestAnimationFrame(function() {
+      scrollRaf = null;
+      updateCurrentPageFromScroll();
+    });
+  }
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
 
   async function setupPages(initialPage) {
     const viewer = document.getElementById('viewer');
@@ -345,28 +395,20 @@ export function buildPdfViewerHtml(): string {
       pageWraps.push(wrap);
     }
 
+    // IntersectionObserver handles lazy rendering only; active page tracking
+    // is driven by updateCurrentPageFromScroll() for accurate continuous scroll.
     observer = new IntersectionObserver(
       (entries) => {
         if (viewMode === 'single') return;
-        let bestPage = null;
-        let bestRatio = 0;
         entries.forEach((entry) => {
-          const p = parseInt(entry.target.dataset.page, 10);
           if (entry.isIntersecting) {
+            const p = parseInt(entry.target.dataset.page, 10);
             renderPage(p);
             if (p + 1 <= totalPages) renderPage(p + 1);
-            if (entry.intersectionRatio > bestRatio) {
-              bestRatio = entry.intersectionRatio;
-              bestPage = p;
-            }
           }
         });
-        if (bestPage && bestPage !== currentPage) {
-          currentPage = bestPage;
-          post({ type: 'pageChanged', page: currentPage, totalPages: totalPages });
-        }
       },
-      { rootMargin: '250px 0px', threshold: [0.05, 0.35, 0.65] }
+      { rootMargin: '300px 0px', threshold: 0.01 }
     );
 
     pageWraps.forEach((w) => observer.observe(w));

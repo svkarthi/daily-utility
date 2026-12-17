@@ -60,6 +60,22 @@ const documentsSlice = createSlice({
     addDocument(state, action: PayloadAction<AddDocumentInput>) {
       const now = new Date().toISOString();
       const input = action.payload;
+      if (input.id) {
+        const existingIdx = state.items.findIndex((d) => d.id === input.id);
+        if (existingIdx !== -1) {
+          state.items[existingIdx] = {
+            ...state.items[existingIdx],
+            title: input.title.trim(),
+            category: input.category,
+            layout: input.layout ?? state.items[existingIdx].layout ?? 'standard',
+            notes: input.notes?.trim() || undefined,
+            ocrText: input.ocrText?.trim() || state.items[existingIdx].ocrText,
+            pages: input.pages,
+            updatedAt: now,
+          };
+          return;
+        }
+      }
       const doc: ScannedDocument = {
         id: input.id ?? generateDocId(),
         title: input.title.trim(),

@@ -115,4 +115,44 @@ describe('PDF Reader utils & slice', () => {
     state = pdfFilesReducer(state, deletePdfFile('pdf-1'));
     expect(state.items).toHaveLength(0);
   });
+
+  it('deduplicates repeated opens of the same PDF while preserving bookmarks and lastPage', () => {
+    let state = pdfFilesReducer(undefined, { type: 'init' });
+    state = pdfFilesReducer(
+      state,
+      addPdfFile({
+        id: 'pdf-orig',
+        title: 'Electricity Bill',
+        fileName: 'EB_Dec.pdf',
+        fileUri: 'file:///pdf-library/eb-1.pdf',
+        fileSizeBytes: 128000,
+        pageCount: 4,
+        category: 'bills',
+      }),
+    );
+    state = pdfFilesReducer(state, updatePdfMeta({ id: 'pdf-orig', lastPage: 3 }));
+    state = pdfFilesReducer(
+      state,
+      addPdfBookmark({ id: 'pdf-orig', page: 3, label: 'Amount Due' }),
+    );
+
+    // Re-opening the same file (same fileName + fileSizeBytes, new temp URI & ID)
+    state = pdfFilesReducer(
+      state,
+      addPdfFile({
+        id: 'pdf-dup',
+        title: 'Electricity Bill',
+        fileName: 'eb_dec.pdf',
+        fileUri: 'file:///pdf-library/eb-2.pdf',
+        fileSizeBytes: 128000,
+        pageCount: 4,
+        category: 'bills',
+      }),
+    );
+
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0].id).toBe('pdf-orig');
+    expect(state.items[0].lastPage).toBe(3);
+    expect(state.items[0].bookmarks).toHaveLength(1);
+  });
 });

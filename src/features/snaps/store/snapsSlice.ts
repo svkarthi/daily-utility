@@ -69,6 +69,20 @@ const snapsSlice = createSlice({
     addSnap(state, action: PayloadAction<AddSnapInput>) {
       const now = new Date().toISOString();
       const input = action.payload;
+      const existing = state.items.find(
+        (s) =>
+          (input.id && s.id === input.id) ||
+          (input.imageUri && s.imageUri === input.imageUri),
+      );
+      if (existing) {
+        existing.title = input.title.trim() || existing.title;
+        existing.collection = input.collection;
+        if (input.caption?.trim()) existing.caption = input.caption.trim();
+        if (input.tags?.length) existing.tags = normalizeTags(input.tags);
+        if (input.ocrText?.trim()) existing.ocrText = input.ocrText.trim();
+        existing.updatedAt = now;
+        return;
+      }
       const snap: SavedSnap = {
         id: input.id ?? generateSnapId(),
         title: input.title.trim(),
@@ -85,19 +99,32 @@ const snapsSlice = createSlice({
     },
     addManySnaps(state, action: PayloadAction<AddSnapInput[]>) {
       const now = new Date().toISOString();
-      const created: SavedSnap[] = action.payload.map((input, idx) => ({
-        id: input.id ?? `snap_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-        title: input.title.trim(),
-        collection: input.collection,
-        imageUri: input.imageUri,
-        caption: input.caption?.trim() || undefined,
-        tags: normalizeTags(input.tags),
-        ocrText: input.ocrText?.trim() || undefined,
-        isFavorite: input.isFavorite ?? false,
-        createdAt: now,
-        updatedAt: now,
-      }));
-      state.items = [...created, ...state.items];
+      const seenUris = new Set(state.items.map((s) => s.imageUri).filter(Boolean));
+      const seenIds = new Set(state.items.map((s) => s.id));
+      const created: SavedSnap[] = [];
+      action.payload.forEach((input, idx) => {
+        if (input.id && seenIds.has(input.id)) return;
+        if (input.imageUri && seenUris.has(input.imageUri)) return;
+        const id =
+          input.id ?? `snap_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+        seenIds.add(id);
+        if (input.imageUri) seenUris.add(input.imageUri);
+        created.push({
+          id,
+          title: input.title.trim(),
+          collection: input.collection,
+          imageUri: input.imageUri,
+          caption: input.caption?.trim() || undefined,
+          tags: normalizeTags(input.tags),
+          ocrText: input.ocrText?.trim() || undefined,
+          isFavorite: input.isFavorite ?? false,
+          createdAt: now,
+          updatedAt: now,
+        });
+      });
+      if (created.length > 0) {
+        state.items = [...created, ...state.items];
+      }
     },
     updateSnap(state, action: PayloadAction<UpdateSnapInput>) {
       const idx = state.items.findIndex((s) => s.id === action.payload.id);

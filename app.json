@@ -3,7 +3,7 @@
     "name": "Daily Utility",
     "slug": "daily-utility",
     "scheme": "dailyutility",
-    "version": "2.2.8",
+    "version": "2.2.9",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "splash": {
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.svkarthi.dailyutility",
-      "versionCode": 38,
+      "versionCode": 39,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",

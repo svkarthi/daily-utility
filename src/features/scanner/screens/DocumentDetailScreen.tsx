@@ -74,7 +74,7 @@ export default function DocumentDetailScreen() {
     setOpeningPdfReader(true);
     try {
       const created = await saveScannedDocToPdfReader(doc);
-      const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const id = `scan_pdf_${doc.id}`;
       dispatch(
         addPdfFile({
           ...created,

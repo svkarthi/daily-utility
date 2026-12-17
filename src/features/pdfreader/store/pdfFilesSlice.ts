@@ -40,6 +40,35 @@ export type UpdatePdfMetaPayload = {
   extractedPreview?: string;
 };
 
+export function findMatchingPdf(
+  items: SavedPdf[],
+  candidate: {
+    id?: string;
+    fileUri?: string;
+    fileName?: string;
+    fileSizeBytes?: number;
+  },
+): SavedPdf | undefined {
+  const cleanId = candidate.id?.trim();
+  if (cleanId) {
+    const byId = items.find((p) => p.id === cleanId);
+    if (byId) return byId;
+  }
+  const cleanUri = candidate.fileUri?.trim();
+  if (cleanUri) {
+    const byUri = items.find((p) => p.fileUri === cleanUri);
+    if (byUri) return byUri;
+  }
+  const cleanName = candidate.fileName?.trim().toLowerCase();
+  const size = candidate.fileSizeBytes ?? 0;
+  if (cleanName && size > 0) {
+    return items.find(
+      (p) => p.fileName.trim().toLowerCase() === cleanName && p.fileSizeBytes === size,
+    );
+  }
+  return undefined;
+}
+
 const pdfFilesSlice = createSlice({
   name: 'pdfFiles',
   initialState,
@@ -55,6 +84,26 @@ const pdfFilesSlice = createSlice({
 
     addPdfFile(state, action: PayloadAction<AddPdfPayload>) {
       const now = new Date().toISOString();
+      const existing = findMatchingPdf(state.items, action.payload);
+      if (existing) {
+        if (action.payload.fileUri) existing.fileUri = action.payload.fileUri;
+        if (action.payload.fileSizeBytes > 0) existing.fileSizeBytes = action.payload.fileSizeBytes;
+        if (action.payload.pageCount && action.payload.pageCount > 0) {
+          existing.pageCount = action.payload.pageCount;
+        }
+        if (action.payload.extractedPreview?.trim()) {
+          existing.extractedPreview = action.payload.extractedPreview.trim();
+        }
+        existing.lastOpenedAt = now;
+        existing.updatedAt = now;
+        const idx = state.items.findIndex((p) => p.id === existing.id);
+        if (idx > 0) {
+          const [moved] = state.items.splice(idx, 1);
+          state.items.unshift(moved);
+        }
+        return;
+      }
+
       const pdf: SavedPdf = {
         id:
           action.payload.id?.trim() ||

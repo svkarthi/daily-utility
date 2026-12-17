@@ -1,6 +1,6 @@
 {
   "name": "daily-utility",
-  "version": "2.2.8",
+  "version": "2.2.9",
   "main": "index.ts",
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",

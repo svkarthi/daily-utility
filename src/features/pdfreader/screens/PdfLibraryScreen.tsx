@@ -39,6 +39,8 @@ import {
 import {
   addPdfFile,
   deletePdfFile,
+  findMatchingPdf,
+  recordPdfOpened,
   togglePdfFavorite,
   updatePdfMeta,
 } from '../store/pdfFilesSlice';
@@ -98,21 +100,40 @@ export default function PdfLibraryScreen() {
       if (picked.length === 0) return;
 
       let firstId: string | null = null;
+      let existingCount = 0;
       for (const item of picked) {
-        const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        if (!firstId) firstId = id;
-        dispatch(addPdfFile({ ...item, id }));
+        const existing = findMatchingPdf(pdfs, item);
+        if (existing) {
+          existingCount += 1;
+          if (!firstId) firstId = existing.id;
+          dispatch(recordPdfOpened(existing.id));
+        } else {
+          const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          if (!firstId) firstId = id;
+          dispatch(addPdfFile({ ...item, id }));
+        }
       }
 
       if (Platform.OS !== 'web') {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
 
       if (picked.length === 1 && firstId) {
-        showToast(`Imported “${picked[0].title}”`, 'success');
+        showToast(
+          existingCount === 1
+            ? `Opened existing “${picked[0].title}”`
+            : `Imported “${picked[0].title}”`,
+          existingCount === 1 ? 'info' : 'success',
+        );
         navigation.navigate('PdfViewer', { pdfId: firstId });
       } else {
-        showToast(`Imported ${picked.length} PDF files`, 'success');
+        const addedCount = picked.length - existingCount;
+        showToast(
+          existingCount > 0
+            ? `Imported ${addedCount} new · ${existingCount} already in library`
+            : `Imported ${picked.length} PDF files`,
+          'success',
+        );
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not import PDF', 'error');

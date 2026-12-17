@@ -38,6 +38,7 @@ import {
   addPdfAnnotation,
   addPdfBookmark,
   addPdfFile,
+  findMatchingPdf,
   recordPdfOpened,
   removePdfAnnotation,
   removePdfBookmark,
@@ -111,6 +112,9 @@ export default function PdfViewerScreen() {
   const [passwordIncorrect, setPasswordIncorrect] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
 
+  const allPdfs = useAppSelector((s) => s.pdfFiles.items);
+  const allPdfsRef = useRef(allPdfs);
+  allPdfsRef.current = allPdfs;
   const pageTextIntentRef = useRef<'copy' | 'highlight' | null>(null);
   const importedUriRef = useRef<string | null>(null);
 
@@ -130,9 +134,15 @@ export default function PdfViewerScreen() {
         setLoadingFile(true);
         const imported = await persistExternalPdfUri(incomingUri, route.params?.name);
         if (cancelled) return;
-        const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        dispatch(addPdfFile({ ...imported, id }));
-        setResolvedId(id);
+        const existing = findMatchingPdf(allPdfsRef.current, imported);
+        if (existing) {
+          dispatch(recordPdfOpened(existing.id));
+          setResolvedId(existing.id);
+        } else {
+          const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          dispatch(addPdfFile({ ...imported, id }));
+          setResolvedId(id);
+        }
       } catch (err) {
         if (!cancelled) {
           setLoadError(err instanceof Error ? err.message : 'Could not open PDF file.');
