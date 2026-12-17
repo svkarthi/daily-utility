@@ -57,7 +57,8 @@ describe('maps utils', () => {
   });
 
   it('builds Google Maps, platform directions, and WhatsApp URLs', () => {
-    expect(buildGoogleMapsUrl(13.085, 80.2101, 'Home')).toContain('google.com/maps/search');
+    expect(buildGoogleMapsUrl(13.085, 80.2101)).toContain('google.com/maps/search');
+    expect(buildGoogleMapsUrl(13.085, 80.2101)).not.toContain('(');
     expect(buildDirectionsUrl(13.085, 80.2101, 'Home', 'google', 'android')).toBe(
       'https://www.google.com/maps/dir/?api=1&destination=13.085,80.2101',
     );

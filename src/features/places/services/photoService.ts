@@ -19,8 +19,6 @@ export async function pickPlacePhoto(source: PhotoSource): Promise<string | null
 
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: ['images'],
-    allowsEditing: true,
-    aspect: [16, 10],
     quality: 0.65,
     base64: Platform.OS === 'web',
   };

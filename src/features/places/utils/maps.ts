@@ -38,9 +38,10 @@ export function formatDistance(meters: number): string {
   return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
 }
 
-export function buildGoogleMapsUrl(latitude: number, longitude: number, label?: string): string {
-  const query = label ? `${latitude},${longitude} (${label})` : `${latitude},${longitude}`;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+export function buildGoogleMapsUrl(latitude: number, longitude: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    `${latitude},${longitude}`,
+  )}`;
 }
 
 export function buildDirectionsUrl(
@@ -61,7 +62,7 @@ export function buildDirectionsUrl(
 
 export async function openNavigation(place: SavedPlace, preference: MapAppPreference): Promise<void> {
   const primaryUrl = buildDirectionsUrl(place.latitude, place.longitude, place.name, preference);
-  const fallbackUrl = buildGoogleMapsUrl(place.latitude, place.longitude, place.name);
+  const fallbackUrl = buildGoogleMapsUrl(place.latitude, place.longitude);
 
   try {
     const canOpen = await Linking.canOpenURL(primaryUrl);
@@ -81,7 +82,7 @@ export function buildShareMessage(place: SavedPlace): string {
     place.person ? `Person: ${place.person}` : null,
     place.address ? `Address: ${place.address}` : null,
     place.notes ? `Notes: ${place.notes}` : null,
-    `Location: ${buildGoogleMapsUrl(place.latitude, place.longitude, place.name)}`,
+    `Location: ${buildGoogleMapsUrl(place.latitude, place.longitude)}`,
   ].filter(Boolean);
   return lines.join('\n');
 }

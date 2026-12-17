@@ -225,8 +225,8 @@ export default function HomeScreen() {
                       ]}
                     >
                       {itemCount > 0 ? (
-                        <View style={[styles.countPill, { backgroundColor: tileBg }]}>
-                          <AppText size={11} bold color={app.tint}>
+                        <View style={[styles.countPill, { backgroundColor: app.tint }]}>
+                          <AppText size={11} bold style={styles.countPillText}>
                             {itemCount}
                           </AppText>
                         </View>
@@ -377,13 +377,16 @@ const styles = StyleSheet.create({
     top: 10,
     right: 10,
     minWidth: 24,
-    height: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
     borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
+  },
+  countPillText: {
+    color: '#FFFFFF',
+    lineHeight: 11,
+    includeFontPadding: false,
   },
   tileTextGroup: {
     alignItems: 'center',

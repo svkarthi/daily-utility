@@ -18,10 +18,25 @@ function buildLeafletHtml(
   lng: number,
   interactive: boolean,
   isDark: boolean,
+  cartoKey?: string,
 ): string {
-  const tileUrl = isDark
-    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-    : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+  let tileUrl: string;
+  let attribution: string;
+  const subdomains = cartoKey ? 'abcd' : undefined;
+
+  if (cartoKey) {
+    // CARTO basemaps require an API key since 25 Sep 2026 (free up to 5M tiles/month).
+    tileUrl = isDark
+      ? `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=${cartoKey}`
+      : `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${cartoKey}`;
+    attribution =
+      '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  } else {
+    // Keyless fallback — no signup required.
+    tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    attribution =
+      '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  }
 
   return `<!doctype html>
 <html>
@@ -54,7 +69,8 @@ function buildLeafletHtml(
 
     L.tileLayer('${tileUrl}', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap'
+      ${subdomains ? `subdomains: '${subdomains}',` : ''}
+      attribution: '${attribution}'
     }).addTo(map);
 
     var icon = L.divIcon({
@@ -98,14 +114,17 @@ export default function MapPinPreview({
 }: MapPinPreviewProps) {
   const { colors, isDark } = useTheme();
 
+  // Free CARTO basemap key (request at carto.com/basemaps/apikey). OSM fallback when unset.
+  const cartoKey = (process.env.EXPO_PUBLIC_CARTO_API_KEY ?? '').trim();
+
   // Memoize initial coordinates snapshot so dragging doesn't tear down & reload the map.
   const roundedLat = Number(latitude.toFixed(6));
   const roundedLng = Number(longitude.toFixed(6));
 
   const html = useMemo(
-    () => buildLeafletHtml(roundedLat, roundedLng, interactive, isDark),
+    () => buildLeafletHtml(roundedLat, roundedLng, interactive, isDark, cartoKey || undefined),
     // Rebuild map HTML when coordinates shift significantly (e.g., GPS refresh) or theme flips.
-    [Math.round(roundedLat * 10000), Math.round(roundedLng * 10000), interactive, isDark],
+    [Math.round(roundedLat * 10000), Math.round(roundedLng * 10000), interactive, isDark, cartoKey],
   );
 
   useEffect(() => {
