@@ -424,7 +424,7 @@ export default function ExportPdfSheet({
 }
 
 const styles = StyleSheet.create({
-  section: { gap: spacing.xs + 2 },
+  section: { gap: spacing.md, marginBottom: spacing.sm },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -432,26 +432,27 @@ const styles = StyleSheet.create({
   },
   qualityGrid: {
     flexDirection: 'row',
-    gap: spacing.xs + 2,
+    gap: spacing.sm,
   },
   qualityCard: {
     flex: 1,
-    padding: 10,
+    padding: spacing.md,
     borderRadius: radius.md,
     borderWidth: 1.5,
-    gap: 3,
+    gap: spacing.xs,
   },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.xs + 2,
+    gap: spacing.sm,
   },
   pageStrip: {
     flexDirection: 'row',
-    gap: spacing.xs + 2,
+    gap: spacing.sm,
   },
   actionStack: {
-    gap: spacing.sm,
+    gap: spacing.md,
+    paddingTop: spacing.sm,
   },
   stampInput: {
     borderWidth: 1,
@@ -459,6 +460,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 13,
-    marginTop: 4,
+    marginTop: spacing.xs,
   },
 });
