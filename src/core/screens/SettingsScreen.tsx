@@ -30,8 +30,11 @@ export default function SettingsScreen() {
   const security = useAppSelector((s) => s.settings.security);
 
   const [lockSheetOpen, setLockSheetOpen] = useState(false);
+  const [disableSheetOpen, setDisableSheetOpen] = useState(false);
   const [tipsSheetOpen, setTipsSheetOpen] = useState(false);
   const [pinDraft, setPinDraft] = useState('');
+  const [disablePin, setDisablePin] = useState('');
+  const [disableError, setDisableError] = useState(false);
 
   const handleSelectTheme = (mode: ThemeMode) => {
     dispatch(setThemeMode(mode));
@@ -61,6 +64,9 @@ export default function SettingsScreen() {
 
   const handleDisableLock = () => {
     dispatch(setAppLock({ lockEnabled: false, fallbackPin: null }));
+    setDisablePin('');
+    setDisableError(false);
+    setDisableSheetOpen(false);
     showToast('App Lock disabled', 'info');
   };
 
@@ -71,7 +77,18 @@ export default function SettingsScreen() {
       setPinDraft('');
       setLockSheetOpen(true);
     } else {
+      setDisablePin('');
+      setDisableError(false);
+      setDisableSheetOpen(true);
+    }
+  };
+
+  const handleVerifyDisable = () => {
+    if (disablePin === security?.fallbackPin) {
       handleDisableLock();
+    } else {
+      setDisableError(true);
+      setDisablePin('');
     }
   };
 
@@ -248,6 +265,58 @@ export default function SettingsScreen() {
           icon="shield-check-outline"
           disabled={pinDraft.length !== 4}
           onPress={() => void handleEnableLock()}
+        />
+      </BottomSheetModal>
+
+      {/* Disable App Lock — verify PIN first */}
+      <BottomSheetModal
+        visible={disableSheetOpen}
+        title="Disable App Lock"
+        subtitle="Enter your current PIN to disable the lock."
+        onClose={() => setDisableSheetOpen(false)}
+      >
+        <View style={styles.field}>
+          <AppText size={12} bold color={colors.primaryDark}>
+            Current PIN
+          </AppText>
+          <View style={styles.pinDotsRow}>
+            {[0, 1, 2, 3].map((i) => (
+              <View
+                key={i}
+                style={[
+                  styles.pinDot,
+                  {
+                    backgroundColor: i < disablePin.length ? colors.primary : colors.surface,
+                    borderColor: disableError ? colors.danger : i < disablePin.length ? colors.primary : colors.border,
+                  },
+                ]}
+              />
+            ))}
+          </View>
+          {disableError ? (
+            <AppText size={12} color={colors.danger}>
+              Incorrect PIN — try again
+            </AppText>
+          ) : null}
+          <TextInput
+            value={disablePin}
+            onChangeText={(txt) => {
+              setDisablePin(txt.replace(/\D/g, '').slice(0, 4));
+              setDisableError(false);
+            }}
+            keyboardType="number-pad"
+            maxLength={4}
+            secureTextEntry
+            style={styles.hiddenPinInput}
+            autoFocus
+          />
+        </View>
+        <AppButton
+          label="Disable Lock"
+          icon="shield-off-outline"
+          variant="danger"
+          disabled={disablePin.length !== 4}
+          onPress={handleVerifyDisable}
         />
       </BottomSheetModal>
 
