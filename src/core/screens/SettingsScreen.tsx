@@ -236,29 +236,33 @@ export default function SettingsScreen() {
           <AppText size={12} bold color={colors.primaryDark}>
             4-Digit PIN
           </AppText>
-          {/* Visible PIN dots so user can see how many digits they've entered */}
-          <View style={styles.pinDotsRow}>
-            {[0, 1, 2, 3].map((i) => (
-              <View
-                key={i}
-                style={[
-                  styles.pinDot,
-                  {
-                    backgroundColor: i < pinDraft.length ? colors.primary : colors.surface,
-                    borderColor: i < pinDraft.length ? colors.primary : colors.border,
-                  },
-                ]}
-              />
-            ))}
+          {/* Transparent input overlays the dots: autofocus and tap-to-focus both work. */}
+          <View style={styles.pinInputArea}>
+            <View style={styles.pinDotsRow} pointerEvents="none">
+              {[0, 1, 2, 3].map((i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.pinDot,
+                    {
+                      backgroundColor: i < pinDraft.length ? colors.primary : colors.surface,
+                      borderColor: i < pinDraft.length ? colors.primary : colors.border,
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+            <TextInput
+              value={pinDraft}
+              onChangeText={(txt) => setPinDraft(txt.replace(/\D/g, '').slice(0, 4))}
+              keyboardType="number-pad"
+              maxLength={4}
+              secureTextEntry
+              autoFocus={lockSheetOpen}
+              accessibilityLabel="4-digit PIN"
+              style={styles.pinInputOverlay}
+            />
           </View>
-          <TextInput
-            value={pinDraft}
-            onChangeText={(txt) => setPinDraft(txt.replace(/\D/g, '').slice(0, 4))}
-            keyboardType="number-pad"
-            maxLength={4}
-            secureTextEntry
-            style={styles.hiddenPinInput}
-          />
         </View>
         <AppButton
           label="Enable Lock"
@@ -279,37 +283,44 @@ export default function SettingsScreen() {
           <AppText size={12} bold color={colors.primaryDark}>
             Current PIN
           </AppText>
-          <View style={styles.pinDotsRow}>
-            {[0, 1, 2, 3].map((i) => (
-              <View
-                key={i}
-                style={[
-                  styles.pinDot,
-                  {
-                    backgroundColor: i < disablePin.length ? colors.primary : colors.surface,
-                    borderColor: disableError ? colors.danger : i < disablePin.length ? colors.primary : colors.border,
-                  },
-                ]}
-              />
-            ))}
+          <View style={styles.pinInputArea}>
+            <View style={styles.pinDotsRow} pointerEvents="none">
+              {[0, 1, 2, 3].map((i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.pinDot,
+                    {
+                      backgroundColor: i < disablePin.length ? colors.primary : colors.surface,
+                      borderColor: disableError
+                        ? colors.danger
+                        : i < disablePin.length
+                          ? colors.primary
+                          : colors.border,
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+            <TextInput
+              value={disablePin}
+              onChangeText={(txt) => {
+                setDisablePin(txt.replace(/\D/g, '').slice(0, 4));
+                setDisableError(false);
+              }}
+              keyboardType="number-pad"
+              maxLength={4}
+              secureTextEntry
+              autoFocus={disableSheetOpen}
+              accessibilityLabel="Current PIN"
+              style={styles.pinInputOverlay}
+            />
           </View>
           {disableError ? (
             <AppText size={12} color={colors.danger}>
               Incorrect PIN — try again
             </AppText>
           ) : null}
-          <TextInput
-            value={disablePin}
-            onChangeText={(txt) => {
-              setDisablePin(txt.replace(/\D/g, '').slice(0, 4));
-              setDisableError(false);
-            }}
-            keyboardType="number-pad"
-            maxLength={4}
-            secureTextEntry
-            style={styles.hiddenPinInput}
-            autoFocus
-          />
         </View>
         <AppButton
           label="Disable Lock"
@@ -448,11 +459,17 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     borderWidth: 1.5,
   },
-  hiddenPinInput: {
+  pinInputArea: {
+    alignSelf: 'center',
+    position: 'relative',
+  },
+  pinInputOverlay: {
     position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     opacity: 0,
-    height: 0,
-    width: 0,
   },
   input: {
     borderWidth: 1,

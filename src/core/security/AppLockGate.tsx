@@ -38,6 +38,9 @@ export function AppLockGate({ children }: { children: ReactNode }) {
       setLocked(false);
       setPinEntry('');
       setPinError(false);
+      setAttempts(0);
+      setCooldownUntil(null);
+      setCooldownLeft(0);
     }
   }, []);
 
@@ -104,28 +107,33 @@ export function AppLockGate({ children }: { children: ReactNode }) {
       setPinEntry((prev) => prev.slice(0, -1));
       return;
     }
-    setPinEntry((prev) => {
-      if (prev.length >= 4) return prev;
-      const next = prev + key;
-      if (next.length === 4) {
-        if (savedPin && next === savedPin) {
-          setLocked(false);
-          setAttempts(0);
-          setCooldownUntil(null);
-          return '';
-        }
-        const nextAttempts = attempts + 1;
-        setAttempts(nextAttempts);
-        if (nextAttempts >= MAX_ATTEMPTS) {
-          setCooldownUntil(Date.now() + COOLDOWN_MS);
-          setPinError(false);
-        } else {
-          setPinError(true);
-        }
-        return '';
-      }
-      return next;
-    });
+    if (pinEntry.length >= 4) return;
+
+    // Compute the next value outside the updater. State setters inside a
+    // functional updater can run twice in React StrictMode/dev builds.
+    const next = pinEntry + key;
+    if (next.length < 4) {
+      setPinEntry(next);
+      return;
+    }
+
+    setPinEntry('');
+    if (savedPin && next === savedPin) {
+      setLocked(false);
+      setAttempts(0);
+      setCooldownUntil(null);
+      setCooldownLeft(0);
+      return;
+    }
+
+    const nextAttempts = attempts + 1;
+    setAttempts(nextAttempts);
+    if (nextAttempts >= MAX_ATTEMPTS) {
+      setCooldownUntil(Date.now() + COOLDOWN_MS);
+      setPinError(false);
+    } else {
+      setPinError(true);
+    }
   };
 
   if (!lockEnabled || !locked) {

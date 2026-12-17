@@ -1,6 +1,8 @@
+import * as Clipboard from 'expo-clipboard';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
-import { Platform, Share } from 'react-native';
+import * as Sharing from 'expo-sharing';
+import { Platform, Share, ToastAndroid } from 'react-native';
 
 import {
   extractTextFromPages,
@@ -111,18 +113,22 @@ export async function shareSnapImage(snap: SavedSnap): Promise<void> {
   ].filter(Boolean);
   const message = lines.join('\n\n');
 
-  // On native, share both the image file and the text (title/caption/OCR)
-  if (Platform.OS !== 'web' && !snap.imageUri.startsWith('data:')) {
-    await Share.share({
-      title: snap.title,
-      message,
-      url: snap.imageUri,
-    });
-    return;
+  if (!snap.imageUri.startsWith('data:')) {
+    // iOS supports sharing a file URL and message together.
+    if (Platform.OS === 'ios') {
+      await Share.share({ title: snap.title, message, url: snap.imageUri });
+      return;
+    }
+
+    // Android ignores Share.share's url property. Share the actual image via
+    // expo-sharing and copy the notes so they can be pasted alongside it.
+    if (Platform.OS === 'android' && (await Sharing.isAvailableAsync())) {
+      await Clipboard.setStringAsync(message);
+      await Sharing.shareAsync(snap.imageUri, { dialogTitle: snap.title });
+      ToastAndroid.show('Notes copied — paste with image', ToastAndroid.SHORT);
+      return;
+    }
   }
 
-  await Share.share({
-    title: snap.title,
-    message,
-  });
+  await Share.share({ title: snap.title, message });
 }
