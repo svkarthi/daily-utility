@@ -257,7 +257,7 @@ export default function SettingsScreen() {
               Quick Screenshot
             </AppText>
             <AppText size={12} color={colors.muted}>
-              Add “Snap Screenshot” to Android Quick Settings, or Share any screenshot to Snap Vault.
+              Add Snap Screenshot to Quick Settings, or use Share → Snap Vault from any screenshot.
             </AppText>
           </View>
         </View>
@@ -274,7 +274,7 @@ export default function SettingsScreen() {
               Home Screen Widget
             </AppText>
             <AppText size={12} color={colors.muted}>
-              Long-press your home screen → Widgets → Daily Utility → “Pin Current Spot”.
+              Long-press home screen → Widgets → Daily Utility → Pin Current Spot.
             </AppText>
           </View>
         </View>
@@ -291,7 +291,7 @@ export default function SettingsScreen() {
               Open PDFs Anywhere
             </AppText>
             <AppText size={12} color={colors.muted}>
-              Tap any PDF in WhatsApp, Gmail, or Files → Open with Daily Utility.
+              Open any PDF from WhatsApp, Gmail, or Files with Daily Utility.
             </AppText>
           </View>
         </View>
@@ -348,6 +348,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
+    marginBottom: spacing.md,
   },
   footer: {
     textAlign: 'center',
