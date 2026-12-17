@@ -1,10 +1,16 @@
-name: Build Play Store AAB
+name: Build Android APK & AAB
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build-aab:
+  android-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -40,7 +46,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck & tests
+      - name: Typecheck and test
         run: |
           npm run typecheck
           npm test
@@ -79,7 +85,8 @@ jobs:
             fs.writeFileSync(p, head + tail);
           '
 
-      - name: Build signed Play Store AAB
+      # One Gradle invocation shares configuration and native compilation between both artifacts.
+      - name: Build signed release APK & Play Store AAB
         working-directory: android
         env:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -88,11 +95,15 @@ jobs:
           EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID }}
           EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
           EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID }}
-        run: ./gradlew bundleRelease --no-daemon
+          EXPO_PUBLIC_CARTO_API_KEY: ${{ vars.EXPO_PUBLIC_CARTO_API_KEY }}
+        run: ./gradlew assembleRelease bundleRelease --no-daemon
 
-      - name: Verify release signature & prepare AAB artifact
+      - name: Verify release signature & prepare artifacts
         run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          test -f "$APK"
+          test -f "$AAB"
           CERT=$(keytool -printcert -jarfile "$AAB")
           echo "$CERT"
           if echo "$CERT" | grep -q "CN=Android Debug"; then
@@ -100,11 +111,26 @@ jobs:
             exit 1
           fi
           mkdir -p release-output
+          cp "$APK" "release-output/daily-utility-${GITHUB_REF_NAME}.apk"
           VERSION=$(node -p 'require("./package.json").version')
           cp "$AAB" "release-output/daily-utility-v${VERSION}.aab"
+          ls -lh release-output/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-utility-android-apk
+          path: release-output/*.apk
 
       - name: Upload Play Store AAB artifact
         uses: actions/upload-artifact@v4
         with:
           name: daily-utility-playstore-aab
           path: release-output/*.aab
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-output/*.apk

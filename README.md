@@ -53,7 +53,6 @@ npm run build:web  # Expo static web bundle
 ```
 
 GitHub Actions workflows:
-* `.github/workflows/ci.yml` — Typecheck, Jest tests, and web build check on every push/PR
-* `.github/workflows/deploy-web.yml` — Deploy static web bundle + privacy policy to GitHub Pages
-* `.github/workflows/android-apk.yml` — Build Android release APK (including the native Quick Pin widget) & publish GitHub Release on `v*` tags
-* `.github/workflows/android-aab.yml` — Build signed Play Store `.aab` bundle
+* `.github/workflows/ci.yml` — Typecheck, Jest tests, and web build check on pull requests
+* `.github/workflows/deploy-web.yml` — Typecheck + tests once, then deploy the static web bundle and `public/` assets to GitHub Pages on push to `main`
+* `.github/workflows/android-build.yml` — On `v*` tags (or manual dispatch), typecheck + tests once, then build the signed release APK (including the native Quick Pin widget) and Play Store `.aab` in one Gradle run; uploads both and publishes the APK to a GitHub Release

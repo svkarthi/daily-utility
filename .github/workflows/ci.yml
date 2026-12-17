@@ -1,10 +1,10 @@
 name: CI — Typecheck, Tests & Web Build
 
+# Main-branch verification and the Pages deploy run in deploy-web.yml so the
+# web bundle is built once per push. This workflow gates pull requests.
 on:
-  push:
-    branches:
-      - main
   pull_request:
+  workflow_dispatch:
 
 jobs:
   verify:
@@ -31,4 +31,5 @@ jobs:
       - name: Verify Expo Web production export
         env:
           EXPO_BASE_URL: /${{ github.event.repository.name }}
+          EXPO_PUBLIC_CARTO_API_KEY: ${{ vars.EXPO_PUBLIC_CARTO_API_KEY }}
         run: npx expo export --platform web
