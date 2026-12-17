@@ -264,6 +264,9 @@ export default function HomeScreen() {
                         <AppText bold size={14} color={colors.text} numberOfLines={1}>
                           {item.title}
                         </AppText>
+                        <AppText size={12} color={colors.muted} numberOfLines={1}>
+                          {item.subtitle}
+                        </AppText>
                       </View>
                       <MaterialCommunityIcons name="chevron-right" size={18} color={colors.muted} />
                     </Pressable>

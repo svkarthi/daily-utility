@@ -43,8 +43,8 @@ export const pdfReaderPlugin: SubAppPlugin = {
           pluginTitle: 'PDF Reader',
           title: pdf.title,
           subtitle: [
+            pdf.pageCount > 0 ? `${pdf.pageCount} ${pdf.pageCount === 1 ? 'page' : 'pages'}` : formatFileSize(pdf.fileSizeBytes),
             cat.label,
-            pdf.pageCount > 0 ? `p.${pdf.lastPage}/${pdf.pageCount}` : formatFileSize(pdf.fileSizeBytes),
           ]
             .filter(Boolean)
             .join(' · '),
