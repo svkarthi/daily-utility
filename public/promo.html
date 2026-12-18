@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Daily Utility — Everyday Apps in 1 Clean Suite</title>
-  <meta name="description" content="Saved Places, Doc Scanner, Snap Vault & PDF Reader — 100% offline-first, ad-free personal utility suite for Android and Web." />
-  <meta property="og:title" content="Daily Utility — Everyday Apps in 1 Clean Suite" />
-  <meta property="og:description" content="Save visited locations, scan docs watermark-free, organize screenshots with OCR search, and read/merge/split PDFs — all offline and ad-free." />
+  <title>Daily Utility — Find your places, scans, screenshots and PDFs</title>
+  <meta name="description" content="Pin a location, sign a scan, search your screenshots and reopen PDFs where you left off. Watch the Daily Utility demo in English or Tamil." />
+  <meta property="og:title" content="Daily Utility — Find your places, scans, screenshots and PDFs" />
+  <meta property="og:description" content="Search saved items, scan and sign documents, and pick up reading where you left off." />
   <meta property="og:image" content="https://svkarthi.github.io/daily-utility/promo-poster.jpg" />
   <meta property="og:type" content="website" />
   <meta name="theme-color" content="#3B0764" />
@@ -45,9 +45,13 @@
       50% { top: 82%; }
       100% { top: 10%; }
     }
+    :lang(ta) h1 { line-height: 1.45; letter-spacing: normal; }
     .animate-slide { animation: fadeSlideUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) both; }
     .animate-scan { animation: scanLine 2.4s ease-in-out infinite; }
     .animate-ring { animation: pulseRing 2.2s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .animate-slide, .animate-ring, .animate-scan { animation: none; }
+    }
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 font-sans">
@@ -56,17 +60,10 @@
     <!-- Top Control Bar -->
     <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 flex items-center justify-center shadow-sm">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="8" height="8" rx="2"></rect>
-            <rect x="13" y="3" width="8" height="8" rx="2"></rect>
-            <rect x="3" y="13" width="8" height="8" rx="2"></rect>
-            <rect x="13" y="13" width="8" height="8" rx="2"></rect>
-          </svg>
-        </div>
+        <img src="icon-192.png" alt="" width="40" height="40" class="rounded-xl">
         <div>
           <div class="font-bold text-base leading-tight">Daily Utility</div>
-          <div id="subtitle-bar" class="text-xs text-[var(--muted-foreground)]">Interactive Promo Reel · v1.9</div>
+          <div id="subtitle-bar" class="text-xs text-[var(--muted-foreground)]">Interactive promo reel</div>
         </div>
       </div>
 
@@ -82,6 +79,8 @@
           <span id="play-icon">⏸</span>
           <span id="play-label">Pause Reel</span>
         </button>
+
+        <a id="watch" href="daily-utility-promo-reel.mp4" target="_blank" rel="noopener" class="text-xs font-semibold underline underline-offset-4">Watch MP4 · 28s</a>
 
         <!-- Prev / Next -->
         <div class="inline-flex items-center gap-1">
@@ -104,7 +103,7 @@
 
   <script>
     let currentIndex = 0;
-    let isPlaying = true;
+    let isPlaying = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let lang = 'en';
     let pdfDemoTheme = 'light';
     let progress = 0;
@@ -117,7 +116,7 @@
       { id: 'scanner', en: 'Doc Scanner', ta: 'Doc Scanner', color: '#2563EB' },
       { id: 'snaps', en: 'Snap Vault', ta: 'Snap Vault', color: '#7C3AED' },
       { id: 'pdf', en: 'PDF Reader', ta: 'PDF Reader', color: '#DC2626' },
-      { id: 'privacy', en: 'Privacy & Sync', ta: 'பாதுகாப்பு', color: '#0F766E' },
+      { id: 'privacy', en: 'App Lock', ta: 'பாதுகாப்பு', color: '#0F766E' },
       { id: 'start', en: 'Get Started', ta: 'தொடங்கவும்', color: '#4F46E5' },
     ];
 
@@ -125,153 +124,153 @@
       en: {
         play: 'Play Reel',
         pause: 'Pause Reel',
-        sub: 'Interactive Promo Reel · Flagship Sub-Apps',
+        sub: 'Interactive promo reel',
         slides: [
           {
-            badge: 'ALL-IN-ONE PERSONAL SUITE',
-            title: 'Everyday Apps. 1 Clean, Ad-Free Home.',
-            desc: 'Stop juggling bloated, ad-heavy apps for locations, scanning, screenshots, and PDFs. Daily Utility puts them all into one fast, offline-first suite.',
+            badge: "DAILY UTILITY",
+            title: "One search for everyday essentials",
+            desc: "Find a saved address, a scanned receipt, a screenshot or a PDF from the home screen.",
             bullets: [
-              '100% Offline-first — works with zero internet',
-              'Zero ads, zero trackers, zero watermarks',
-              'Universal Search finds places, scans, snaps & PDFs together',
+              "Search across all your tools at once",
+              "Jump back into recent activity",
+              "Keep working offline with files saved on your phone",
             ],
           },
           {
-            badge: 'SUB-APP · SAVED PLACES',
-            title: 'Never Ask “Send Location Again”',
-            desc: 'Visited a friend’s home, clinic, mechanic, or hidden parking spot? Save your exact GPS pin in 1 tap with a landmark photo and note.',
+            badge: "SAVED PLACES",
+            title: "Find the right gate next time",
+            desc: "Pin the entrance, add a landmark photo and leave yourself a note.",
             bullets: [
-              '1-tap GPS capture + automatic street address',
-              'Attach a gate/building photo & contact name',
-              'Navigate via Google Maps or share on WhatsApp anytime',
+              "Pin your current spot from the Android home screen",
+              "Drag the pin to refine the location",
+              "Open directions or share the spot on WhatsApp",
             ],
           },
           {
-            badge: 'SUB-APP · DOC SCANNER',
-            title: 'Pocket Scanner With Zero Watermarks',
-            desc: 'Turn bills, Aadhaar/PAN cards, and multi-page paperwork into crisp, submission-ready files in seconds.',
+            badge: "DOC SCANNER",
+            title: "From paper to signed PDF",
+            desc: "Scan a form, straighten the page and cover private details before you share it.",
             bullets: [
-              'Automatic paper corner detection & flattening',
-              'ID Card 2-in-1 (Front + Back on a single A4 page)',
-              'E-Sign, Black-Out Redaction, Offline OCR & PDF/JPG/PNG export',
+              "Fit both sides of an ID on one A4 page",
+              "Extract printed text and add a signature",
+              "Export a watermark-free PDF, JPG or PNG",
             ],
           },
           {
-            badge: 'SUB-APP · SNAP VAULT',
-            title: 'Stop Losing Important Screenshots',
-            desc: 'Keep payment receipts, flight PNRs, Wi-Fi passwords, and codes out of your cluttered photo gallery — organized and searchable by text.',
+            badge: "SNAP VAULT",
+            title: "Find a receipt by its contents",
+            desc: "Search the text in saved screenshots, even when you forget the file name.",
             bullets: [
-              'Organize into Payments, Tickets, Ideas & Info collections',
-              'Search text inside screenshots offline (UPI IDs, PNRs, amounts)',
-              'Save via Quick Settings tile or Share → Save to Snap Vault',
+              "Save screenshots from the Android share menu",
+              "Crop the image and add tags or a note",
+              "Share on Android and paste the automatically copied notes alongside the image",
             ],
           },
           {
-            badge: 'SUB-APP · PDF READER',
-            title: 'Acrobat-Style PDF Reader & Tools',
-            desc: 'Open any PDF from WhatsApp, Gmail, or Files directly in Daily Utility — complete with Night Mode, Search, Bookmarks, and Merge/Split.',
+            badge: "PDF READER",
+            title: "Pick up where you left off",
+            desc: "Reopen a PDF at your last page. Daily Utility checks for a matching library copy when you import it again.",
             bullets: [
-              'Light, Sepia & Dark Night reading themes (try it live →)',
-              'In-PDF full-text search, Table of Contents, Bookmarks & Notes',
-              'Offline Merge multiple PDFs & Split/Extract page ranges',
+              "Read continuously or one page at a time",
+              "Try light, sepia or night mode in the preview",
+              "Search, bookmark, add notes, merge files or extract pages",
             ],
           },
           {
-            badge: 'PRIVATE BY DESIGN',
-            title: 'Your Data Stays On Your Phone',
-            desc: 'Built with on-device SQLite storage, biometric security, and optional cloud backup under your control.',
+            badge: "APP LOCK",
+            title: "Choose how to unlock your app",
+            desc: "Keep files on your device and choose whether to back them up to Google Drive.",
             bullets: [
-              'Fingerprint / Face ID + 4-digit PIN App Lock',
-              'Optional Google Drive private backup (only your app can read it)',
-              '1-tap JSON export/restore so switching phones takes seconds',
+              "Use biometrics or a four-digit PIN",
+              "Three incorrect PINs pause entry for 30 seconds",
+              "Enter your PIN to turn off App Lock",
             ],
           },
           {
-            badge: 'TRY IT TODAY',
-            title: 'Up & Running in 30 Seconds',
-            desc: 'Download the Android APK or try the live Web App right from your browser.',
+            badge: "GET STARTED",
+            title: "Try Daily Utility",
+            desc: "Get the Android app or explore the web version in your browser.",
             bullets: [
-              'Step 1: Download the latest Daily Utility APK from GitHub Releases',
-              'Step 2: Install on Android (tap “Install anyway” for trial builds)',
-              'Step 3: Pin a place, scan a bill, save a receipt, or open a PDF!',
+              "Download the latest APK from GitHub Releases",
+              "Try saving a place or scanning a receipt",
+              "Watch or share the 28-second video",
             ],
           },
         ],
       },
       ta: {
-        play: 'வீடியோ இயக்கு',
+        play: 'இயக்கு',
         pause: 'நிறுத்து',
-        sub: 'அறிமுக வீடியோ · முக்கிய ஆப்கள் ஒரே இடத்தில்',
+        sub: 'அறிமுகக் காட்சி',
         slides: [
           {
-            badge: 'ஆல்-இன்-ஒன் தனிப்பட்ட ஆப்',
-            title: 'தினசரி ஆப்கள். ஒரே சுத்தமான ஆப்.',
-            desc: 'லொகேஷன், ஸ்கேனர், ஸ்கிரீன்ஷாட், PDF ஆகியவற்றிற்கு தனித்தனி விளம்பர ஆப்கள் தேவையில்லை. Daily Utility அனைத்தையும் ஒரே இடத்தில் தருகிறது.',
+            badge: "DAILY UTILITY",
+            title: "ஒரே தேடலில் அனைத்தும்",
+            desc: "சேமித்த இடம், ஸ்கேன் செய்த ரசீது, ஸ்கிரீன்ஷாட் அல்லது PDF கோப்பை முகப்பிலிருந்தே தேடலாம்.",
             bullets: [
-              'இன்டர்நெட் இல்லாமலேயே 100% ஆஃப்லைனில் வேலை செய்யும்',
-              'விளம்பரங்கள் இல்லை, வாட்டர்மார்க் இல்லை',
-              'ஒரே தேடலில் (Universal Search) எல்லா டேட்டாவையும் உடனே கண்டுபிடிக்கலாம்',
+              "எல்லாப் பிரிவுகளிலும் ஒரே நேரத்தில் தேடலாம்",
+              "சமீபத்தில் பார்த்தவற்றை மீண்டும் திறக்கலாம்",
+              "போனில் சேமித்த கோப்புகளை இணையம் இல்லாமலும் பார்க்கலாம்",
             ],
           },
           {
-            badge: 'ஆப் · SAVED PLACES',
-            title: 'மீண்டும் லொகேஷன் கேட்க வேண்டியதில்லை',
-            desc: 'நீங்கள் போன நண்பர் வீடு, கடை, மருத்துவமனை அல்லது பார்க்கிங் இடத்தை போட்டோ & குறிப்புடன் ஒரே டேப்பில் சேவ் செய்யலாம்.',
+            badge: "SAVED PLACES",
+            title: "சரியான வாசலை எளிதில் கண்டுபிடியுங்கள்",
+            desc: "நுழைவாயிலின் இடம், புகைப்படம் மற்றும் குறிப்பைச் சேமிக்கலாம்.",
             bullets: [
-              'ஒரே டேப்பில் GPS + முகவரி தானாக சேவ் ஆகும்',
-              'இடத்தின் போட்டோ மற்றும் நபரின் பெயரை சேர்க்கலாம்',
-              'எப்போது வேண்டுமானாலும் Google Maps-ல் செல்லலாம் அல்லது WhatsApp-ல் ஷேர் செய்யலாம்',
+              "Android முகப்புத் திரையிலிருந்தே இடத்தைப் பதிவு செய்யலாம்",
+              "வரைபடத்தில் பின்னை நகர்த்தி இடத்தைத் திருத்தலாம்",
+              "வழியைப் பார்க்கலாம் அல்லது WhatsApp மூலம் இடத்தைப் பகிரலாம்",
             ],
           },
           {
-            badge: 'ஆப் · DOC SCANNER',
-            title: 'வாட்டர்மார்க் இல்லாத பாக்கெட் ஸ்கேனர்',
-            desc: 'பில், ஆதார்/பான் கார்டு மற்றும் பல பக்க டாக்குமெண்ட்களை நொடிகளில் தெளிவாக ஸ்கேன் செய்யலாம்.',
+            badge: "DOC SCANNER",
+            title: "ஸ்கேன் செய்து கையெழுத்திடுங்கள்",
+            desc: "படிவத்தை ஸ்கேன் செய்து, பக்கத்தை நேராக்கி, தனிப்பட்ட விவரங்களை மறைக்கலாம்.",
             bullets: [
-              'தானாக காகிதத்தின் ஓரங்களை கண்டறிந்து கிராப் செய்யும்',
-              'ID Card 2-in-1 (முன் + பின் பக்கத்தை ஒரே A4-ல் சேர்க்கும்)',
-              'கையெழுத்து (E-Sign), மறைத்தல், OCR மற்றும் PDF / JPG / PNG ஷேர்',
+              "அடையாள அட்டையின் இரு பக்கங்களையும் ஒரே A4 பக்கத்தில் சேர்க்கலாம்",
+              "அச்சிட்ட உரையைப் பிரித்தெடுக்கலாம், கையெழுத்திடலாம்",
+              "வாட்டர்மார்க் இல்லாமல் PDF, JPG அல்லது PNG ஆகச் சேமிக்கலாம்",
             ],
           },
           {
-            badge: 'ஆப் · SNAP VAULT',
-            title: 'முக்கிய ஸ்கிரீன்ஷாட்கள் இனி தொலையாது',
-            desc: 'GPay ரசீது, டிக்கெட், Wi-Fi பாஸ்வேர்டு போன்ற ஸ்கிரீன்ஷாட்களை கேலரியில் தேடாமல் தனியாக அடுக்கி வைக்கலாம்.',
+            badge: "SNAP VAULT",
+            title: "ரசீதில் உள்ள சொற்களால் தேடுங்கள்",
+            desc: "கோப்பின் பெயர் நினைவில் இல்லாவிட்டாலும் ஸ்கிரீன்ஷாட்டில் உள்ள உரையைத் தேடலாம்.",
             bullets: [
-              'Payments, Tickets, Info என தனித்தனி பிரிவுகளில் சேமிக்கலாம்',
-              'ஸ்கிரீன்ஷாட்டில் உள்ள எழுத்துக்களை வைத்தே தேடலாம் (Offline OCR)',
-              'Share → Save to Snap Vault மூலம் உடனே சேவ் செய்யலாம்',
+              "Android பகிர்வு மெனுவிலிருந்து சேமிக்கலாம்",
+              "படத்தை வெட்டி, குறிச்சொற்களையும் குறிப்பையும் சேர்க்கலாம்",
+              "Android இல் படத்தைப் பகிரும்போது தானாக நகலெடுக்கப்படும் குறிப்பை ஒட்டலாம்",
             ],
           },
           {
-            badge: 'ஆப் · PDF READER',
-            title: 'Adobe Acrobat தரத்தில் PDF ரீடர்',
-            desc: 'WhatsApp, Gmail அல்லது Files-ல் உள்ள எந்த PDF-ஐயும் Daily Utility-ல் திறந்து படிக்கலாம், தேடலாம், இணைக்கலாம்.',
+            badge: "PDF READER",
+            title: "விட்ட பக்கத்திலிருந்து தொடருங்கள்",
+            desc: "PDF மீண்டும் கடைசியாகப் படித்த பக்கத்தில் திறக்கும். மீண்டும் சேர்க்கும்போது அதே கோப்பு ஏற்கெனவே உள்ளதா எனச் சரிபார்க்கும்.",
             bullets: [
-              'Light, Sepia & Night Mode (இங்கே நேரடியாக மாற்றிப் பாருங்கள் →)',
-              'PDF-க்குள் வார்த்தை தேடல், Bookmark மற்றும் Sticky Notes',
-              'பல PDF-களை இணைத்தல் (Merge) & தேவையான பக்கங்களை பிரித்தல் (Split)',
+              "தொடர்ச்சியாக அல்லது பக்கம் பக்கமாகப் படிக்கலாம்",
+              "Light, Sepia, Night ஆகியவற்றை இங்கே மாற்றிப் பாருங்கள்",
+              "தேடலாம், குறிப்புகள் சேர்க்கலாம், PDF கோப்புகளை இணைக்கலாம் அல்லது பக்கங்களைப் பிரிக்கலாம்",
             ],
           },
           {
-            badge: 'முழு பாதுகாப்பு',
-            title: 'உங்கள் டேட்டா உங்கள் போனிலேயே',
-            desc: 'உங்கள் தகவல்கள் அனைத்தும் உங்கள் போனிலேயே பாதுகாப்பாக சேமிக்கப்படும்.',
+            badge: "செயலிப் பூட்டு",
+            title: "செயலியைப் பூட்டிப் பாதுகாக்கலாம்",
+            desc: "கோப்புகளைப் போனில் சேமிக்கலாம். விரும்பினால் Google Drive இல் காப்புப் பிரதி எடுக்கலாம்.",
             bullets: [
-              'Fingerprint / Face ID + 4 இலக்க PIN லாக்',
-              'தேவைப்பட்டால் உங்கள் Google Drive-ல் தனிப்பட்ட பேக்கப்',
-              'புதிய போனுக்கு மாறும்போது 1-tap JSON பேக்கப் / ரீஸ்டோர்',
+              "கைரேகை அல்லது நான்கு இலக்க PIN மூலம் திறக்கலாம்",
+              "மூன்று முறை தவறான PIN கொடுத்தால் 30 விநாடிகள் காத்திருக்க வேண்டும்",
+              "PIN பூட்டை நீக்க முதலில் PIN ஐ உறுதிப்படுத்த வேண்டும்",
             ],
           },
           {
-            badge: 'இன்றே பயன்படுத்துங்கள்',
-            title: '30 நொடிகளில் தொடங்கலாம்',
-            desc: 'Android APK-ஐ டவுன்லோட் செய்யலாம் அல்லது Web App-ல் நேரடியாக பார்க்கலாம்.',
+            badge: "தொடங்குங்கள்",
+            title: "Daily Utility ஐப் பயன்படுத்திப் பாருங்கள்",
+            desc: "Android செயலியைப் பதிவிறக்கலாம் அல்லது இணையப் பதிப்பைப் பயன்படுத்தலாம்.",
             bullets: [
-              'படி 1: GitHub Releases-லிருந்து புதிய Daily Utility APK-ஐ டவுன்லோட் செய்யவும்',
-              'படி 2: இன்ஸ்டால் செய்யவும் (டிரையல் ஆப் என்பதால் Install anyway தரவும்)',
-              'படி 3: முதல் இடம், ஸ்கேன், ஸ்கிரீன்ஷாட் அல்லது PDF-ஐ சேவ் செய்து பாருங்கள்!',
+              "GitHub Releases இல் புதிய APK கிடைக்கும்",
+              "ஓர் இடத்தைச் சேமியுங்கள் அல்லது ரசீதை ஸ்கேன் செய்யுங்கள்",
+              "28 விநாடி வீடியோவைப் பார்க்கலாம் அல்லது பகிரலாம்",
             ],
           },
         ],
@@ -301,12 +300,12 @@
               <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1">
                 <div class="w-7 h-7 rounded-lg bg-violet-500/15 text-violet-600 flex items-center justify-center text-sm font-bold">🖼️</div>
                 <div class="text-xs font-bold">Snap Vault</div>
-                <div class="text-xs text-[var(--muted-foreground)]">OCR Search</div>
+                <div class="text-xs text-[var(--muted-foreground)]">Search &amp; Share</div>
               </div>
               <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1">
                 <div class="w-7 h-7 rounded-lg bg-red-500/15 text-red-600 flex items-center justify-center text-sm font-bold">📕</div>
                 <div class="text-xs font-bold">PDF Reader</div>
-                <div class="text-xs text-[var(--muted-foreground)]">Read &amp; Merge</div>
+                <div class="text-xs text-[var(--muted-foreground)]">Resume &amp; Merge</div>
               </div>
             </div>
           </div>`;
@@ -326,7 +325,7 @@
                 <span class="font-bold text-xs">Senthil’s Home</span>
                 <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 font-semibold">1.2 km</span>
               </div>
-              <div class="text-xs text-[var(--muted-foreground)]">Gate 2, Temple Street · 2nd Floor</div>
+              <div class="text-xs text-[var(--muted-foreground)]">Gate 2 · Opposite the bakery</div>
               <div class="grid grid-cols-2 gap-1.5 pt-1">
                 <div class="text-center py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Navigate</div>
                 <div class="text-center py-1.5 rounded-lg border border-[var(--border)] text-xs font-semibold">WhatsApp</div>
@@ -366,14 +365,14 @@
           <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-3.5 shadow-md space-y-2.5">
             <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
             <div class="rounded-lg border border-violet-500/40 bg-violet-500/10 px-2.5 py-1.5 text-xs font-medium flex items-center justify-between">
-              <span>🔍 “15000”</span>
+              <span>🔍 “15,000”</span>
               <span class="text-violet-600 font-bold">OCR Match</span>
             </div>
             <div class="grid grid-cols-2 gap-2">
               <div class="rounded-xl border border-violet-500 bg-[var(--card)] p-2.5 space-y-1">
                 <div class="text-xs font-bold text-emerald-600">₹15,000 Paid</div>
-                <div class="text-xs font-semibold">GPay Rent</div>
-                <div class="text-xs text-[var(--muted-foreground)]">#rent #upi</div>
+                <div class="text-xs font-semibold">Rent receipt</div>
+                <div class="text-xs text-[var(--muted-foreground)]">Note · June rent</div>
               </div>
               <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 space-y-1 opacity-75">
                 <div class="text-xs font-bold text-blue-600">PNR: 6E4K9</div>
@@ -410,15 +409,15 @@
             </div>
             <div class="rounded-xl p-3.5 space-y-2 transition-colors" style="background:${themeStyles.bg}; color:${themeStyles.fg}; border:1px solid ${themeStyles.border};">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-bold">Loan_Agreement.pdf</span>
+                <span class="text-xs font-bold">Travel guide.pdf</span>
                 <span class="text-xs">🔖</span>
               </div>
               <div class="text-xs leading-relaxed" style="color:${themeStyles.muted}">
-                Clause 4.2: <mark class="px-1 rounded bg-yellow-300 text-slate-900">Zero prepayment penalty</mark> applies after 12 months of tenure...
+                For the best view, take the <mark class="px-1 rounded bg-yellow-300 text-slate-900">morning train</mark> along the bay.
               </div>
               <div class="flex items-center justify-between pt-2 text-xs font-semibold" style="border-top:1px solid ${themeStyles.border}">
-                <span>Page 12 / 24</span>
-                <span class="text-red-500">125% · 2 Notes</span>
+                <span>Resume · 12 / 24</span>
+                <span class="text-red-500">2 notes</span>
               </div>
             </div>
             <div class="grid grid-cols-2 gap-1.5 text-xs">
@@ -433,16 +432,16 @@
           <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-4 shadow-md space-y-3 text-center">
             <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
             <div class="w-16 h-16 mx-auto rounded-2xl bg-teal-500/15 text-teal-600 flex items-center justify-center text-3xl">🛡️</div>
-            <div class="font-bold text-sm">Protected With Biometrics</div>
+            <div class="font-bold text-sm">App Lock</div>
             <div class="space-y-2 text-left">
               <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between text-xs">
                 <span>Fingerprint / PIN Lock</span><span class="text-emerald-600 font-bold">ON</span>
               </div>
               <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between text-xs">
-                <span>On-Device SQLite DB</span><span class="text-emerald-600 font-bold">LOCAL</span>
+                <span>3 incorrect PINs</span><span class="text-emerald-600 font-bold">30s pause</span>
               </div>
               <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between text-xs">
-                <span>Google Drive Backup</span><span class="text-blue-600 font-bold">PRIVATE</span>
+                <span>Google Drive Backup</span><span class="text-blue-600 font-bold">Optional</span>
               </div>
             </div>
           </div>`;
@@ -451,14 +450,14 @@
       return `
         <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-4 shadow-md space-y-3 text-center">
           <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
-          <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center text-2xl shadow">✨</div>
+          <img class="mx-auto rounded-xl" width="64" src="icon-192.png" alt="">
           <div class="font-bold text-base">Daily Utility</div>
-          <div class="text-xs text-[var(--muted-foreground)]">Android APK + Progressive Web App</div>
+          <div class="text-xs text-[var(--muted-foreground)]">Android · Web</div>
           <div class="space-y-2 pt-1">
-            <a href="daily-utility-promo-reel.mp4" target="_blank" rel="noopener" class="block w-full rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white py-2 px-3 text-xs font-semibold hover:opacity-90">▶ Watch / Download MP4 Reel</a>
-            <a href="https://github.com/svkarthi/daily-utility/releases/latest" target="_blank" rel="noopener" class="block w-full rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] py-2 px-3 text-xs font-semibold hover:opacity-90">Download Android APK</a>
-            <a href="https://svkarthi.github.io/daily-utility/" target="_blank" rel="noopener" class="block w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-2 px-3 text-xs font-semibold hover:opacity-80">Try Live Web App</a>
-            <button onclick="goToSlide(0); if(!isPlaying) togglePlay();" class="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-2 px-3 text-xs font-semibold hover:opacity-80">↻ Replay Promo Reel</button>
+            <a href="daily-utility-promo-reel.mp4" target="_blank" rel="noopener" class="block w-full rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white py-2 px-3 text-xs font-semibold hover:opacity-90">▶ ${lang === "ta" ? "வீடியோ (ஆங்கிலம்)" : "Watch the MP4 · 28s"}</a>
+            <a href="https://github.com/svkarthi/daily-utility/releases/latest" target="_blank" rel="noopener" class="block w-full rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] py-2 px-3 text-xs font-semibold hover:opacity-90">${lang === "ta" ? "Android APK பதிவிறக்கம்" : "Download Android APK"}</a>
+            <a href="https://svkarthi.github.io/daily-utility/" target="_blank" rel="noopener" class="block w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-2 px-3 text-xs font-semibold hover:opacity-80">${lang === "ta" ? "இணையப் பதிப்பு" : "Try the web app"}</a>
+            <button onclick="goToSlide(0); if(!isPlaying) togglePlay();" class="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-2 px-3 text-xs font-semibold hover:opacity-80">↻ ${lang === "ta" ? "மீண்டும் இயக்கு" : "Replay promo"}</button>
           </div>
         </div>`;
     }
@@ -468,6 +467,7 @@
       const slide = t.slides[currentIndex];
       const chapter = CHAPTERS[currentIndex];
 
+      document.getElementById('watch').textContent = lang === 'ta' ? 'வீடியோ · 28 வி (ஆங்கிலம்)' : 'Watch MP4 · 28s';
       document.getElementById('subtitle-bar').textContent = t.sub;
       document.getElementById('play-icon').textContent = isPlaying ? '⏸' : '▶';
       document.getElementById('play-label').textContent = isPlaying ? t.pause : t.play;
@@ -542,15 +542,18 @@
     function nextSlide() { goToSlide(currentIndex + 1); }
     function prevSlide() { goToSlide(currentIndex - 1); }
     function togglePlay() {
+      if (!isPlaying && progress >= 100) goToSlide(0);
       isPlaying = !isPlaying;
       render();
     }
     function setLang(l) {
       lang = l;
+      document.documentElement.lang = l;
       render();
     }
     function setPdfTheme(t) {
       pdfDemoTheme = t;
+      isPlaying = false;
       render();
     }
 
@@ -568,14 +571,18 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowRight') nextSlide();
       if (e.key === 'ArrowLeft') prevSlide();
-      if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+      if (e.key === " " && !e.target.closest("button, a")) { e.preventDefault(); togglePlay(); }
     });
 
     setInterval(() => {
       if (!isPlaying) return;
       progress += (TICK_MS / SLIDE_DURATION_MS) * 100;
       if (progress >= 100) {
-        nextSlide();
+        if (currentIndex === CHAPTERS.length - 1) {
+          progress = 100;
+          isPlaying = false;
+          render();
+        } else nextSlide();
       } else {
         updateProgressBarOnly();
       }
