@@ -15,6 +15,8 @@ import {
 } from 'react-native';
 
 import { useToast } from '@core/components/ToastProvider';
+import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
+import { ZoomablePreview } from '@core/components/ZoomablePreview';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { setSavedSignatureSvg } from '@core/store/settingsSlice';
@@ -83,6 +85,7 @@ export default function ScanEditorScreen() {
   const [pages, setPages] = useState<ScannedPage[]>(existing?.pages ?? []);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [markupOpen, setMarkupOpen] = useState(false);
   const [ocrRunning, setOcrRunning] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
@@ -321,13 +324,15 @@ export default function ScanEditorScreen() {
 
           {activePage ? (
             <>
-              <PagePreviewImage
-                uri={activePage.uri}
-                filter={activePage.filter}
-                rotation={activePage.rotation}
-                annotations={activePage.annotations}
-                height={270}
-              />
+              <ZoomablePreview label="Zoom scanned page" onPress={() => setPreviewOpen(true)}>
+                <PagePreviewImage
+                  uri={activePage.uri}
+                  filter={activePage.filter}
+                  rotation={activePage.rotation}
+                  annotations={activePage.annotations}
+                  height={270}
+                />
+              </ZoomablePreview>
 
               {/* Per-page Filter Chips */}
               <View style={styles.filterBlock}>
@@ -596,6 +601,19 @@ export default function ScanEditorScreen() {
           />
         </View>
       </ScrollView>
+
+      {previewOpen && pages.length > 0 && (
+        <ImageLightboxModal
+          visible
+          title="Scanned pages"
+          images={pages.map((page) => ({ uri: page.uri }))}
+          initialIndex={selectedIdx}
+          renderImage={(pageIndex, size) => (
+            <PagePreviewImage {...pages[pageIndex]} height={size.height} frameWidth={size.width} />
+          )}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
 
       <PageMarkupModal
         visible={markupOpen}

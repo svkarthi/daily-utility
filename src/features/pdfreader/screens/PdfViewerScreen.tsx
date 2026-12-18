@@ -544,15 +544,15 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           >
             <MaterialCommunityIcons name="format-list-bulleted" size={20} color={colors.primaryDark} />
           </Pressable>
-          <Pressable hitSlop={8} onPress={() => adjustZoom(-0.2)} style={styles.ctrlBtn}>
+          <Pressable hitSlop={8} onPress={() => adjustZoom(-0.2)} accessibilityRole="button" accessibilityLabel="Zoom out" disabled={zoom <= 0.6} style={styles.ctrlBtn}>
             <MaterialCommunityIcons name="magnify-minus-outline" size={20} color={colors.primaryDark} />
           </Pressable>
-          <Pressable onPress={() => setZoom(1.0)} hitSlop={6}>
+          <Pressable onPress={() => setZoom(1.0)} accessibilityRole="button" accessibilityLabel="Reset zoom" disabled={zoom === 1} hitSlop={6}>
             <AppText size={12} semibold color={colors.muted}>
               {Math.round(zoom * 100)}%
             </AppText>
           </Pressable>
-          <Pressable hitSlop={8} onPress={() => adjustZoom(0.2)} style={styles.ctrlBtn}>
+          <Pressable hitSlop={8} onPress={() => adjustZoom(0.2)} accessibilityRole="button" accessibilityLabel="Zoom in" disabled={zoom >= 3} style={styles.ctrlBtn}>
             <MaterialCommunityIcons name="magnify-plus-outline" size={20} color={colors.primaryDark} />
           </Pressable>
         </View>

@@ -9,6 +9,7 @@ import { Image, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 
 import { ActionStrip } from '@core/components/ActionStrip';
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
+import { ZoomablePreview } from '@core/components/ZoomablePreview';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -114,23 +115,13 @@ export default function SnapDetailScreen() {
         { backgroundColor: colors.bg, paddingBottom: bottomInset },
       ]}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Inspect full-screen"
+      <ZoomablePreview
+        label="Open screenshot or photo to zoom"
         onPress={() => setLightboxOpen(true)}
-        style={[
-          styles.photoStage,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
+        style={[styles.photoStage, { backgroundColor: colors.card, borderColor: colors.border }]}
       >
         <Image source={{ uri: snap.imageUri }} resizeMode="contain" style={styles.photo} />
-        <View style={styles.zoomHint}>
-          <MaterialCommunityIcons name="magnify-plus-outline" size={14} color="#FFFFFF" />
-          <AppText size={11} semibold color="#FFFFFF">
-            Tap to zoom
-          </AppText>
-        </View>
-      </Pressable>
+      </ZoomablePreview>
 
       <Card style={styles.headerCard}>
         <View style={styles.topRow}>
@@ -287,18 +278,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
     position: 'relative',
-  },
-  zoomHint: {
-    position: 'absolute',
-    bottom: 10,
-    right: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
   },
   photo: { width: '100%', height: '100%' },
   headerCard: { gap: spacing.sm + 4 },

@@ -17,6 +17,8 @@ import {
 
 import { Skeleton } from '@core/components/Skeleton';
 import { useToast } from '@core/components/ToastProvider';
+import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
+import { ZoomablePreview } from '@core/components/ZoomablePreview';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
@@ -46,6 +48,7 @@ export default function SavePlaceScreen() {
   const [person, setPerson] = useState(existing?.person ?? '');
   const [address, setAddress] = useState(existing?.address ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
+  const [photoZoomOpen, setPhotoZoomOpen] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | undefined>(existing?.photoUri);
 
   const [latitude, setLatitude] = useState<string>(existing ? String(existing.latitude) : '');
@@ -347,7 +350,11 @@ export default function SavePlaceScreen() {
             ) : null}
           </View>
 
-          {photoUri ? <Image source={{ uri: photoUri }} style={styles.photoPreview} /> : null}
+          {photoUri ? (
+            <ZoomablePreview label="Open landmark photo to zoom" onPress={() => setPhotoZoomOpen(true)}>
+              <Image source={{ uri: photoUri }} style={styles.photoPreview} />
+            </ZoomablePreview>
+          ) : null}
 
           <View style={styles.photoBtns}>
             {Platform.OS !== 'web' ? (
@@ -487,6 +494,14 @@ export default function SavePlaceScreen() {
           disabled={locating && !hasValidCoords}
         />
       </ScrollView>
+      {photoUri && photoZoomOpen && (
+        <ImageLightboxModal
+          visible
+          title="Landmark photo"
+          images={[{ uri: photoUri }]}
+          onClose={() => setPhotoZoomOpen(false)}
+        />
+      )}
     </KeyboardAvoidingView>
   );
 }

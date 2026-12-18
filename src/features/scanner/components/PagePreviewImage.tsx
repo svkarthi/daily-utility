@@ -11,6 +11,7 @@ type PagePreviewImageProps = {
   rotation: PageRotation;
   annotations?: PageAnnotation[];
   height?: number;
+  frameWidth?: number;
   style?: StyleProp<ImageStyle>;
 };
 
@@ -28,6 +29,7 @@ export default function PagePreviewImage({
   rotation,
   annotations,
   height = 240,
+  frameWidth,
   style,
 }: PagePreviewImageProps) {
   const { colors } = useTheme();
@@ -46,6 +48,7 @@ export default function PagePreviewImage({
     <View
       style={[
         styles.frame,
+        frameWidth === undefined ? undefined : { width: frameWidth },
         { height, backgroundColor: colors.surface, borderColor: colors.border },
       ]}
     >

@@ -60,11 +60,11 @@ function buildLeafletHtml(
   <script>
     var interactive = ${interactive ? 'true' : 'false'};
     var map = L.map('map', {
-      zoomControl: interactive,
+      zoomControl: true,
       dragging: interactive,
       scrollWheelZoom: interactive,
-      doubleClickZoom: interactive,
-      touchZoom: interactive
+      doubleClickZoom: true,
+      touchZoom: true
     }).setView([${lat}, ${lng}], 17);
 
     L.tileLayer('${tileUrl}', {

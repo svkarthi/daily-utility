@@ -19,6 +19,15 @@ jest.mock('@expo/vector-icons', () => ({
   MaterialCommunityIcons: ({ name }: { name: string }) =>
     require('react').createElement(require('react-native').Text, null, name),
 }));
+jest.mock('react-native-gesture-handler', () => {
+  const { ScrollView, View } = require('react-native');
+  return {
+    GestureHandlerRootView: View,
+    LegacyScrollView: ScrollView,
+    PinchGestureHandler: View,
+    State: { BEGAN: 2, ACTIVE: 4 },
+  };
+});
 jest.mock('expo-haptics', () => ({ selectionAsync: () => mockHaptic() }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 12, bottom: 16, left: 0, right: 0 }),
@@ -60,6 +69,10 @@ it('clamps the initial lightbox page, resets zoom when changing pages, and close
   await fireEvent.press(screen.getByText('Next'));
   expect(screen.getByText('2 / 2')).toBeTruthy();
   const zoomWidth = view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width;
+  await fireEvent.press(screen.getByRole('button', { name: 'Zoom in' }));
+  expect(view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width).toBe(zoomWidth * 1.5);
+  await fireEvent.press(screen.getByRole('button', { name: 'Zoom out' }));
+  expect(view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width).toBe(zoomWidth);
   await fireEvent.press(screen.getByText('3×'));
   expect(view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width).toBe(zoomWidth * 3);
   await fireEvent.press(screen.getByText('Previous'));

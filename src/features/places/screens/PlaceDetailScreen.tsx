@@ -9,6 +9,7 @@ import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-
 import { ActionStrip } from '@core/components/ActionStrip';
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
+import { ZoomablePreview } from '@core/components/ZoomablePreview';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -86,9 +87,9 @@ export default function PlaceDetailScreen() {
       ]}
     >
       {place.photoUri ? (
-        <Pressable onPress={() => setLightboxOpen(true)}>
+        <ZoomablePreview label="Open landmark photo to zoom" onPress={() => setLightboxOpen(true)}>
           <Image source={{ uri: place.photoUri }} style={styles.heroPhoto} />
-        </Pressable>
+        </ZoomablePreview>
       ) : null}
 
       <Card style={styles.headerCard}>

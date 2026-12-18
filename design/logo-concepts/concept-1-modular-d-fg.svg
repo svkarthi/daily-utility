@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<title>Daily Utility — modular D concept (Android adaptive foreground)</title>
+<defs></defs>
+<g transform="translate(512.0 512.0) scale(0.9) translate(-512.0 -512.0)">
+<g id="mark">
+<rect x="305.0" y="238.0" width="128" height="128" rx="30" fill="#8B5CF6"/>
+<rect x="305.0" y="378.0" width="128" height="128" rx="30" fill="#22D3EE"/>
+<rect x="305.0" y="518.0" width="128" height="128" rx="30" fill="#E879F9"/>
+<rect x="305.0" y="658.0" width="128" height="128" rx="30" fill="#FBBF24"/>
+<path d="M 445.0 302.0 A 210.0 210.0 0 0 1 585.5 355.9" fill="none" stroke="#E879F9" stroke-width="128" stroke-linecap="butt"/>
+<path d="M 596.1 366.1 A 210.0 210.0 0 0 1 654.9 504.7" fill="none" stroke="#8B5CF6" stroke-width="128" stroke-linecap="butt"/>
+<path d="M 654.9 519.3 A 210.0 210.0 0 0 1 596.1 657.9" fill="none" stroke="#FBBF24" stroke-width="128" stroke-linecap="butt"/>
+<path d="M 585.5 668.1 A 210.0 210.0 0 0 1 445.0 722.0" fill="none" stroke="#22D3EE" stroke-width="128" stroke-linecap="butt"/>
+</g>
+</g>
+</svg>

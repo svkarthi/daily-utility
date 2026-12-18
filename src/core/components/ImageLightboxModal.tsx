@@ -1,14 +1,20 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Image,
   Modal,
+  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
 } from 'react-native';
+import {
+  GestureHandlerRootView,
+  LegacyScrollView as ScrollView,
+  PinchGestureHandler,
+  State,
+} from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { radius, spacing } from '../theme';
@@ -24,6 +30,7 @@ type ImageLightboxModalProps = {
   images: LightboxImageItem[];
   initialIndex?: number;
   title?: string;
+  renderImage?: (index: number, size: { width: number; height: number }) => ReactNode;
   onClose: () => void;
 };
 
@@ -34,39 +41,54 @@ export function ImageLightboxModal({
   images,
   initialIndex = 0,
   title,
+  renderImage,
   onClose,
 }: ImageLightboxModalProps) {
   const { top, bottom } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
-  const [index, setIndex] = useState(initialIndex);
+  const [selectedIndex, setIndex] = useState(initialIndex);
   const [zoom, setZoom] = useState<number>(1);
+  const [viewport, setViewport] = useState<{ width: number; height: number }>();
+  const pinchStartZoom = useRef(1);
+  const pinchRef = useRef<PinchGestureHandler>(null);
+  const horizontalScroll = useRef<ScrollView>(null);
+  const verticalScroll = useRef<ScrollView>(null);
   const lastTapRef = useRef<number>(0);
 
   useEffect(() => {
     if (visible) {
-      setIndex(Math.max(0, Math.min(initialIndex, images.length - 1)));
+      lastTapRef.current = 0;
+      setIndex(initialIndex);
       setZoom(1);
     }
   }, [visible, initialIndex, images.length]);
 
   if (images.length === 0) return null;
-  const current = images[index] ?? images[0];
+  const index = Math.max(0, Math.min(selectedIndex, images.length - 1));
+  const current = images[index];
 
-  const stageW = Math.max(280, width - spacing.md * 2);
-  const stageH = Math.max(320, height - 180);
+  const imageSize = {
+    width: (viewport?.width ?? width) * zoom,
+    height: Math.max(1, viewport?.height ?? height - 180) * zoom,
+  };
+  const adjustZoom = (delta: number) => {
+    setZoom((value) => Math.max(1, Math.min(3, value + delta)));
+  };
 
   const handleImagePress = () => {
     const now = Date.now();
     if (now - lastTapRef.current < 300) {
       setZoom((prev) => (prev > 1 ? 1 : 2));
+      lastTapRef.current = 0;
+    } else {
+      lastTapRef.current = now;
     }
-    lastTapRef.current = now;
   };
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View
+      <GestureHandlerRootView
         style={[
           styles.backdrop,
           { paddingTop: Math.max(top, spacing.md), paddingBottom: Math.max(bottom, spacing.md) },
@@ -81,25 +103,12 @@ export function ImageLightboxModal({
               </AppText>
             ) : null}
             <AppText size={12} color="#94A3B8">
-              {current.label ?? (images.length > 1 ? `Page ${index + 1} of ${images.length}` : 'Double-tap or use zoom controls')}
+              {current.label ?? (images.length > 1
+                ? `Image ${index + 1} of ${images.length}`
+                : Platform.OS === 'web'
+                  ? 'Double-tap or use zoom controls'
+                  : 'Pinch or double-tap to zoom')}
             </AppText>
-          </View>
-
-          <View style={styles.zoomBar}>
-            {ZOOM_STEPS.map((z) => (
-              <Pressable
-                key={z}
-                onPress={() => setZoom(z)}
-                style={[
-                  styles.zoomChip,
-                  zoom === z && styles.zoomChipActive,
-                ]}
-              >
-                <AppText size={12} bold color="#FFFFFF">
-                  {z}×
-                </AppText>
-              </Pressable>
-            ))}
           </View>
 
           <Pressable
@@ -112,30 +121,89 @@ export function ImageLightboxModal({
           </Pressable>
         </View>
 
-        {/* Pannable / Zoomable Viewport */}
-        <ScrollView
-          style={styles.flex}
-          contentContainerStyle={styles.scrollCenter}
-          horizontal={zoom > 1}
-          showsHorizontalScrollIndicator={zoom > 1}
-          showsVerticalScrollIndicator={zoom > 1}
-        >
-          <ScrollView
-            contentContainerStyle={styles.scrollCenter}
-            showsVerticalScrollIndicator={zoom > 1}
+        <View style={styles.zoomBar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zoom out"
+            disabled={zoom <= 1}
+            onPress={() => adjustZoom(-0.5)}
+            style={[styles.zoomChip, zoom <= 1 && styles.disabled]}
           >
-            <Pressable onPress={handleImagePress}>
-              <Image
-                source={{ uri: current.uri }}
-                resizeMode="contain"
-                style={{
-                  width: stageW * zoom,
-                  height: stageH * zoom,
-                }}
-              />
+            <MaterialCommunityIcons name="magnify-minus-outline" size={20} color="#FFFFFF" />
+          </Pressable>
+          {ZOOM_STEPS.map((z) => (
+            <Pressable
+              key={z}
+              accessibilityRole="button"
+              accessibilityLabel={z === 1 ? 'Reset zoom to fit' : `Zoom to ${z} times`}
+              accessibilityState={{ selected: zoom === z }}
+              onPress={() => setZoom(z)}
+              style={[
+                styles.zoomChip,
+                zoom === z && styles.zoomChipActive,
+              ]}
+            >
+              <AppText size={12} bold color="#FFFFFF">
+                {z}×
+              </AppText>
             </Pressable>
-          </ScrollView>
-        </ScrollView>
+          ))}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zoom in"
+            disabled={zoom >= 3}
+            onPress={() => adjustZoom(0.5)}
+            style={[styles.zoomChip, zoom >= 3 && styles.disabled]}
+          >
+            <MaterialCommunityIcons name="magnify-plus-outline" size={20} color="#FFFFFF" />
+          </Pressable>
+        </View>
+
+        <PinchGestureHandler
+          ref={pinchRef}
+          enabled={Platform.OS !== 'web'}
+          simultaneousHandlers={[horizontalScroll, verticalScroll]}
+          onHandlerStateChange={({ nativeEvent }) => {
+            if (nativeEvent.state === State.BEGAN) pinchStartZoom.current = zoom;
+            if (nativeEvent.state === State.ACTIVE) lastTapRef.current = 0;
+          }}
+          onGestureEvent={({ nativeEvent }) => {
+            setZoom(Math.max(1, Math.min(3, pinchStartZoom.current * nativeEvent.scale)));
+          }}
+        >
+          <View
+            style={styles.flex}
+            collapsable={false}
+            onLayout={({ nativeEvent }) => {
+              const { width, height } = nativeEvent.layout;
+              if (width > 0 && height > 0) setViewport({ width, height });
+            }}
+          >
+            <ScrollView
+              key={index}
+              ref={horizontalScroll}
+              horizontal
+              scrollEnabled={zoom > 1}
+              showsHorizontalScrollIndicator={zoom > 1}
+              simultaneousHandlers={pinchRef}
+              style={styles.flex}
+            >
+              <ScrollView
+                ref={verticalScroll}
+                nestedScrollEnabled
+                scrollEnabled={zoom > 1}
+                showsVerticalScrollIndicator={zoom > 1}
+                simultaneousHandlers={pinchRef}
+              >
+                <Pressable onPress={handleImagePress}>
+                  {renderImage ? renderImage(index, imageSize) : (
+                    <Image source={{ uri: current.uri }} resizeMode="contain" style={imageSize} />
+                  )}
+                </Pressable>
+              </ScrollView>
+            </ScrollView>
+          </View>
+        </PinchGestureHandler>
 
         {/* Multi-page Footer Navigation */}
         {images.length > 1 ? (
@@ -143,7 +211,8 @@ export function ImageLightboxModal({
             <Pressable
               disabled={index === 0}
               onPress={() => {
-                setIndex((i) => Math.max(0, i - 1));
+                setIndex(index - 1);
+                lastTapRef.current = 0;
                 setZoom(1);
               }}
               style={[styles.navBtn, index === 0 && styles.disabled]}
@@ -161,7 +230,8 @@ export function ImageLightboxModal({
             <Pressable
               disabled={index >= images.length - 1}
               onPress={() => {
-                setIndex((i) => Math.min(images.length - 1, i + 1));
+                setIndex(index + 1);
+                lastTapRef.current = 0;
                 setZoom(1);
               }}
               style={[styles.navBtn, index >= images.length - 1 && styles.disabled]}
@@ -173,7 +243,7 @@ export function ImageLightboxModal({
             </Pressable>
           </View>
         ) : null}
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -195,12 +265,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: 'rgba(30, 41, 59, 0.9)',
     borderRadius: radius.pill,
+    alignSelf: 'center',
+    marginBottom: spacing.sm,
     padding: 3,
     gap: 2,
   },
   zoomChip: {
     paddingHorizontal: 9,
-    paddingVertical: 4,
+    minWidth: 44,
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
     borderRadius: radius.pill,
   },
   zoomChipActive: {
@@ -213,12 +288,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(30, 41, 59, 0.9)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  scrollCenter: {
-    flexGrow: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.sm,
   },
   footerBar: {
     flexDirection: 'row',

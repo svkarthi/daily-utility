@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Daily Utility — logo concepts</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 24px 64px;
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: #0B0A12; color: #F7F5FF;
+  }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 0 0 4px; }
+  h3 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #A39BBF; margin: 0 0 10px; }
+  p  { color: #C9C3DD; font-size: 14px; line-height: 1.5; margin: 0 0 20px; max-width: 820px; }
+  section {
+    background: #171524; border: 1px solid #2B2544; border-radius: 20px;
+    padding: 24px; margin: 0 0 24px;
+  }
+  .row { display: flex; align-items: flex-end; gap: 20px; flex-wrap: wrap; margin-bottom: 20px; }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .cell span { font-size: 12px; color: #A39BBF; }
+  img { display: block; }
+  .squircle { border-radius: 22.5%; }
+  .circle { border-radius: 50%; }
+  .adaptive {
+    width: 192px; height: 192px; border-radius: 50%; background: #1A0B3E; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .light { background: #F7F5FC; color: #141024; }
+  .light p, .light .cell span, .light h3 { color: #6B6382; }
+  .light section { background: #fff; border-color: #ECE7F8; }
+  .compare { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-end; }
+</style>
+</head>
+<body>
+<h1>Daily Utility — logo concepts</h1>
+<p>
+  Both concepts are <strong>count-agnostic</strong>: no segment stands for a sub-app, so the mark stays
+  valid as tools are added. Colours come from the current icon and theme
+  (<code>#8B5CF6</code>, <code>#22D3EE</code>, <code>#E879F9</code>, <code>#FBBF24</code> on <code>#1A0B3E</code>).
+  Regenerate with <code>python3 generate.py</code>.
+</p>
+
+<section>
+  <h3>Reference</h3>
+  <h2>Current icon</h2>
+  <p>A fixed 2×2 grid with a glossy finish. It reads as “exactly four tools” and the gloss dates quickly.</p>
+  <div class="row">
+    <div class="cell"><img class="squircle" src="../../assets/icon.png" width="192" height="192" alt=""><span>192</span></div>
+    <div class="cell"><img class="squircle" src="../../assets/icon.png" width="96" height="96" alt=""><span>96</span></div>
+    <div class="cell"><img class="squircle" src="../../assets/icon.png" width="48" height="48" alt=""><span>48</span></div>
+    <div class="cell"><img class="circle" src="../../assets/icon.png" width="96" height="96" alt=""><span>96 circle</span></div>
+  </div>
+</section>
+
+<section>
+  <h3>Concept 1 — recommended</h3>
+  <h2>Modular “D”</h2>
+  <p>
+    The brand letter assembled from modules: four stacked tiles form the stem and four arc pieces form the bowl.
+    At launcher size it is a bold multicoloured D; up close you see it is built from parts. Flat, no gloss.
+  </p>
+  <div class="row">
+    <div class="cell"><img class="squircle" src="concept-1-modular-d.svg" width="256" height="256" alt=""><span>256 · iOS</span></div>
+    <div class="cell"><img src="concept-1-modular-d.svg" width="192" height="192" alt=""><span>192 · square</span></div>
+    <div class="cell"><div class="adaptive"><img src="concept-1-modular-d-fg.svg" width="192" height="192" alt=""></div><span>Android adaptive</span></div>
+  </div>
+  <div class="row">
+    <div class="cell"><img class="squircle" src="concept-1-modular-d.svg" width="128" height="128" alt=""><span>128</span></div>
+    <div class="cell"><img class="squircle" src="concept-1-modular-d.svg" width="96" height="96" alt=""><span>96</span></div>
+    <div class="cell"><img class="squircle" src="concept-1-modular-d.svg" width="64" height="64" alt=""><span>64</span></div>
+    <div class="cell"><img class="squircle" src="concept-1-modular-d.svg" width="48" height="48" alt=""><span>48</span></div>
+    <div class="cell"><img class="squircle" src="concept-1-modular-d.svg" width="32" height="32" alt=""><span>32</span></div>
+    <div class="cell"><img class="circle" src="concept-1-modular-d.svg" width="64" height="64" alt=""><span>64 circle</span></div>
+    <div class="cell"><img class="circle" src="concept-1-modular-d.svg" width="48" height="48" alt=""><span>48 circle</span></div>
+  </div>
+</section>
+
+<section>
+  <h3>Concept 2 — alternative</h3>
+  <h2>Sparkle mosaic</h2>
+  <p>
+    Keeps the sparkle from the current icon for continuity, but replaces the four tiles with a loose mosaic of many
+    tiles behind a dark hub. Reads as “many tools around one hub”; the number of tiles is decorative.
+  </p>
+  <div class="row">
+    <div class="cell"><img class="squircle" src="concept-2-sparkle-mosaic.svg" width="256" height="256" alt=""><span>256 · iOS</span></div>
+    <div class="cell"><img src="concept-2-sparkle-mosaic.svg" width="192" height="192" alt=""><span>192 · square</span></div>
+    <div class="cell"><div class="adaptive"><img src="concept-2-sparkle-mosaic-fg.svg" width="192" height="192" alt=""></div><span>Android adaptive</span></div>
+  </div>
+  <div class="row">
+    <div class="cell"><img class="squircle" src="concept-2-sparkle-mosaic.svg" width="128" height="128" alt=""><span>128</span></div>
+    <div class="cell"><img class="squircle" src="concept-2-sparkle-mosaic.svg" width="96" height="96" alt=""><span>96</span></div>
+    <div class="cell"><img class="squircle" src="concept-2-sparkle-mosaic.svg" width="64" height="64" alt=""><span>64</span></div>
+    <div class="cell"><img class="squircle" src="concept-2-sparkle-mosaic.svg" width="48" height="48" alt=""><span>48</span></div>
+    <div class="cell"><img class="squircle" src="concept-2-sparkle-mosaic.svg" width="32" height="32" alt=""><span>32</span></div>
+    <div class="cell"><img class="circle" src="concept-2-sparkle-mosaic.svg" width="64" height="64" alt=""><span>64 circle</span></div>
+    <div class="cell"><img class="circle" src="concept-2-sparkle-mosaic.svg" width="48" height="48" alt=""><span>48 circle</span></div>
+  </div>
+</section>
+
+<div class="light" style="margin: 0 -24px -64px; padding: 24px 24px 48px;">
+  <h3>On a light home screen</h3>
+  <div class="compare">
+    <div class="cell"><img class="squircle" src="concept-1-modular-d.svg" width="96" height="96" alt=""><span>Concept 1</span></div>
+    <div class="cell"><img class="squircle" src="concept-2-sparkle-mosaic.svg" width="96" height="96" alt=""><span>Concept 2</span></div>
+    <div class="cell"><img class="squircle" src="../../assets/icon.png" width="96" height="96" alt=""><span>Current</span></div>
+  </div>
+</div>
+</body>
+</html>

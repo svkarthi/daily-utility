@@ -15,6 +15,8 @@ import {
 } from 'react-native';
 
 import { useToast } from '@core/components/ToastProvider';
+import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
+import { ZoomablePreview } from '@core/components/ZoomablePreview';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
@@ -54,6 +56,7 @@ export default function SaveSnapScreen() {
     editingId ? s.snaps.items.find((item) => item.id === editingId) : undefined,
   );
 
+  const [photoZoomIndex, setPhotoZoomIndex] = useState<number | null>(null);
   const [imageUris, setImageUris] = useState<string[]>(
     existing ? [existing.imageUri] : incomingUris,
   );
@@ -209,14 +212,16 @@ export default function SaveSnapScreen() {
           </View>
 
           {imageUris.length === 1 ? (
-            <View
+            <ZoomablePreview
+              label="Open screenshot or photo to zoom"
+              onPress={() => setPhotoZoomIndex(0)}
               style={[
                 styles.heroFrame,
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}
             >
               <Image source={{ uri: imageUris[0] }} resizeMode="contain" style={styles.heroImg} />
-            </View>
+            </ZoomablePreview>
           ) : imageUris.length > 1 ? (
             <ScrollView
               horizontal
@@ -224,11 +229,14 @@ export default function SaveSnapScreen() {
               contentContainerStyle={styles.multiStrip}
             >
               {imageUris.map((uri, idx) => (
-                <Image
+                <ZoomablePreview
                   key={`${uri}-${idx}`}
-                  source={{ uri }}
-                  style={[styles.multiThumb, { borderColor: colors.border }]}
-                />
+                  label={`Zoom image ${idx + 1}`}
+                  onPress={() => setPhotoZoomIndex(idx)}
+                  compact
+                >
+                  <Image source={{ uri }} style={[styles.multiThumb, { borderColor: colors.border }]} />
+                </ZoomablePreview>
               ))}
             </ScrollView>
           ) : (
@@ -361,6 +369,15 @@ export default function SaveSnapScreen() {
           ) : null}
         </Card>
       </ScrollView>
+      {photoZoomIndex !== null && (
+        <ImageLightboxModal
+          visible
+          title="Screenshots and photos"
+          images={imageUris.map((uri) => ({ uri }))}
+          initialIndex={photoZoomIndex}
+          onClose={() => setPhotoZoomIndex(null)}
+        />
+      )}
 
       <View
         style={[

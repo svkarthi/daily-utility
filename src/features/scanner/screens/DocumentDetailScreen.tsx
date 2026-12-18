@@ -9,6 +9,7 @@ import { Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-
 import { ActionStrip } from '@core/components/ActionStrip';
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
+import { ZoomablePreview } from '@core/components/ZoomablePreview';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import type { RootStackParamList } from '@core/navigation/types';
@@ -352,7 +353,7 @@ export default function DocumentDetailScreen() {
                 />
               </View>
             </View>
-            <Pressable onPress={() => setLightboxIndex(index)}>
+            <ZoomablePreview label={`Zoom scanned page ${index + 1}`} onPress={() => setLightboxIndex(index)}>
               <PagePreviewImage
                 uri={page.uri}
                 filter={page.filter}
@@ -360,7 +361,7 @@ export default function DocumentDetailScreen() {
                 annotations={page.annotations}
                 height={340}
               />
-            </Pressable>
+            </ZoomablePreview>
             <View style={styles.pageFooter}>
               <Pressable
                 onPress={() => void handleQuickSharePageJpg(index)}
@@ -399,8 +400,14 @@ export default function DocumentDetailScreen() {
         initialIndex={lightboxIndex ?? 0}
         images={doc.pages.map((p, i) => ({
           uri: p.uri,
-          label: `Page ${i + 1} of ${doc.pages.length} · Double-tap or use 2×/3× to zoom`,
+          label: `Page ${i + 1} of ${doc.pages.length}`,
         }))}
+        renderImage={(pageIndex, size) => {
+          const page = doc.pages[pageIndex];
+          return (
+            <PagePreviewImage {...page} height={size.height} frameWidth={size.width} />
+          );
+        }}
         onClose={() => setLightboxIndex(null)}
       />
 
