@@ -30,7 +30,7 @@ export default function HomeScreen() {
   const { colors, isDark } = useTheme();
   const bottomInset = useBottomInset();
   const { width } = useWindowDimensions();
-  const tileWidth = width >= 960 ? '25%' : '50%';
+  const tileWidth = width >= 1000 ? '20%' : width >= 700 ? '33.3333%' : '50%';
 
   const places = useAppSelector((s) => s.places);
   const documents = useAppSelector((s) => s.documents);
@@ -48,16 +48,13 @@ export default function HomeScreen() {
   const isSearching = query.trim().length > 0;
 
   const navigateTarget = (target: PluginRouteTarget) => {
-    if (target.route === 'Places') {
-      navigation.navigate('Places', target.params);
-    } else if (target.route === 'Scanner') {
-      navigation.navigate('Scanner', target.params);
-    } else if (target.route === 'Snaps') {
-      navigation.navigate('Snaps', target.params);
-    } else if (target.route === 'PdfReader') {
-      navigation.navigate('PdfReader', target.params);
+    if (target.params !== undefined) {
+      (navigation.navigate as (route: string, params?: unknown) => void)(
+        target.route,
+        target.params,
+      );
     } else {
-      navigation.navigate('Settings');
+      (navigation.navigate as (route: string) => void)(target.route);
     }
   };
 
@@ -115,7 +112,7 @@ export default function HomeScreen() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search places, docs, snaps, PDFs..."
+            placeholder="Search your saved items..."
             placeholderTextColor={colors.muted}
             style={[styles.searchInput, { color: colors.text }]}
             returnKeyType="search"
@@ -179,20 +176,11 @@ export default function HomeScreen() {
           </View>
         ) : (
           <>
-            {/* 4 Flagship Utility Tiles */}
+            {/* Sub-app launcher tiles */}
             <View style={styles.grid}>
               {SUB_APPS.map((app) => {
                 const tileBg = isDark ? app.darkTintBg : app.tintBg;
-                const itemCount =
-                  app.id === 'places'
-                    ? places.items.length
-                    : app.id === 'scanner'
-                      ? documents.items.length
-                      : app.id === 'snaps'
-                        ? snaps.items.length
-                        : app.id === 'pdfreader'
-                          ? pdfFiles.items.length
-                          : 0;
+                const itemCount = app.getCount?.(rootState) ?? 0;
 
                 return (
                   <Pressable

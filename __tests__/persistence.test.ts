@@ -59,7 +59,7 @@ beforeEach(async () => {
   await Promise.all([placesDriver.clear(), documentsDriver.clear(), snapsDriver.clear(), pdfFilesDriver.clear()]);
 });
 
-it('persists place edits, merges imports, and records deletions for sync', async () => {
+it('persists place edits, merges imports, and cleans up removed photos', async () => {
   const store = createStore();
   store.dispatch(addPlace(place));
   const original = (await placesDriver.loadAll())[0];
@@ -74,7 +74,6 @@ it('persists place edits, merges imports, and records deletions for sync', async
   store.dispatch(clearAllPlaces());
   expect(clearManagedFolder).toHaveBeenCalledWith('place-photos');
   expect(await placesDriver.loadAll()).toEqual([]);
-  expect(store.getState().settings.cloudSync.pendingDeletedPlaceIds).toEqual(['other', 'place']);
 });
 
 it('removes scanned page files when replaced or when their document is deleted', async () => {

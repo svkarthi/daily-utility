@@ -12,6 +12,10 @@ export const scannerPlugin: SubAppPlugin = {
   description: 'Multi-page scanner with enhance filters & watermark-free PDF export',
   route: 'Scanner',
 
+  getCount(state) {
+    return state.documents.items.length;
+  },
+
   getSummaryBadge(state) {
     const docs = state.documents.items;
     if (docs.length === 0) return 'Scan & export PDF';

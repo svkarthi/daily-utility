@@ -1,20 +1,9 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
 import { getDefaultGoogleClientIds } from '../sync/googleDriveBackup';
-import { getDefaultSupabaseConfig } from '../sync/supabaseSync';
 import type { ThemeMode } from '../theme';
 
 export type MapAppPreference = 'google' | 'system';
-
-export type CloudSyncSettings = {
-  supabaseUrl: string;
-  supabaseAnonKey: string;
-  userEmail: string | null;
-  userId: string | null;
-  accessToken: string | null;
-  lastSyncedAt: string | null;
-  pendingDeletedPlaceIds: string[];
-};
 
 export type SecuritySettings = {
   lockEnabled: boolean;
@@ -33,27 +22,16 @@ export type GoogleDriveSettings = {
 export type SettingsState = {
   mapApp: MapAppPreference;
   themeMode: ThemeMode;
-  cloudSync: CloudSyncSettings;
   googleDrive: GoogleDriveSettings;
   security: SecuritySettings;
   savedSignatureSvg: string | null;
 };
 
-const defaultCloud = getDefaultSupabaseConfig();
 const defaultGoogle = getDefaultGoogleClientIds();
 
 const initialState: SettingsState = {
   mapApp: 'google',
   themeMode: 'system',
-  cloudSync: {
-    supabaseUrl: defaultCloud.url,
-    supabaseAnonKey: defaultCloud.anonKey,
-    userEmail: null,
-    userId: null,
-    accessToken: null,
-    lastSyncedAt: null,
-    pendingDeletedPlaceIds: [],
-  },
   googleDrive: {
     webClientId: defaultGoogle.webClientId,
     androidClientId: defaultGoogle.androidClientId,
@@ -79,38 +57,6 @@ const settingsSlice = createSlice({
     setThemeMode(state, action: PayloadAction<ThemeMode>) {
       state.themeMode = action.payload;
     },
-    setCloudCredentials(
-      state,
-      action: PayloadAction<{ supabaseUrl: string; supabaseAnonKey: string }>,
-    ) {
-      state.cloudSync.supabaseUrl = action.payload.supabaseUrl.trim().replace(/\/+$/, '');
-      state.cloudSync.supabaseAnonKey = action.payload.supabaseAnonKey.trim();
-    },
-    setCloudSession(
-      state,
-      action: PayloadAction<{ email: string; userId: string; accessToken: string }>,
-    ) {
-      state.cloudSync.userEmail = action.payload.email;
-      state.cloudSync.userId = action.payload.userId;
-      state.cloudSync.accessToken = action.payload.accessToken;
-    },
-    setLastSyncedAt(state, action: PayloadAction<string>) {
-      state.cloudSync.lastSyncedAt = action.payload;
-    },
-    recordDeletedPlaceId(state, action: PayloadAction<string>) {
-      const list = state.cloudSync.pendingDeletedPlaceIds ?? [];
-      if (!list.includes(action.payload)) {
-        state.cloudSync.pendingDeletedPlaceIds = [...list, action.payload];
-      }
-    },
-    clearPendingDeletedPlaceIds(state) {
-      state.cloudSync.pendingDeletedPlaceIds = [];
-    },
-    clearCloudSession(state) {
-      state.cloudSync.userEmail = null;
-      state.cloudSync.userId = null;
-      state.cloudSync.accessToken = null;
-    },
     setAppLock(
       state,
       action: PayloadAction<{ lockEnabled: boolean; fallbackPin: string | null }>,
@@ -119,6 +65,20 @@ const settingsSlice = createSlice({
         lockEnabled: action.payload.lockEnabled,
         fallbackPin: action.payload.fallbackPin,
       };
+    },
+    hydrateSecureSession(
+      state,
+      action: PayloadAction<{ fallbackPin?: string | null; googleAccessToken?: string | null }>,
+    ) {
+      if (action.payload.fallbackPin !== undefined) {
+        state.security.fallbackPin = action.payload.fallbackPin;
+      }
+      if (action.payload.googleAccessToken !== undefined) {
+        if (!state.googleDrive) {
+          state.googleDrive = { ...initialState.googleDrive };
+        }
+        state.googleDrive.accessToken = action.payload.googleAccessToken;
+      }
     },
     setSavedSignatureSvg(state, action: PayloadAction<string | null>) {
       state.savedSignatureSvg = action.payload;
@@ -161,13 +121,8 @@ const settingsSlice = createSlice({
 export const {
   setMapApp,
   setThemeMode,
-  setCloudCredentials,
-  setCloudSession,
-  setLastSyncedAt,
-  recordDeletedPlaceId,
-  clearPendingDeletedPlaceIds,
-  clearCloudSession,
   setAppLock,
+  hydrateSecureSession,
   setSavedSignatureSvg,
   setGoogleClientIds,
   setGoogleDriveSession,

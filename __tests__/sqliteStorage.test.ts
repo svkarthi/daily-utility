@@ -67,13 +67,24 @@ async function verifyCrud<T extends { id: string; createdAt: string; updatedAt: 
   expect(await driver.loadAll()).toEqual([]);
 }
 
+// Simulate a pre-1.3 documents table before the shared database initializes.
+mockDatabase.exec(`
+  CREATE TABLE documents (
+    id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL,
+    notes TEXT, pages_json TEXT NOT NULL, is_favorite INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+`);
+mockDatabase.prepare('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+  .run('legacy-doc', 'Old document', 'work', null, '{bad json', 0, older, older);
+
 afterAll(() => mockDatabase.close());
 
 it('migrates valid legacy places and round-trips photos and visit history', async () => {
   expect(await placesDriver.loadAll()).toMatchObject([{
     id: 'legacy-place', name: 'Old library', category: 'other', visitCount: 0,
   }]);
-  expect(mockDatabase.prepare('PRAGMA user_version').get()).toMatchObject({ user_version: 1 });
+  expect(mockDatabase.prepare('PRAGMA user_version').get()).toMatchObject({ user_version: 2 });
   const original: SavedPlace = {
     ...dates, id: 'place', name: 'Library', address: 'Main Road', category: 'other',
     latitude: 13, longitude: 80, visitCount: 3, lastVisitedAt: older,
@@ -85,15 +96,6 @@ it('migrates valid legacy places and round-trips photos and visit history', asyn
 });
 
 it('upgrades older document tables and round-trips pages and OCR text', async () => {
-  mockDatabase.exec(`
-    CREATE TABLE documents (
-      id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL,
-      notes TEXT, pages_json TEXT NOT NULL, is_favorite INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-    );
-  `);
-  mockDatabase.prepare('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run('legacy-doc', 'Old document', 'work', null, '{bad json', 0, older, older);
   expect(await documentsDriver.loadAll()).toMatchObject([{
     id: 'legacy-doc', layout: 'standard', ocrText: undefined, pages: [],
   }]);

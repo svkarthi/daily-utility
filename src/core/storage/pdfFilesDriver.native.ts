@@ -1,5 +1,6 @@
-import * as SQLite from 'expo-sqlite';
+import type * as SQLite from 'expo-sqlite';
 
+import { getDatabase } from './database.native';
 import type {
   PdfAnnotation,
   PdfBookmark,
@@ -7,8 +8,6 @@ import type {
   SavedPdf,
 } from '../../features/pdfreader/types';
 import type { PdfFilesStorageDriver } from './types';
-
-const DB_NAME = 'daily_utility.db';
 
 type PdfRow = {
   id: string;
@@ -28,46 +27,9 @@ type PdfRow = {
   updated_at: string;
 };
 
-let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
-
-async function getDb(): Promise<SQLite.SQLiteDatabase> {
-  if (!dbPromise) {
-    dbPromise = initTable();
-  }
-  return dbPromise;
-}
-
-async function initTable(): Promise<SQLite.SQLiteDatabase> {
-  const db = await SQLite.openDatabaseAsync(DB_NAME);
-  await db.execAsync(`
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS pdf_files (
-      id TEXT PRIMARY KEY NOT NULL,
-      title TEXT NOT NULL,
-      file_name TEXT NOT NULL,
-      file_uri TEXT NOT NULL,
-      file_size_bytes INTEGER NOT NULL DEFAULT 0,
-      page_count INTEGER NOT NULL DEFAULT 0,
-      last_page INTEGER NOT NULL DEFAULT 1,
-      category TEXT NOT NULL DEFAULT 'other',
-      bookmarks_json TEXT NOT NULL DEFAULT '[]',
-      annotations_json TEXT NOT NULL DEFAULT '[]',
-      extracted_preview TEXT,
-      is_favorite INTEGER NOT NULL DEFAULT 0,
-      last_opened_at TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_pdf_files_category ON pdf_files(category);
-    CREATE INDEX IF NOT EXISTS idx_pdf_files_favorite ON pdf_files(is_favorite);
-    CREATE INDEX IF NOT EXISTS idx_pdf_files_opened ON pdf_files(last_opened_at DESC);
-  `);
-  return db;
-}
-
 function parseJsonArray<T>(raw: string): T[] {
   try {
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed) ? (parsed as T[]) : [];
   } catch {
     return [];
@@ -123,7 +85,7 @@ export const pdfFilesDriver: PdfFilesStorageDriver = {
   engine: 'sqlite',
 
   async loadAll(): Promise<SavedPdf[]> {
-    const db = await getDb();
+    const db = await getDatabase();
     const rows = await db.getAllAsync<PdfRow>(
       'SELECT * FROM pdf_files ORDER BY last_opened_at DESC',
     );
@@ -131,12 +93,12 @@ export const pdfFilesDriver: PdfFilesStorageDriver = {
   },
 
   async upsert(pdf: SavedPdf): Promise<void> {
-    const db = await getDb();
+    const db = await getDatabase();
     await upsertRow(db, pdf);
   },
 
   async upsertMany(pdfs: SavedPdf[]): Promise<void> {
-    const db = await getDb();
+    const db = await getDatabase();
     await db.withTransactionAsync(async () => {
       for (const pdf of pdfs) {
         await upsertRow(db, pdf);
@@ -145,12 +107,12 @@ export const pdfFilesDriver: PdfFilesStorageDriver = {
   },
 
   async remove(id: string): Promise<void> {
-    const db = await getDb();
+    const db = await getDatabase();
     await db.runAsync('DELETE FROM pdf_files WHERE id = ?', id);
   },
 
   async clear(): Promise<void> {
-    const db = await getDb();
+    const db = await getDatabase();
     await db.runAsync('DELETE FROM pdf_files');
   },
 };

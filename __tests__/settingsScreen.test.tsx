@@ -40,9 +40,12 @@ jest.mock('../src/core/security/biometricAuth', () => ({ canUseBiometricAuth: as
 jest.mock('../src/core/monitoring/sentry', () => ({
   captureError: (...args: unknown[]) => mockCapture(...args),
 }));
+jest.mock('../src/core/backup/fileAvailability', () => ({
+  isBackupFileAvailable: () => true,
+}));
 jest.mock('../src/core/sync/nativeGoogleSignIn', () => ({
   isNativeGoogleSignInSupported: () => mockNativeSupported(),
-  nativeGoogleSignIn: () => mockNativeSignIn(),
+  nativeGoogleSignIn: (webClientId?: string) => mockNativeSignIn(webClientId),
   nativeGoogleSignOut: jest.fn(),
 }));
 jest.mock('../src/core/sync/googleDriveBackup', () => ({
@@ -110,8 +113,13 @@ it('saves a native Google session and backs up the current PDF library', async (
   mockUpload.mockResolvedValue({ modifiedTime: '2026-12-01T00:00:00.000Z' });
   await showSettings(store);
   await fireEvent.press(screen.getByText('Sign in with Google'));
+  expect(mockNativeSignIn).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByPlaceholderText(/123456789-xxxx/), 'web.apps.googleusercontent.com');
+  await fireEvent.press(screen.getByText('Save Client IDs'));
+  await fireEvent.press(screen.getByText('Sign in with Google'));
+  expect(mockNativeSignIn).toHaveBeenCalledWith('web.apps.googleusercontent.com');
   expect(store.getState().settings.googleDrive.userEmail).toBe('test@example.com');
-  await fireEvent.press(screen.getByText('Back Up'));
+  await fireEvent.press(screen.getByText('Back Up Info'));
   const [token, json] = mockUpload.mock.calls[0];
   expect(token).toBe('fake-token');
   expect(JSON.parse(json)).toMatchObject({ pdfFiles: [{ id: 'guide' }] });
@@ -127,12 +135,12 @@ it('merges a restored PDF and clears an expired session on a subsequent restore'
   const pdf = pdfFiles(undefined, addPdfFile(file)).items[0];
   mockDownload.mockResolvedValueOnce(serializeSuiteBackup({ places: [], documents: [], snaps: [], pdfFiles: [pdf] }));
   await showSettings(store);
-  await fireEvent.press(screen.getByText('Restore'));
+  await fireEvent.press(screen.getByText('Restore Info'));
   expect(store.getState().pdfFiles.items.map((item) => item.id).sort()).toEqual(['existing', 'guide']);
 
   const error = new Error('Google session expired');
   mockDownload.mockRejectedValueOnce(error);
-  await fireEvent.press(screen.getByText('Restore'));
+  await fireEvent.press(screen.getByText('Restore Info'));
   expect(mockCapture).toHaveBeenCalledWith(error, 'googleDrive.restore');
   expect(store.getState().settings.googleDrive.accessToken).toBeNull();
   expect(screen.getByText('Sign in with Google')).toBeTruthy();

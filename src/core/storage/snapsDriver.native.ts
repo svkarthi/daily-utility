@@ -1,9 +1,8 @@
-import * as SQLite from 'expo-sqlite';
+import type * as SQLite from 'expo-sqlite';
 
+import { getDatabase } from './database.native';
 import type { SavedSnap, SnapCollection } from '../../features/snaps/types';
 import type { SnapsStorageDriver } from './types';
-
-const DB_NAME = 'daily_utility.db';
 
 type SnapRow = {
   id: string;
@@ -17,38 +16,6 @@ type SnapRow = {
   created_at: string;
   updated_at: string;
 };
-
-let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
-
-async function getDb(): Promise<SQLite.SQLiteDatabase> {
-  if (!dbPromise) {
-    dbPromise = initTable();
-  }
-  return dbPromise;
-}
-
-async function initTable(): Promise<SQLite.SQLiteDatabase> {
-  const db = await SQLite.openDatabaseAsync(DB_NAME);
-  await db.execAsync(`
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS snaps (
-      id TEXT PRIMARY KEY NOT NULL,
-      title TEXT NOT NULL,
-      collection TEXT NOT NULL,
-      image_uri TEXT NOT NULL,
-      caption TEXT,
-      tags_json TEXT NOT NULL DEFAULT '[]',
-      ocr_text TEXT,
-      is_favorite INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_snaps_collection ON snaps(collection);
-    CREATE INDEX IF NOT EXISTS idx_snaps_favorite ON snaps(is_favorite);
-    CREATE INDEX IF NOT EXISTS idx_snaps_updated ON snaps(updated_at DESC);
-  `);
-  return db;
-}
 
 function rowToSnap(row: SnapRow): SavedSnap {
   let tags: string[] = [];
@@ -95,18 +62,18 @@ export const snapsDriver: SnapsStorageDriver = {
   engine: 'sqlite',
 
   async loadAll(): Promise<SavedSnap[]> {
-    const db = await getDb();
+    const db = await getDatabase();
     const rows = await db.getAllAsync<SnapRow>('SELECT * FROM snaps ORDER BY created_at DESC');
     return rows.map(rowToSnap);
   },
 
   async upsert(snap: SavedSnap): Promise<void> {
-    const db = await getDb();
+    const db = await getDatabase();
     await upsertRow(db, snap);
   },
 
   async upsertMany(snaps: SavedSnap[]): Promise<void> {
-    const db = await getDb();
+    const db = await getDatabase();
     await db.withTransactionAsync(async () => {
       for (const snap of snaps) {
         await upsertRow(db, snap);
@@ -115,12 +82,12 @@ export const snapsDriver: SnapsStorageDriver = {
   },
 
   async remove(id: string): Promise<void> {
-    const db = await getDb();
+    const db = await getDatabase();
     await db.runAsync('DELETE FROM snaps WHERE id = ?', id);
   },
 
   async clear(): Promise<void> {
-    const db = await getDb();
+    const db = await getDatabase();
     await db.runAsync('DELETE FROM snaps');
   },
 };

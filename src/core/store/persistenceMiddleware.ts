@@ -49,7 +49,6 @@ import { pdfFilesDriver } from '../storage/pdfFilesDriver';
 import { placesDriver } from '../storage/placesDriver';
 import { snapsDriver } from '../storage/snapsDriver';
 import type { RootState } from './index';
-import { recordDeletedPlaceId } from './settingsSlice';
 
 export const persistenceMiddleware = createListenerMiddleware();
 
@@ -63,7 +62,7 @@ function extractTargetId(action: unknown): string | undefined {
   return undefined;
 }
 
-// --- Saved Places write-through + disk file cleanup + cloud tombstone ---
+// --- Saved Places write-through + disk file cleanup ---
 persistenceMiddleware.startListening({
   matcher: isAnyOf(addPlace, updatePlace, toggleFavorite, recordVisit),
   effect: async (action, api) => {
@@ -101,7 +100,6 @@ persistenceMiddleware.startListening({
       if (deleted?.photoUri) {
         deleteManagedFile(deleted.photoUri);
       }
-      api.dispatch(recordDeletedPlaceId(action.payload));
       await placesDriver.remove(action.payload);
     } catch (err) {
       captureError(err, 'sqlite.places.remove');
@@ -111,12 +109,8 @@ persistenceMiddleware.startListening({
 
 persistenceMiddleware.startListening({
   actionCreator: clearAllPlaces,
-  effect: async (_action, api) => {
+  effect: async () => {
     try {
-      const prev = api.getOriginalState() as RootState;
-      for (const p of prev.places.items) {
-        api.dispatch(recordDeletedPlaceId(p.id));
-      }
       clearManagedFolder('place-photos');
       await placesDriver.clear();
     } catch (err) {

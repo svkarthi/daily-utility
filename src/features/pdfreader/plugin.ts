@@ -12,6 +12,10 @@ export const pdfReaderPlugin: SubAppPlugin = {
   description: 'Read PDFs with Dark/Sepia mode, search, bookmarks, notes, merge & split',
   route: 'PdfReader',
 
+  getCount(state) {
+    return state.pdfFiles.items.length;
+  },
+
   getSummaryBadge(state) {
     const items = state.pdfFiles.items;
     if (items.length === 0) return 'Open any PDF';

@@ -10,15 +10,6 @@ const mockState: RootState = {
   settings: {
     mapApp: 'google',
     themeMode: 'system',
-    cloudSync: {
-      supabaseUrl: '',
-      supabaseAnonKey: '',
-      userEmail: null,
-      userId: null,
-      accessToken: null,
-      lastSyncedAt: null,
-      pendingDeletedPlaceIds: [],
-    },
     googleDrive: {
       webClientId: '',
       androidClientId: '',
@@ -130,6 +121,10 @@ describe('Sub-app plugin registry', () => {
     expect(scannerPlugin?.getSummaryBadge?.(mockState)).toBe('1 doc · 1 page');
     expect(snapsPlugin?.getSummaryBadge?.(mockState)).toBe('1 snap · 1 ★');
     expect(pdfPlugin?.getSummaryBadge?.(mockState)).toBe('1 PDF · 1 ★');
+    expect(placesPlugin?.getCount?.(mockState)).toBe(1);
+    expect(scannerPlugin?.getCount?.(mockState)).toBe(1);
+    expect(snapsPlugin?.getCount?.(mockState)).toBe(1);
+    expect(pdfPlugin?.getCount?.(mockState)).toBe(1);
 
     const actions = collectQuickActions();
     expect(actions.some((a) => a.id === 'places-save-now')).toBe(true);

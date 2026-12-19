@@ -8,7 +8,8 @@ import { importPdfFiles } from '../../features/pdfreader/store/pdfFilesSlice';
 import { importPlaces } from '../../features/places/store/placesSlice';
 import { importDocuments } from '../../features/scanner/store/documentsSlice';
 import { importSnaps } from '../../features/snaps/store/snapsSlice';
-import { parseSuiteBackup, serializeSuiteBackup } from '../backup/suiteBackup';
+import { isBackupFileAvailable } from '../backup/fileAvailability';
+import { filterBackupForAvailableFiles, parseSuiteBackup, serializeSuiteBackup } from '../backup/suiteBackup';
 import { captureError } from '../monitoring/sentry';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import {
@@ -112,9 +113,17 @@ export function GoogleDriveBackupCard() {
 
   const handleSignInPress = async () => {
     if (useNativeAndroidSignIn) {
+      if (!webId) {
+        setWebDraft(webId);
+        setAndroidDraft(androidId);
+        setIosDraft(iosId);
+        setConfigSheetOpen(true);
+        showToast('Add the Web Client ID to use Google Sign-In on Android', 'info');
+        return;
+      }
       setBusy('backup');
       try {
-        const res = await nativeGoogleSignIn();
+        const res = await nativeGoogleSignIn(webId);
         if (!res) {
           showToast('Google sign-in cancelled', 'info');
           return;
@@ -167,7 +176,7 @@ export function GoogleDriveBackupCard() {
       const ts = meta.modifiedTime || new Date().toISOString();
       dispatch(setGoogleLastBackedUpAt(ts));
       showToast(
-        `Backed up to Google Drive (${places.length} places · ${documents.length} docs · ${snaps.length} snaps · ${pdfFiles.length} PDFs)`,
+        `Backed up metadata (${places.length} places · ${documents.length} docs · ${snaps.length} snaps · ${pdfFiles.length} PDFs)`,
         'success',
       );
     } catch (err) {
@@ -190,7 +199,7 @@ export function GoogleDriveBackupCard() {
     setBusy('restore');
     try {
       const rawJson = await downloadSuiteBackupFromDrive(accessToken);
-      const parsed = parseSuiteBackup(rawJson);
+      const parsed = filterBackupForAvailableFiles(parseSuiteBackup(rawJson), isBackupFileAvailable);
       const total =
         parsed.places.length +
         parsed.documents.length +
@@ -202,12 +211,14 @@ export function GoogleDriveBackupCard() {
       if (parsed.snaps.length > 0) dispatch(importSnaps(parsed.snaps));
       if (parsed.pdfFiles.length > 0) dispatch(importPdfFiles(parsed.pdfFiles));
 
-      showToast(
+      const skipped = parsed.skippedCount;
+      const message =
         total > 0
-          ? `Restored ${parsed.places.length} places · ${parsed.documents.length} docs · ${parsed.snaps.length} snaps · ${parsed.pdfFiles.length} PDFs`
-          : 'Google Drive backup is empty',
-        'success',
-      );
+          ? `Restored ${parsed.places.length} places · ${parsed.documents.length} docs · ${parsed.snaps.length} snaps · ${parsed.pdfFiles.length} PDFs${skipped > 0 ? ` · ${skipped} skipped (files not in backup)` : ''}`
+          : skipped > 0
+            ? `Nothing restored — ${skipped} item${skipped === 1 ? '' : 's'} skipped (files not in backup)`
+            : 'Google Drive backup is empty';
+      showToast(message, total > 0 ? 'success' : 'info');
     } catch (err) {
       captureError(err, 'googleDrive.restore');
       const msg = err instanceof Error ? err.message : 'Google Drive restore failed';
@@ -240,7 +251,7 @@ export function GoogleDriveBackupCard() {
               <AppText size={12} color={colors.muted} numberOfLines={1}>
                 {isConnected
                   ? `${userEmail || 'Connected'}${lastBackedUpAt ? ` · ${new Date(lastBackedUpAt).toLocaleDateString()}` : ''}`
-                  : 'Private cloud backup'}
+                  : 'Metadata backup · files stay on device'}
               </AppText>
             </View>
           </View>
@@ -268,14 +279,14 @@ export function GoogleDriveBackupCard() {
         {isConnected ? (
           <View style={styles.actionRow}>
             <AppButton
-              label={busy === 'backup' ? 'Backing up…' : 'Back Up'}
+              label={busy === 'backup' ? 'Backing up…' : 'Back Up Info'}
               icon="cloud-upload-outline"
               disabled={busy !== null}
               onPress={() => void handleBackupNow()}
               style={styles.flex}
             />
             <AppButton
-              label={busy === 'restore' ? 'Restoring…' : 'Restore'}
+              label={busy === 'restore' ? 'Restoring…' : 'Restore Info'}
               icon="cloud-download-outline"
               variant="secondary"
               disabled={busy !== null}
@@ -296,12 +307,12 @@ export function GoogleDriveBackupCard() {
       <BottomSheetModal
         visible={configSheetOpen}
         title="Google Drive OAuth Setup"
-        subtitle="Create a free OAuth 2.0 Client ID in Google Cloud Console with the Google Drive API enabled, then paste it below (or set EXPO_PUBLIC_GOOGLE_*_CLIENT_ID)."
+        subtitle="Create free OAuth 2.0 Client IDs in Google Cloud Console with the Google Drive API enabled, then paste them below (or set EXPO_PUBLIC_GOOGLE_*_CLIENT_ID)."
         onClose={() => setConfigSheetOpen(false)}
       >
         <View style={styles.field}>
           <AppText size={12} bold color={colors.primaryDark}>
-            Web Client ID (for Web & fallback)
+            Web Client ID (required — Android native & Web)
           </AppText>
           <TextInput
             value={webDraft}
@@ -318,7 +329,7 @@ export function GoogleDriveBackupCard() {
 
         <View style={styles.field}>
           <AppText size={12} bold color={colors.primaryDark}>
-            Android Client ID (optional, for APK/Play Store)
+            Android Client ID (optional — fallback)
           </AppText>
           <TextInput
             value={androidDraft}

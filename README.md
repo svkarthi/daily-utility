@@ -25,12 +25,11 @@ A modular, commercial-grade React Native (Expo + TypeScript) suite of everyday m
   * **Smart Collections & `#tags`:** Organize UPI payment proofs, tickets/PNRs, Wi-Fi codes, shopping finds, and ideas with favorites and popular tag pills
   * **Offline OCR Search:** Extract text inside screenshots (UTR numbers, PNRs, passwords) with 1-tap Copy and cross-app **Home Universal Search**
 * **Production-Grade Persistence, Security & Optional Sync:**
-  * **Biometric & PIN App Lock:** Optional Fingerprint / Face ID + 4-digit backup PIN lock (`expo-local-authentication`) protecting sensitive scans, screenshots, and places
-  * **SQLite (`expo-sqlite`)** on Android & iOS with WAL mode, indexes, automatic schema migrations, and automatic disk image cleanup on delete/clear; **Browser Storage** adapter on Web
-  * **Full-Suite JSON Backup & Validated Restore** (`places` + `documents` + `snaps`) in Settings
+  * **Biometric & PIN App Lock:** Optional Fingerprint / Face ID + 4-digit backup PIN lock (`expo-local-authentication`) with credentials stored in OS SecureStore (`expo-secure-store`) on Android/iOS
+  * **SQLite (`expo-sqlite`)** on Android & iOS with WAL mode, shared connection, indexes, automatic schema migrations, and automatic disk image cleanup on delete/clear; **Browser Storage** adapter on Web
+  * **JSON Metadata Backup & Validated Restore** (`places` + `documents` + `snaps` + `pdfFiles` info — binary files stay on device) in Settings
   * **Full-Screen Zoomable Lightbox** (`1× / 2× / 3×` zoom + double-tap) across scanned pages, screenshots, and landmark photos
-  * **Google Drive Private Backup (Free):** 1-tap Sign in with Google (`expo-auth-session`) backing up and restoring your entire suite (`places`, `documents`, `snaps`) inside your own private hidden Google Drive `appDataFolder` — \$0 forever
-  * **Optional Supabase Cloud Sync** (Last-Write-Wins merge + delete tombstones + ready-to-apply `supabase/schema.sql` with RLS)
+  * **Google Drive Private Metadata Backup (Free):** 1-tap Sign in with Google (native Play Services on Android, `expo-auth-session` on Web) backing up and restoring library metadata inside your own private hidden Google Drive `appDataFolder` — binary scans, snaps, and PDFs stay on device (items whose files are missing are skipped safely on restore)
 * **Android Home Screen Widget & Deep Links:**
   * Custom `dailyutility://places/save` deep link + Expo Config Plugin (`plugins/withQuickPinWidget.js`) generating a native Android **"Pin Current Spot"** widget on prebuild.
 * **Observability:** React `ErrorBoundary` + `@sentry/react-native` hook (activates when `EXPO_PUBLIC_SENTRY_DSN` is provided).

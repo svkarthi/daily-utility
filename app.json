@@ -3,7 +3,7 @@
     "name": "Daily Utility",
     "slug": "daily-utility",
     "scheme": "dailyutility",
-    "version": "2.2.12",
+    "version": "2.2.13",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "splash": {
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.svkarthi.dailyutility",
-      "versionCode": 42,
+      "versionCode": 43,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -86,6 +86,7 @@
       ],
       "@react-native-google-signin/google-signin",
       "expo-status-bar",
+      "expo-secure-store",
       "./plugins/withQuickPinWidget",
       "./plugins/withSystemScreenshot",
       "./plugins/withPdfOpenWith",

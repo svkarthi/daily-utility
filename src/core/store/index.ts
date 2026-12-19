@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { combineReducers, configureStore } from '@reduxjs/toolkit';
 import {
+  createTransform,
   FLUSH,
   PAUSE,
   PERSIST,
@@ -16,12 +17,13 @@ import places, { hydratePlaces } from '../../features/places/store/placesSlice';
 import documents, { hydrateDocuments } from '../../features/scanner/store/documentsSlice';
 import snaps, { hydrateSnaps } from '../../features/snaps/store/snapsSlice';
 import { captureError } from '../monitoring/sentry';
+import { secureSessionMiddleware } from '../security/secureSessionMiddleware';
 import { documentsDriver } from '../storage/documentsDriver';
 import { pdfFilesDriver } from '../storage/pdfFilesDriver';
 import { placesDriver } from '../storage/placesDriver';
 import { snapsDriver } from '../storage/snapsDriver';
 import { persistenceMiddleware } from './persistenceMiddleware';
-import settings from './settingsSlice';
+import settings, { type SettingsState } from './settingsSlice';
 
 export const rootReducer = combineReducers({
   settings,
@@ -31,12 +33,28 @@ export const rootReducer = combineReducers({
   pdfFiles,
 });
 
-const persistedReducer = persistReducer(
+// Older builds persisted the App Lock PIN and Google Drive access token in
+// AsyncStorage. Keep the in-memory fields for UI compatibility, but strip the
+// secrets from everything written to disk (values now live in SecureStore).
+const settingsPersistTransform = createTransform<SettingsState, SettingsState>(
+  (inbound) => ({
+    mapApp: inbound.mapApp,
+    themeMode: inbound.themeMode,
+    googleDrive: { ...inbound.googleDrive, accessToken: null },
+    security: { ...inbound.security, fallbackPin: null },
+    savedSignatureSvg: inbound.savedSignatureSvg,
+  }),
+  (outbound) => outbound,
+  { whitelist: ['settings'] },
+);
+
+const persistedReducer = persistReducer<RootState>(
   {
     key: 'daily-utility-settings',
     version: 2,
     storage: AsyncStorage,
     whitelist: ['settings'],
+    transforms: [settingsPersistTransform],
   },
   rootReducer,
 );
@@ -48,7 +66,7 @@ export const store = configureStore({
       serializableCheck: {
         ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER],
       },
-    }).prepend(persistenceMiddleware.middleware),
+    }).prepend(persistenceMiddleware.middleware, secureSessionMiddleware.middleware),
 });
 
 export const persistor = persistStore(store);

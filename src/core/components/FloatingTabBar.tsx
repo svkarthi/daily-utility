@@ -30,7 +30,7 @@ type FloatingTabBarProps = {
 
 /**
  * Detached floating pill bottom navigation bar (Adani OneApp Light / District Dark).
- * Gives 1-tap switching across Home and all 4 utility sub-apps.
+ * Gives 1-tap switching across Home and the main utility sub-apps.
  */
 export function FloatingTabBar({ activeTab, onSelect }: FloatingTabBarProps) {
   const { colors, isDark } = useTheme();

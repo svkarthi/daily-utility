@@ -431,7 +431,7 @@ it('searches across all four libraries from Home and navigates to the matching r
   await fireEvent.press(screen.getByRole('button', { name: /Saved Places/ }));
   expect(mockNavigate).toHaveBeenCalledWith('Places');
 
-  const search = screen.getByPlaceholderText('Search places, docs, snaps, PDFs...');
+  const search = screen.getByPlaceholderText('Search your saved items...');
   await fireEvent.changeText(search, 'paris');
   expect(screen.getByText('RESULTS (4)')).toBeTruthy();
   for (const [title, route, params] of [

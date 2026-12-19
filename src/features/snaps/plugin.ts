@@ -12,6 +12,10 @@ export const snapsPlugin: SubAppPlugin = {
   description: 'Organize screenshots & photos in collections with #tags & offline OCR search',
   route: 'Snaps',
 
+  getCount(state) {
+    return state.snaps.items.length;
+  },
+
   getSummaryBadge(state) {
     const items = state.snaps.items;
     if (items.length === 0) return 'Save screenshots';

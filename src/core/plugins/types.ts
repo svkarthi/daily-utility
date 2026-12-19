@@ -2,12 +2,11 @@ import type { IconName } from '@core/components/ui';
 import type { RootStackParamList } from '@core/navigation/types';
 import type { RootState } from '@core/store';
 
-export type PluginRouteTarget =
-  | { route: 'Places'; params?: RootStackParamList['Places'] }
-  | { route: 'Scanner'; params?: RootStackParamList['Scanner'] }
-  | { route: 'Snaps'; params?: RootStackParamList['Snaps'] }
-  | { route: 'PdfReader'; params?: RootStackParamList['PdfReader'] }
-  | { route: 'Settings' };
+export type PluginRootRoute = Exclude<keyof RootStackParamList, 'Home'>;
+
+export type PluginRouteTarget = {
+  [K in PluginRootRoute]: { route: K; params?: RootStackParamList[K] };
+}[PluginRootRoute];
 
 export type PluginQuickAction = {
   id: string;
@@ -54,6 +53,7 @@ export type SubAppPlugin = {
   description: string;
   /** Root route to open, or `null` while the sub-app is not built yet. */
   route: Exclude<keyof RootStackParamList, 'Home' | 'Settings'> | null;
+  getCount?: (state: RootState) => number;
   getSummaryBadge?: (state: RootState) => string | null;
   getQuickActions?: () => PluginQuickAction[];
   getRecentActivity?: (state: RootState, limit: number) => PluginActivityItem[];

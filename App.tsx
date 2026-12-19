@@ -4,7 +4,7 @@ import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-san
 import { PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans/700Bold';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -16,6 +16,8 @@ import { ErrorBoundary } from './src/core/monitoring/ErrorBoundary';
 import { initMonitoring } from './src/core/monitoring/sentry';
 import RootNavigator from './src/core/navigation/RootNavigator';
 import { AppLockGate } from './src/core/security/AppLockGate';
+import { restoreSecureSession } from './src/core/security/secureSession';
+import { useAppDispatch } from './src/core/store/hooks';
 import { bootstrapLocalDatabases, persistor, store } from './src/core/store';
 import { colors, ThemeProvider, useTheme } from './src/core/theme';
 
@@ -26,6 +28,24 @@ const Loading = (
     <ActivityIndicator color={colors.primary} size="large" />
   </View>
 );
+
+function SecureBootstrap({ children }: { children: ReactNode }) {
+  const dispatch = useAppDispatch();
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void restoreSecureSession(() => store.getState(), dispatch).finally(() => {
+      if (!cancelled) setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dispatch]);
+
+  if (!ready) return Loading;
+  return <>{children}</>;
+}
 
 function AppShell() {
   const { colors: palette } = useTheme();
@@ -75,9 +95,11 @@ export default function App() {
     <ErrorBoundary>
       <Provider store={store}>
         <PersistGate loading={Loading} persistor={persistor}>
-          <ThemeProvider>
-            <AppShell />
-          </ThemeProvider>
+          <SecureBootstrap>
+            <ThemeProvider>
+              <AppShell />
+            </ThemeProvider>
+          </SecureBootstrap>
         </PersistGate>
       </Provider>
     </ErrorBoundary>

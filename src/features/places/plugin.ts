@@ -12,6 +12,10 @@ export const placesPlugin: SubAppPlugin = {
   description: 'Pin your current GPS spot with map preview, photos & 1-tap navigation',
   route: 'Places',
 
+  getCount(state) {
+    return state.places.items.length;
+  },
+
   getSummaryBadge(state) {
     const count = state.places.items.length;
     if (count === 0) return 'Tap to pin a spot';

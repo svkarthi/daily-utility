@@ -234,3 +234,42 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
 
   return { places, documents, snaps, pdfFiles, skippedCount };
 }
+
+/**
+ * Google Drive backups store library metadata and local file URIs, not the
+ * binary scans/snaps/PDFs. Drop items whose required files are unavailable on
+ * this device and strip missing optional photos so restored libraries never
+ * show broken attachments.
+ */
+export function filterBackupForAvailableFiles(
+  parsed: ParsedSuiteBackup,
+  isAvailable: (uri: string) => boolean,
+): ParsedSuiteBackup {
+  let skippedCount = parsed.skippedCount;
+
+  const places = parsed.places.map((place) => {
+    if (!place.photoUri || isAvailable(place.photoUri)) return place;
+    const { photoUri: _missingPhoto, ...rest } = place;
+    return rest;
+  });
+
+  const documents = parsed.documents.filter((doc) => {
+    const keep = doc.pages.every((page) => isAvailable(page.uri));
+    if (!keep) skippedCount++;
+    return keep;
+  });
+
+  const snaps = parsed.snaps.filter((snap) => {
+    const keep = isAvailable(snap.imageUri);
+    if (!keep) skippedCount++;
+    return keep;
+  });
+
+  const pdfFiles = parsed.pdfFiles.filter((pdf) => {
+    const keep = isAvailable(pdf.fileUri);
+    if (!keep) skippedCount++;
+    return keep;
+  });
+
+  return { places, documents, snaps, pdfFiles, skippedCount };
+}
