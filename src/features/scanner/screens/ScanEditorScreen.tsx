@@ -80,7 +80,7 @@ export default function ScanEditorScreen() {
   const [category, setCategory] = useState<DocCategory>(
     existing?.category ?? (initialLayout === 'idCard' ? 'ids' : 'receipts'),
   );
-  const [notes, setNotes] = useState(existing?.notes ?? '');
+  const notes = existing?.notes ?? '';
   const [ocrText, setOcrText] = useState(existing?.ocrText ?? '');
   const [pages, setPages] = useState<ScannedPage[]>(existing?.pages ?? []);
   const [selectedIdx, setSelectedIdx] = useState(0);

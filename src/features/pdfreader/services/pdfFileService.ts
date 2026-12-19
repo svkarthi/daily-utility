@@ -378,7 +378,7 @@ export async function signOrStampExistingPdf(
 
   const pageIdx = Math.max(0, Math.min(pages.length - 1, options.page1Based - 1));
   const targetPage = pages[pageIdx];
-  const { width: pageW, height: pageH } = targetPage.getSize();
+  const { width: pageW } = targetPage.getSize();
 
   if (options.signatureSvg) {
     const vbMatch = options.signatureSvg.match(/viewBox="0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)"/);

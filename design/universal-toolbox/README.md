@@ -1,5 +1,5 @@
-# Daily Utility app icon
+# Archived three-tile toolbox icon
 
-The approved three-tile artwork is `concept.png`. Run `node design/universal-toolbox/build.cjs` from the repository root after `npm ci` to regenerate the Expo, Android, splash, Play Store and web PNGs. The themed silhouette is tailored to this artwork.
+`concept.png` is the artwork for the three-tile design. `preview.png` shows simulated launcher masks, the themed silhouette, splash and small sizes. `comparison.png` records the design review.
 
-`preview.png` shows simulated launcher masks, the themed silhouette, splash and small sizes. `comparison.png` is the earlier design review.
+The [current app icon](../../assets/icon.png) uses the four-tile artwork. This historical generator writes the three-tile assets to the checkout it runs from. Use a separate checkout to reproduce that design.

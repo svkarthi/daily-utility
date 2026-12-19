@@ -45,7 +45,6 @@ export default function DocumentDetailScreen() {
   const [exporting, setExporting] = useState(false);
   const [openingPdfReader, setOpeningPdfReader] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
-  const [ocrStatus, setOcrStatus] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [lightboxSelection, setLightboxSelection] = useState<{ index: number; zoom: PreviewZoom } | null>(null);
 
@@ -146,9 +145,8 @@ export default function DocumentDetailScreen() {
 
   const handleRunOcr = async () => {
     setOcrBusy(true);
-    setOcrStatus('Starting offline OCR...');
     try {
-      const text = await extractTextFromPages(doc.pages, (_pct, status) => setOcrStatus(status));
+      const text = await extractTextFromPages(doc.pages);
       if (!text) {
         showToast('No readable text detected on these pages', 'info');
       } else {
@@ -159,7 +157,6 @@ export default function DocumentDetailScreen() {
       showToast(err instanceof Error ? err.message : 'OCR failed', 'error');
     } finally {
       setOcrBusy(false);
-      setOcrStatus('');
     }
   };
 

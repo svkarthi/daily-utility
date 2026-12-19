@@ -33,7 +33,6 @@ export default function SnapDetailScreen() {
   );
 
   const [ocrBusy, setOcrBusy] = useState(false);
-  const [ocrStatus, setOcrStatus] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [lightboxZoom, setLightboxZoom] = useState<PreviewZoom | null>(null);
 
@@ -61,9 +60,8 @@ export default function SnapDetailScreen() {
 
   const handleRunOcr = async () => {
     setOcrBusy(true);
-    setOcrStatus('Reading text...');
     try {
-      const text = await extractTextFromSnap(snap.imageUri, (_p, st) => setOcrStatus(st));
+      const text = await extractTextFromSnap(snap.imageUri);
       if (!text) {
         showToast('No readable text detected in this screenshot', 'info');
       } else {
@@ -74,7 +72,6 @@ export default function SnapDetailScreen() {
       showToast(err instanceof Error ? err.message : 'OCR failed', 'error');
     } finally {
       setOcrBusy(false);
-      setOcrStatus('');
     }
   };
 

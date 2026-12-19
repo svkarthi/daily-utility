@@ -1,6 +1,6 @@
 # Toolbox app icon
 
-> Archived five-tile design. Use [the current three-tile generator](../universal-toolbox/README.md) for releases. Running the old generator below replaces the current icons.
+> Archived five-tile design. The [current app icon](../../assets/icon.png) uses the four-tile artwork. Generate these historical assets in a temporary output directory.
 
 Brand icon built from the "Daily Utilities Toolbox" illustration (`source.png`,
 the deep-violet render, originally `img2.png`).
@@ -9,7 +9,8 @@ the deep-violet render, originally `img2.png`).
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install pillow numpy scipy
-.venv/bin/python design/toolbox-icon/build_assets.py design/toolbox-icon/source.png
+archive_output="$(mktemp -d)"
+.venv/bin/python design/toolbox-icon/build_assets.py design/toolbox-icon/source.png --repo-root "$archive_output"
 ```
 
 Outputs:
@@ -48,8 +49,8 @@ into visual noise. The script builds a **compact master** used by every icon slo
 The lighter violet variant can be used instead with no script changes:
 
 ```bash
-cp /path/to/img1.png design/toolbox-icon/source.png
-.venv/bin/python design/toolbox-icon/build_assets.py design/toolbox-icon/source.png
+archive_output="$(mktemp -d)"
+.venv/bin/python design/toolbox-icon/build_assets.py /path/to/img1.png --repo-root "$archive_output"
 ```
 
 ## What the source step handles

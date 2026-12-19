@@ -159,10 +159,6 @@ export default function PdfLibraryScreen() {
     [pdfs, query, selectedCategory, sortBy],
   );
 
-  const totalBookmarks = useMemo(
-    () => pdfs.reduce((sum, p) => sum + p.bookmarks.length, 0),
-    [pdfs],
-  );
   const starredCount = useMemo(() => pdfs.filter((p) => p.isFavorite).length, [pdfs]);
 
   const toggleMergePick = (id: string) => {
