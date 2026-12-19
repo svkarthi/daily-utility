@@ -78,6 +78,10 @@ jest.mock('@core/theme', () => ({
   radius: { sm: 6, md: 10, lg: 16, pill: 30 },
 }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: (text: string) => mockClipboard(text) }));
+jest.mock('react-native-gesture-handler', () => ({
+  PinchGestureHandler: require('react-native').View,
+  State: { BEGAN: 2, ACTIVE: 4, END: 5 },
+}));
 jest.mock('../src/core/components/ImageLightboxModal', () => ({ ImageLightboxModal: () => null }));
 jest.mock('../src/features/scanner/services/imageExportService', () => ({
   exportPageAsImage: (...args: unknown[]) => mockPageShare(...args),

@@ -16,7 +16,7 @@ import {
 
 import { useToast } from '@core/components/ToastProvider';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
-import { ZoomablePreview } from '@core/components/ZoomablePreview';
+import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { setSavedSignatureSvg } from '@core/store/settingsSlice';
@@ -85,7 +85,7 @@ export default function ScanEditorScreen() {
   const [pages, setPages] = useState<ScannedPage[]>(existing?.pages ?? []);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState<PreviewZoom | null>(null);
   const [markupOpen, setMarkupOpen] = useState(false);
   const [ocrRunning, setOcrRunning] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
@@ -324,7 +324,7 @@ export default function ScanEditorScreen() {
 
           {activePage ? (
             <>
-              <ZoomablePreview label="Zoom scanned page" onPress={() => setPreviewOpen(true)}>
+              <ZoomablePreview label="Zoom scanned page" onOpen={setPreviewZoom}>
                 <PagePreviewImage
                   uri={activePage.uri}
                   filter={activePage.filter}
@@ -602,8 +602,9 @@ export default function ScanEditorScreen() {
         </View>
       </ScrollView>
 
-      {previewOpen && pages.length > 0 && (
+      {previewZoom && pages.length > 0 && (
         <ImageLightboxModal
+          keepZoomBetweenImages
           visible
           title="Scanned pages"
           images={pages.map((page) => ({ uri: page.uri }))}
@@ -611,7 +612,8 @@ export default function ScanEditorScreen() {
           renderImage={(pageIndex, size) => (
             <PagePreviewImage {...pages[pageIndex]} height={size.height} frameWidth={size.width} />
           )}
-          onClose={() => setPreviewOpen(false)}
+          initialZoom={previewZoom}
+          onClose={() => setPreviewZoom(null)}
         />
       )}
 

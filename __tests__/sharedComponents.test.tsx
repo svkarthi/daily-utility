@@ -3,6 +3,7 @@ import { Animated, Platform, Text } from 'react-native';
 
 import { FloatingTabBar } from '../src/core/components/FloatingTabBar';
 import { ImageLightboxModal } from '../src/core/components/ImageLightboxModal';
+import { ZoomablePreview } from '../src/core/components/ZoomablePreview';
 import { ToastProvider, useToast } from '../src/core/components/ToastProvider';
 import MapPinPreview from '../src/features/places/components/MapPinPreview';
 
@@ -24,8 +25,9 @@ jest.mock('react-native-gesture-handler', () => {
   return {
     GestureHandlerRootView: View,
     LegacyScrollView: ScrollView,
-    PinchGestureHandler: View,
-    State: { BEGAN: 2, ACTIVE: 4 },
+    PinchGestureHandler: ({ children, ...props }: { children: React.ReactNode }) =>
+      require('react').createElement(View, { ...props, testID: 'native-pinch' }, children),
+    State: { BEGAN: 2, ACTIVE: 4, END: 5, CANCELLED: 3, FAILED: 1 },
   };
 });
 jest.mock('expo-haptics', () => ({ selectionAsync: () => mockHaptic() }));
@@ -82,6 +84,40 @@ it('clamps the initial lightbox page, resets zoom when changing pages, and close
   expect(onClose).toHaveBeenCalledTimes(1);
   await view.rerender(<ImageLightboxModal visible images={[]} onClose={onClose} />);
   expect(screen.queryByText('Front')).toBeNull();
+});
+
+it('opens a preview at the pinch scale without a separate tap', async () => {
+  const onOpen = jest.fn();
+  await render(<ZoomablePreview label="Zoom preview" onOpen={onOpen}><Text>Preview</Text></ZoomablePreview>);
+  await fireEvent(screen.getByRole('button', { name: 'Zoom preview' }), 'layout', {
+    nativeEvent: { layout: { width: 200, height: 100 } },
+  });
+  const gesture = screen.getByTestId('native-pinch');
+  await fireEvent(gesture, 'handlerStateChange', { nativeEvent: { state: 2 } });
+  await fireEvent(gesture, 'gestureEvent', { nativeEvent: { scale: 1.8, focalX: 70, focalY: 40 } });
+  expect(onOpen).not.toHaveBeenCalled();
+  await fireEvent(gesture, 'handlerStateChange', { nativeEvent: { state: 5, scale: 1.8 } });
+  expect(onOpen).toHaveBeenCalledWith({ scale: 1.8, x: 0.35, y: 0.4 });
+});
+
+it('keeps the initial pinch zoom when switching scanned pages', async () => {
+  const images = [{ uri: 'file:///front.jpg' }, { uri: 'file:///back.jpg' }];
+  const view = await render(
+    <ImageLightboxModal
+      visible
+      images={images}
+      initialZoom={{ scale: 2.5, x: 0.25, y: 0.75 }}
+      keepZoomBetweenImages
+      onClose={jest.fn()}
+    />,
+  );
+  const previewWidth = () => view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width;
+  const zoomedWidth = previewWidth();
+  await fireEvent.press(screen.getByText('Next'));
+  expect(screen.getByText('2 / 2')).toBeTruthy();
+  expect(previewWidth()).toBe(zoomedWidth);
+  await fireEvent.press(screen.getByRole('button', { name: 'Reset zoom to fit' }));
+  expect(previewWidth()).toBe(zoomedWidth / 2.5);
 });
 
 function ToastActions() {

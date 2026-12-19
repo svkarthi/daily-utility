@@ -16,7 +16,7 @@ import {
 
 import { useToast } from '@core/components/ToastProvider';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
-import { ZoomablePreview } from '@core/components/ZoomablePreview';
+import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
@@ -56,7 +56,7 @@ export default function SaveSnapScreen() {
     editingId ? s.snaps.items.find((item) => item.id === editingId) : undefined,
   );
 
-  const [photoZoomIndex, setPhotoZoomIndex] = useState<number | null>(null);
+  const [photoZoomSelection, setPhotoZoomSelection] = useState<{ index: number; zoom: PreviewZoom } | null>(null);
   const [imageUris, setImageUris] = useState<string[]>(
     existing ? [existing.imageUri] : incomingUris,
   );
@@ -214,7 +214,7 @@ export default function SaveSnapScreen() {
           {imageUris.length === 1 ? (
             <ZoomablePreview
               label="Open screenshot or photo to zoom"
-              onPress={() => setPhotoZoomIndex(0)}
+              onOpen={(zoom) => setPhotoZoomSelection({ index: 0, zoom })}
               style={[
                 styles.heroFrame,
                 { backgroundColor: colors.surface, borderColor: colors.border },
@@ -232,7 +232,7 @@ export default function SaveSnapScreen() {
                 <ZoomablePreview
                   key={`${uri}-${idx}`}
                   label={`Zoom image ${idx + 1}`}
-                  onPress={() => setPhotoZoomIndex(idx)}
+                  onOpen={(zoom) => setPhotoZoomSelection({ index: idx, zoom })}
                   compact
                 >
                   <Image source={{ uri }} style={[styles.multiThumb, { borderColor: colors.border }]} />
@@ -369,13 +369,14 @@ export default function SaveSnapScreen() {
           ) : null}
         </Card>
       </ScrollView>
-      {photoZoomIndex !== null && (
+      {photoZoomSelection !== null && (
         <ImageLightboxModal
           visible
           title="Screenshots and photos"
           images={imageUris.map((uri) => ({ uri }))}
-          initialIndex={photoZoomIndex}
-          onClose={() => setPhotoZoomIndex(null)}
+          initialIndex={photoZoomSelection.index}
+          initialZoom={photoZoomSelection.zoom}
+          onClose={() => setPhotoZoomSelection(null)}
         />
       )}
 

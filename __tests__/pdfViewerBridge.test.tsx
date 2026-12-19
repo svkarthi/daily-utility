@@ -66,9 +66,10 @@ it('waits for the PDF engine, then loads the saved page and sends reader control
   ]);
 });
 
-it('exposes page, search, password, and error messages from the renderer', async () => {
+it('exposes page, zoom, search, password, and error messages from the renderer', async () => {
   const onLoaded = jest.fn();
   const onPageChanged = jest.fn();
+  const onZoomChanged = jest.fn();
   const onSearchResult = jest.fn();
   const onPageText = jest.fn();
   const onPasswordRequired = jest.fn();
@@ -76,7 +77,7 @@ it('exposes page, search, password, and error messages from the renderer', async
   await render(
     <PdfJsCanvasViewer
       base64="pdf" theme="light" viewMode="continuous" zoom={1}
-      onLoaded={onLoaded} onPageChanged={onPageChanged} onSearchResult={onSearchResult}
+      onLoaded={onLoaded} onPageChanged={onPageChanged} onZoomChanged={onZoomChanged} onSearchResult={onSearchResult}
       onPageText={onPageText} onPasswordRequired={onPasswordRequired} onError={onError}
     />,
   );
@@ -85,12 +86,16 @@ it('exposes page, search, password, and error messages from the renderer', async
   const outline = [{ title: 'Start', page: 2, depth: 0 }];
   await receive({ type: 'loaded', totalPages: 10, page: 2, outline, extractedPreview: 'Preview' });
   await receive({ type: 'pageChanged', page: 4, totalPages: 10 });
+  await receive({ type: 'zoomChanged', scale: 1.75 });
+  await receive({ type: 'zoomChanged', scale: 99 });
   await receive({ type: 'searchResult', totalMatches: 2, currentIndex: 1, pages: [3, 6] });
   await receive({ type: 'pageText', page: 3, text: 'Booking reference' });
   await receive({ type: 'passwordRequired', incorrect: true });
   await receive({ type: 'error', message: 'Invalid PDF' });
   expect(onLoaded).toHaveBeenCalledWith({ totalPages: 10, page: 2, outline, extractedPreview: 'Preview' });
   expect(onPageChanged).toHaveBeenCalledWith(4, 10);
+  expect(onZoomChanged).toHaveBeenCalledTimes(1);
+  expect(onZoomChanged).toHaveBeenCalledWith(1.75);
   expect(onSearchResult).toHaveBeenCalledWith({ totalMatches: 2, currentIndex: 1, pages: [3, 6] });
   expect(onPageText).toHaveBeenCalledWith(3, 'Booking reference');
   expect(onPasswordRequired).toHaveBeenCalledWith(true);

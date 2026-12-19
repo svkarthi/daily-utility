@@ -9,7 +9,7 @@ import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-
 import { ActionStrip } from '@core/components/ActionStrip';
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
-import { ZoomablePreview } from '@core/components/ZoomablePreview';
+import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -37,7 +37,7 @@ export default function PlaceDetailScreen() {
   const place = useAppSelector((s) => s.places.items.find((p) => p.id === route.params.placeId));
   const mapApp = useAppSelector((s) => s.settings.mapApp);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxZoom, setLightboxZoom] = useState<PreviewZoom | null>(null);
 
   if (!place) {
     return (
@@ -87,7 +87,7 @@ export default function PlaceDetailScreen() {
       ]}
     >
       {place.photoUri ? (
-        <ZoomablePreview label="Open landmark photo to zoom" onPress={() => setLightboxOpen(true)}>
+        <ZoomablePreview label="Open landmark photo to zoom" onOpen={setLightboxZoom}>
           <Image source={{ uri: place.photoUri }} style={styles.heroPhoto} />
         </ZoomablePreview>
       ) : null}
@@ -240,10 +240,11 @@ export default function PlaceDetailScreen() {
 
       {place.photoUri ? (
         <ImageLightboxModal
-          visible={lightboxOpen}
+          visible={lightboxZoom !== null}
           title={place.name}
           images={[{ uri: place.photoUri, label: 'Landmark / Gate Photo' }]}
-          onClose={() => setLightboxOpen(false)}
+          initialZoom={lightboxZoom ?? undefined}
+        onClose={() => setLightboxZoom(null)}
         />
       ) : null}
 

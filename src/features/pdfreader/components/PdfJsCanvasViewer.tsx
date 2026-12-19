@@ -35,6 +35,7 @@ type PdfJsCanvasViewerProps = {
     outline: PdfOutlineItem[];
     extractedPreview?: string;
   }) => void;
+  onZoomChanged?: (scale: number) => void;
   onPageChanged?: (page: number, totalPages: number) => void;
   onSearchResult?: (res: {
     totalMatches: number;
@@ -55,6 +56,7 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
       viewMode,
       zoom,
       onLoaded,
+      onZoomChanged,
       onPageChanged,
       onSearchResult,
       onPageText,
@@ -105,6 +107,11 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
                 typeof msg.extractedPreview === 'string' ? msg.extractedPreview : undefined,
             });
             break;
+          case 'zoomChanged':
+            if (Number.isFinite(msg.scale) && msg.scale >= 0.6 && msg.scale <= 3) {
+              onZoomChanged?.(msg.scale);
+            }
+            break;
           case 'pageChanged':
             onPageChanged?.(Number(msg.page) || 1, Number(msg.totalPages) || 1);
             break;
@@ -133,7 +140,7 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
     useEffect(() => {
       if (Platform.OS !== 'web' || typeof window === 'undefined') return;
       const listener = (event: MessageEvent) => {
-        if (typeof event.data === 'string') {
+        if (event.source === iframeRef.current?.contentWindow && typeof event.data === 'string') {
           handleIncomingMessage(event.data);
         }
       };

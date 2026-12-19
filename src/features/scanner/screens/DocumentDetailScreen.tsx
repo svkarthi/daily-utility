@@ -9,7 +9,7 @@ import { Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-
 import { ActionStrip } from '@core/components/ActionStrip';
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
-import { ZoomablePreview } from '@core/components/ZoomablePreview';
+import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import type { RootStackParamList } from '@core/navigation/types';
@@ -47,7 +47,7 @@ export default function DocumentDetailScreen() {
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [lightboxSelection, setLightboxSelection] = useState<{ index: number; zoom: PreviewZoom } | null>(null);
 
   if (!doc) {
     return (
@@ -353,7 +353,7 @@ export default function DocumentDetailScreen() {
                 />
               </View>
             </View>
-            <ZoomablePreview label={`Zoom scanned page ${index + 1}`} onPress={() => setLightboxIndex(index)}>
+            <ZoomablePreview label={`Zoom scanned page ${index + 1}`} onOpen={(zoom) => setLightboxSelection({ index: index, zoom })}>
               <PagePreviewImage
                 uri={page.uri}
                 filter={page.filter}
@@ -395,9 +395,11 @@ export default function DocumentDetailScreen() {
       />
 
       <ImageLightboxModal
-        visible={lightboxIndex !== null}
+        keepZoomBetweenImages
+        visible={lightboxSelection !== null}
         title={doc.title}
-        initialIndex={lightboxIndex ?? 0}
+        initialIndex={lightboxSelection?.index}
+        initialZoom={lightboxSelection?.zoom}
         images={doc.pages.map((p, i) => ({
           uri: p.uri,
           label: `Page ${i + 1} of ${doc.pages.length}`,
@@ -408,7 +410,7 @@ export default function DocumentDetailScreen() {
             <PagePreviewImage {...page} height={size.height} frameWidth={size.width} />
           );
         }}
-        onClose={() => setLightboxIndex(null)}
+        onClose={() => setLightboxSelection(null)}
       />
 
       <ConfirmSheet

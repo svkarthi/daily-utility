@@ -9,7 +9,7 @@ import { Image, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 
 import { ActionStrip } from '@core/components/ActionStrip';
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
-import { ZoomablePreview } from '@core/components/ZoomablePreview';
+import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
@@ -35,7 +35,7 @@ export default function SnapDetailScreen() {
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxZoom, setLightboxZoom] = useState<PreviewZoom | null>(null);
 
   if (!snap) {
     return (
@@ -117,7 +117,7 @@ export default function SnapDetailScreen() {
     >
       <ZoomablePreview
         label="Open screenshot or photo to zoom"
-        onPress={() => setLightboxOpen(true)}
+        onOpen={setLightboxZoom}
         style={[styles.photoStage, { backgroundColor: colors.card, borderColor: colors.border }]}
       >
         <Image source={{ uri: snap.imageUri }} resizeMode="contain" style={styles.photo} />
@@ -242,10 +242,11 @@ export default function SnapDetailScreen() {
       ) : null}
 
       <ImageLightboxModal
-        visible={lightboxOpen}
+        visible={lightboxZoom !== null}
         title={snap.title}
         images={[{ uri: snap.imageUri }]}
-        onClose={() => setLightboxOpen(false)}
+        initialZoom={lightboxZoom ?? undefined}
+        onClose={() => setLightboxZoom(null)}
       />
 
       <ConfirmSheet

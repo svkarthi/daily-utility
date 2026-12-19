@@ -47,10 +47,10 @@ export function buildPdfViewerHtml(): string {
     min-height: 100%;
     background: var(--bg);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     transition: background 0.2s ease;
   }
+  html { overflow-anchor: none; }
   #status {
     display: flex;
     flex-direction: column;
@@ -77,6 +77,9 @@ export function buildPdfViewerHtml(): string {
     display: flex;
     flex-direction: column;
     align-items: center;
+    width: max-content;
+    min-width: 100%;
+    touch-action: pan-x pan-y;
     padding: 12px 10px 48px 10px;
     gap: 14px;
   }
@@ -95,6 +98,8 @@ export function buildPdfViewerHtml(): string {
   }
   .page-wrap canvas {
     display: block;
+    width: 100%;
+    height: 100%;
     filter: var(--page-filter);
     transition: filter 0.2s ease;
   }
@@ -248,36 +253,38 @@ export function buildPdfViewerHtml(): string {
     if (!pdfDoc) return;
     const wrap = pageWraps[pageNum - 1];
     if (!wrap) return;
-    const existingScale = renderedPages.get(pageNum);
-    if (existingScale === zoomScale) return;
+    const scale = zoomScale;
+    const documentToRender = pdfDoc;
+    if (renderedPages.get(pageNum) === scale) return;
 
-    renderedPages.set(pageNum, zoomScale);
+    renderedPages.set(pageNum, scale);
     try {
-      const page = await pdfDoc.getPage(pageNum);
+      const page = await documentToRender.getPage(pageNum);
+      if (pdfDoc !== documentToRender || zoomScale !== scale || pageWraps[pageNum - 1] !== wrap) return;
       const containerWidth = Math.max(280, window.innerWidth - 24);
       const baseVp = page.getViewport({ scale: 1 });
       const fitScale = containerWidth / baseVp.width;
-      const finalScale = fitScale * zoomScale;
       const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      const viewport = page.getViewport({ scale: finalScale });
+      const viewport = page.getViewport({ scale: fitScale * scale });
 
-      let canvas = wrap.querySelector('canvas');
-      if (!canvas) {
-        canvas = document.createElement('canvas');
-        wrap.insertBefore(canvas, wrap.firstChild);
-      }
+      // Keep the previous canvas visible until the sharper render is ready.
+      const canvas = document.createElement('canvas');
       canvas.width = Math.floor(viewport.width * dpr);
       canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = Math.floor(viewport.width) + 'px';
-      canvas.style.height = Math.floor(viewport.height) + 'px';
-      wrap.style.width = Math.floor(viewport.width) + 'px';
-      wrap.style.height = Math.floor(viewport.height) + 'px';
-
       const ctx = canvas.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+      if (pdfDoc !== documentToRender || zoomScale !== scale || pageWraps[pageNum - 1] !== wrap) return;
+
+      wrap.style.width = viewport.width + 'px';
+      wrap.style.height = viewport.height + 'px';
+      const oldCanvas = wrap.querySelector('canvas');
+      if (oldCanvas) oldCanvas.replaceWith(canvas);
+      else wrap.insertBefore(canvas, wrap.firstChild);
     } catch (_) {
-      renderedPages.delete(pageNum);
+      if (pageWraps[pageNum - 1] === wrap && renderedPages.get(pageNum) === scale) {
+        renderedPages.delete(pageNum);
+      }
     }
   }
 
@@ -326,7 +333,7 @@ export function buildPdfViewerHtml(): string {
   let programmaticScrollUntil = 0;
 
   function updateCurrentPageFromScroll() {
-    if (viewMode === 'single' || !pageWraps.length) return;
+    if (viewMode === 'single' || !pageWraps.length || pinch) return;
     if (Date.now() < programmaticScrollUntil) return;
 
     const vh = window.innerHeight || document.documentElement.clientHeight || 600;
@@ -515,6 +522,103 @@ export function buildPdfViewerHtml(): string {
     });
   }
 
+  const viewer = document.getElementById('viewer');
+  let pinch = null;
+
+  function clampZoom(scale) {
+    return Math.round(Math.max(0.6, Math.min(3, scale)) * 100) / 100;
+  }
+
+  function anchorAt(x, y) {
+    const wrap = document.elementFromPoint(x, y)?.closest('.page-wrap') || pageWraps[currentPage - 1];
+    if (!wrap) return null;
+    const rect = wrap.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      wrap: wrap,
+      x: (x - rect.left) / rect.width,
+      y: (y - rect.top) / rect.height,
+    };
+  }
+
+  function applyZoom(scale, anchor, x, y) {
+    const nextScale = clampZoom(scale);
+    if (nextScale === zoomScale) return;
+    const ratio = nextScale / zoomScale;
+    zoomScale = nextScale;
+    renderedPages.clear();
+
+    // Resize placeholders as well as rendered pages so the reading position
+    // stays stable in long documents and when the viewer renders nearby pages.
+    for (const wrap of pageWraps) {
+      wrap.style.width = (parseFloat(wrap.style.width) * ratio) + 'px';
+      wrap.style.height = (parseFloat(wrap.style.height) * ratio) + 'px';
+    }
+    if (anchor) {
+      const rect = anchor.wrap.getBoundingClientRect();
+      programmaticScrollUntil = Date.now() + 250;
+      window.scrollTo(
+        window.scrollX + rect.left + rect.width * anchor.x - x,
+        window.scrollY + rect.top + rect.height * anchor.y - y,
+      );
+    }
+
+    renderPage(currentPage);
+    if (anchor) renderPage(Number(anchor.wrap.dataset.page));
+    if (viewMode === 'continuous') {
+      if (currentPage > 1) renderPage(currentPage - 1);
+      if (currentPage < totalPages) renderPage(currentPage + 1);
+    }
+  }
+
+  function pinchPoint(touches) {
+    const a = touches[0];
+    const b = touches[1];
+    return {
+      x: (a.clientX + b.clientX) / 2,
+      y: (a.clientY + b.clientY) / 2,
+      distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+    };
+  }
+
+  viewer.addEventListener('touchstart', function(event) {
+    if (event.touches.length !== 2 || !pdfDoc || pinch) return;
+    const point = pinchPoint(event.touches);
+    const anchor = anchorAt(point.x, point.y);
+    if (!anchor || point.distance === 0) return;
+    event.preventDefault();
+    const rect = viewer.getBoundingClientRect();
+    viewer.style.transformOrigin = (point.x - rect.left) + 'px ' + (point.y - rect.top) + 'px';
+    pinch = { start: point, point: point, anchor: anchor, startScale: zoomScale, scale: zoomScale };
+  }, { passive: false });
+
+  viewer.addEventListener('touchmove', function(event) {
+    if (!pinch || event.touches.length !== 2) return;
+    event.preventDefault();
+    const point = pinchPoint(event.touches);
+    pinch.point = point;
+    pinch.scale = clampZoom(pinch.startScale * point.distance / pinch.start.distance);
+    const deltaX = point.x - pinch.start.x;
+    const deltaY = point.y - pinch.start.y;
+    viewer.style.transform = 'translate(' + deltaX + 'px, ' + deltaY + 'px) scale('
+      + pinch.scale / pinch.startScale + ')';
+  }, { passive: false });
+
+  function finishPinch(event) {
+    if (!pinch || (event.type !== 'touchcancel' && event.touches.length >= 2)) return;
+    const gesture = pinch;
+    pinch = null;
+    viewer.style.transform = '';
+    viewer.style.transformOrigin = '';
+    if (event.type === 'touchcancel') return;
+    event.preventDefault();
+    applyZoom(gesture.scale, gesture.anchor, gesture.point.x, gesture.point.y);
+    post({ type: 'zoomChanged', scale: zoomScale });
+  }
+
+  viewer.addEventListener('touchend', finishPinch, { passive: false });
+  viewer.addEventListener('touchcancel', finishPinch);
+
   async function handleCommand(cmd) {
     if (!cmd || !cmd.type) return;
     switch (cmd.type) {
@@ -529,17 +633,12 @@ export function buildPdfViewerHtml(): string {
       case 'goto':
         jumpToPage(cmd.page, false);
         break;
-      case 'zoom':
-        zoomScale = Math.max(0.6, Math.min(3.0, cmd.scale || 1.0));
-        renderedPages.clear();
-        if (pdfDoc) {
-          await renderPage(currentPage);
-          if (viewMode === 'continuous') {
-            if (currentPage > 1) renderPage(currentPage - 1);
-            if (currentPage < totalPages) renderPage(currentPage + 1);
-          }
-        }
+      case 'zoom': {
+        const x = window.innerWidth / 2;
+        const y = window.innerHeight / 2;
+        if (Number.isFinite(cmd.scale)) applyZoom(cmd.scale, anchorAt(x, y), x, y);
         break;
+      }
       case 'theme':
         document.body.classList.remove('theme-sepia', 'theme-dark');
         if (cmd.theme === 'sepia') document.body.classList.add('theme-sepia');

@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Image,
   Modal,
@@ -8,6 +8,7 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
+  type GestureResponderEvent,
 } from 'react-native';
 import {
   GestureHandlerRootView,
@@ -19,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { radius, spacing } from '../theme';
 import { AppText } from './ui';
+import type { PreviewZoom } from './ZoomablePreview';
 
 export type LightboxImageItem = {
   uri: string;
@@ -29,6 +31,8 @@ type ImageLightboxModalProps = {
   visible: boolean;
   images: LightboxImageItem[];
   initialIndex?: number;
+  initialZoom?: PreviewZoom;
+  keepZoomBetweenImages?: boolean;
   title?: string;
   renderImage?: (index: number, size: { width: number; height: number }) => ReactNode;
   onClose: () => void;
@@ -40,6 +44,8 @@ export function ImageLightboxModal({
   visible,
   images,
   initialIndex = 0,
+  initialZoom,
+  keepZoomBetweenImages = false,
   title,
   renderImage,
   onClose,
@@ -48,9 +54,11 @@ export function ImageLightboxModal({
   const { width, height } = useWindowDimensions();
 
   const [selectedIndex, setIndex] = useState(initialIndex);
-  const [zoom, setZoom] = useState<number>(1);
+  const [camera, setCamera] = useState({ scale: 1, x: 0, y: 0 });
+  const zoom = camera.scale;
   const [viewport, setViewport] = useState<{ width: number; height: number }>();
-  const pinchStartZoom = useRef(1);
+  const offset = useRef({ x: 0, y: 0 });
+  const pinchStart = useRef<{ scale: number; x: number; y: number } | null>(null);
   const pinchRef = useRef<PinchGestureHandler>(null);
   const horizontalScroll = useRef<ScrollView>(null);
   const verticalScroll = useRef<ScrollView>(null);
@@ -60,9 +68,28 @@ export function ImageLightboxModal({
     if (visible) {
       lastTapRef.current = 0;
       setIndex(initialIndex);
-      setZoom(1);
+      const scale = initialZoom?.scale ?? 1;
+      setCamera({
+        scale,
+        x: (initialZoom?.x ?? 0.5) * scale - 0.5,
+        y: (initialZoom?.y ?? 0.5) * scale - 0.5,
+      });
     }
-  }, [visible, initialIndex, images.length]);
+  }, [visible, initialIndex, initialZoom, images.length]);
+
+  useLayoutEffect(() => {
+    if (!visible || !viewport) return;
+    const scroll = {
+      x: Math.max(0, Math.min(camera.x * viewport.width, viewport.width * (zoom - 1))),
+      y: Math.max(0, Math.min(camera.y * viewport.height, viewport.height * (zoom - 1))),
+    };
+    const frame = requestAnimationFrame(() => {
+      offset.current = scroll;
+      horizontalScroll.current?.scrollTo({ x: scroll.x, animated: false });
+      verticalScroll.current?.scrollTo({ y: scroll.y, animated: false });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [camera, viewport, visible, zoom]);
 
   if (images.length === 0) return null;
   const index = Math.max(0, Math.min(selectedIndex, images.length - 1));
@@ -72,18 +99,44 @@ export function ImageLightboxModal({
     width: (viewport?.width ?? width) * zoom,
     height: Math.max(1, viewport?.height ?? height - 180) * zoom,
   };
-  const adjustZoom = (delta: number) => {
-    setZoom((value) => Math.max(1, Math.min(3, value + delta)));
+  const zoomAt = (
+    scale: number,
+    x: number,
+    y: number,
+    startScale = zoom,
+    sourceX = x + offset.current.x,
+    sourceY = y + offset.current.y,
+  ) => {
+    const nextScale = Math.max(1, Math.min(3, scale));
+    const baseWidth = viewport?.width ?? width;
+    const baseHeight = Math.max(1, viewport?.height ?? height - 180);
+    const zoomRatio = nextScale / startScale;
+    setCamera({
+      scale: nextScale,
+      x: (sourceX * zoomRatio - x) / baseWidth,
+      y: (sourceY * zoomRatio - y) / baseHeight,
+    });
   };
 
-  const handleImagePress = () => {
+  const zoomFromCenter = (scale: number) => {
+    zoomAt(scale, (viewport?.width ?? width) / 2, (viewport?.height ?? height - 180) / 2);
+  };
+
+  const handleImagePress = (event: GestureResponderEvent) => {
     const now = Date.now();
     if (now - lastTapRef.current < 300) {
-      setZoom((prev) => (prev > 1 ? 1 : 2));
+      const { locationX, locationY } = event.nativeEvent;
+      zoomAt(zoom > 1 ? 1 : 2, locationX - offset.current.x, locationY - offset.current.y);
       lastTapRef.current = 0;
     } else {
       lastTapRef.current = now;
     }
+  };
+
+  const changeImage = (next: number) => {
+    setIndex(next);
+    lastTapRef.current = 0;
+    if (!keepZoomBetweenImages) zoomFromCenter(1);
   };
 
   return (
@@ -126,7 +179,7 @@ export function ImageLightboxModal({
             accessibilityRole="button"
             accessibilityLabel="Zoom out"
             disabled={zoom <= 1}
-            onPress={() => adjustZoom(-0.5)}
+            onPress={() => zoomFromCenter(zoom - 0.5)}
             style={[styles.zoomChip, zoom <= 1 && styles.disabled]}
           >
             <MaterialCommunityIcons name="magnify-minus-outline" size={20} color="#FFFFFF" />
@@ -137,7 +190,7 @@ export function ImageLightboxModal({
               accessibilityRole="button"
               accessibilityLabel={z === 1 ? 'Reset zoom to fit' : `Zoom to ${z} times`}
               accessibilityState={{ selected: zoom === z }}
-              onPress={() => setZoom(z)}
+              onPress={() => zoomFromCenter(z)}
               style={[
                 styles.zoomChip,
                 zoom === z && styles.zoomChipActive,
@@ -152,7 +205,7 @@ export function ImageLightboxModal({
             accessibilityRole="button"
             accessibilityLabel="Zoom in"
             disabled={zoom >= 3}
-            onPress={() => adjustZoom(0.5)}
+            onPress={() => zoomFromCenter(zoom + 0.5)}
             style={[styles.zoomChip, zoom >= 3 && styles.disabled]}
           >
             <MaterialCommunityIcons name="magnify-plus-outline" size={20} color="#FFFFFF" />
@@ -164,11 +217,20 @@ export function ImageLightboxModal({
           enabled={Platform.OS !== 'web'}
           simultaneousHandlers={[horizontalScroll, verticalScroll]}
           onHandlerStateChange={({ nativeEvent }) => {
-            if (nativeEvent.state === State.BEGAN) pinchStartZoom.current = zoom;
-            if (nativeEvent.state === State.ACTIVE) lastTapRef.current = 0;
+            if (nativeEvent.state === State.ACTIVE) {
+              lastTapRef.current = 0;
+              pinchStart.current = null;
+            }
           }}
           onGestureEvent={({ nativeEvent }) => {
-            setZoom(Math.max(1, Math.min(3, pinchStartZoom.current * nativeEvent.scale)));
+            const { focalX, focalY, scale } = nativeEvent;
+            const start = pinchStart.current ?? {
+              scale: zoom,
+              x: offset.current.x + focalX,
+              y: offset.current.y + focalY,
+            };
+            pinchStart.current = start;
+            zoomAt(start.scale * scale, focalX, focalY, start.scale, start.x, start.y);
           }}
         >
           <View
@@ -180,9 +242,10 @@ export function ImageLightboxModal({
             }}
           >
             <ScrollView
-              key={index}
               ref={horizontalScroll}
               horizontal
+              onScroll={({ nativeEvent }) => { offset.current.x = nativeEvent.contentOffset.x; }}
+              scrollEventThrottle={16}
               scrollEnabled={zoom > 1}
               showsHorizontalScrollIndicator={zoom > 1}
               simultaneousHandlers={pinchRef}
@@ -190,6 +253,8 @@ export function ImageLightboxModal({
             >
               <ScrollView
                 ref={verticalScroll}
+                onScroll={({ nativeEvent }) => { offset.current.y = nativeEvent.contentOffset.y; }}
+                scrollEventThrottle={16}
                 nestedScrollEnabled
                 scrollEnabled={zoom > 1}
                 showsVerticalScrollIndicator={zoom > 1}
@@ -210,11 +275,7 @@ export function ImageLightboxModal({
           <View style={styles.footerBar}>
             <Pressable
               disabled={index === 0}
-              onPress={() => {
-                setIndex(index - 1);
-                lastTapRef.current = 0;
-                setZoom(1);
-              }}
+              onPress={() => changeImage(index - 1)}
               style={[styles.navBtn, index === 0 && styles.disabled]}
             >
               <MaterialCommunityIcons name="chevron-left" size={20} color="#FFFFFF" />
@@ -229,11 +290,7 @@ export function ImageLightboxModal({
 
             <Pressable
               disabled={index >= images.length - 1}
-              onPress={() => {
-                setIndex(index + 1);
-                lastTapRef.current = 0;
-                setZoom(1);
-              }}
+              onPress={() => changeImage(index + 1)}
               style={[styles.navBtn, index >= images.length - 1 && styles.disabled]}
             >
               <AppText size={13} semibold color="#FFFFFF">

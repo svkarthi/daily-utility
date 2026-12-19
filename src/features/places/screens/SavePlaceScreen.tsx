@@ -18,7 +18,7 @@ import {
 import { Skeleton } from '@core/components/Skeleton';
 import { useToast } from '@core/components/ToastProvider';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
-import { ZoomablePreview } from '@core/components/ZoomablePreview';
+import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
@@ -48,7 +48,7 @@ export default function SavePlaceScreen() {
   const [person, setPerson] = useState(existing?.person ?? '');
   const [address, setAddress] = useState(existing?.address ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
-  const [photoZoomOpen, setPhotoZoomOpen] = useState(false);
+  const [photoZoom, setPhotoZoom] = useState<PreviewZoom | null>(null);
   const [photoUri, setPhotoUri] = useState<string | undefined>(existing?.photoUri);
 
   const [latitude, setLatitude] = useState<string>(existing ? String(existing.latitude) : '');
@@ -351,7 +351,7 @@ export default function SavePlaceScreen() {
           </View>
 
           {photoUri ? (
-            <ZoomablePreview label="Open landmark photo to zoom" onPress={() => setPhotoZoomOpen(true)}>
+            <ZoomablePreview label="Open landmark photo to zoom" onOpen={setPhotoZoom}>
               <Image source={{ uri: photoUri }} style={styles.photoPreview} />
             </ZoomablePreview>
           ) : null}
@@ -494,12 +494,13 @@ export default function SavePlaceScreen() {
           disabled={locating && !hasValidCoords}
         />
       </ScrollView>
-      {photoUri && photoZoomOpen && (
+      {photoUri && photoZoom && (
         <ImageLightboxModal
           visible
           title="Landmark photo"
           images={[{ uri: photoUri }]}
-          onClose={() => setPhotoZoomOpen(false)}
+          initialZoom={photoZoom}
+          onClose={() => setPhotoZoom(null)}
         />
       )}
     </KeyboardAvoidingView>

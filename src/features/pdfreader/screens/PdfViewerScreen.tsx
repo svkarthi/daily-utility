@@ -462,6 +462,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           viewMode={viewMode}
           zoom={zoom}
           onLoaded={handleLoaded}
+          onZoomChanged={setZoom}
           onPageChanged={handlePageChanged}
           onSearchResult={(res) => {
             setSearchStatus({ total: res.totalMatches, index: res.currentIndex });
