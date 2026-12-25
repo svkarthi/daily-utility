@@ -20,6 +20,7 @@ import {
   SUB_APPS,
 } from '../../features/registry';
 import { AppText, Card, Chip, IconBadge, useBottomInset } from '../components/ui';
+import { useHideOnScroll } from '../navigation/ChromeVisibilityContext';
 import type { RootStackParamList } from '../navigation/types';
 import type { PluginRouteTarget } from '../plugins/types';
 import { useAppSelector } from '../store/hooks';
@@ -29,6 +30,7 @@ export default function HomeScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { colors, isDark } = useTheme();
   const bottomInset = useBottomInset();
+  const hideOnScroll = useHideOnScroll();
   const { width } = useWindowDimensions();
   const tileWidth = width >= 1000 ? '20%' : width >= 700 ? '33.3333%' : '50%';
 
@@ -60,6 +62,7 @@ export default function HomeScreen() {
 
   return (
     <ScrollView
+      {...hideOnScroll}
       style={{ backgroundColor: colors.bg }}
       contentContainerStyle={[
         styles.scrollContent,

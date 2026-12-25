@@ -24,6 +24,7 @@ import {
   IconBadge,
   useBottomInset,
 } from '@core/components/ui';
+import { useHideOnScroll } from '@core/navigation/ChromeVisibilityContext';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
@@ -64,6 +65,7 @@ export default function PdfLibraryScreen() {
   const { colors, isDark } = useTheme();
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
+  const hideOnScroll = useHideOnScroll();
 
   const pdfs = useAppSelector((s) => s.pdfFiles.items);
   const scannedDocs = useAppSelector((s) => s.documents.items);
@@ -74,6 +76,7 @@ export default function PdfLibraryScreen() {
     'all',
   );
   const [sortBy, setSortBy] = useState<PdfSortMode>('recent');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [importing, setImporting] = useState(false);
 
   // Merge sheet state
@@ -287,6 +290,7 @@ export default function PdfLibraryScreen() {
   return (
     <View style={[styles.flex, { backgroundColor: colors.bg }]}>
       <ScrollView
+        {...hideOnScroll}
         contentContainerStyle={[
           styles.container,
           { backgroundColor: colors.bg, paddingBottom: bottomInset + 84 },
@@ -329,6 +333,19 @@ export default function PdfLibraryScreen() {
                 <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
               </Pressable>
             ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
+              onPress={() => setViewMode((prev) => (prev === 'list' ? 'grid' : 'list'))}
+              hitSlop={8}
+              style={[styles.viewToggleBtn, { backgroundColor: colors.surface }]}
+            >
+              <MaterialCommunityIcons
+                name={viewMode === 'list' ? 'view-grid-outline' : 'view-list-outline'}
+                size={18}
+                color={colors.primary}
+              />
+            </Pressable>
           </View>
 
           {/* Category Filter Strip */}
@@ -424,6 +441,121 @@ export default function PdfLibraryScreen() {
           </AppText>
         </Card>
       ) : filteredPdfs.length > 0 ? (
+        viewMode === 'grid' ? (
+          <View style={styles.pdfGrid}>
+            {filteredPdfs.map((pdf) => {
+              const cat = getPdfCategoryMeta(pdf.category);
+              const catBg = isDark ? cat.darkTintBg : cat.tintBg;
+              const progress = getReadingProgress(pdf);
+              const isSelected = selectedIds.includes(pdf.id);
+
+              return (
+                <Pressable
+                  key={pdf.id}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (selecting) {
+                      toggleSelectId(pdf.id);
+                    } else {
+                      navigation.navigate('PdfViewer', { pdfId: pdf.id });
+                    }
+                  }}
+                  onLongPress={() => {
+                    if (!selecting) {
+                      setSelecting(true);
+                      setSelectedIds([pdf.id]);
+                    }
+                  }}
+                  style={({ pressed }) => [styles.pdfGridCell, pressed && styles.pressed]}
+                >
+                  <Card
+                    style={[
+                      styles.pdfGridCard,
+                      isSelected && { borderColor: colors.primary, borderWidth: 2 },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.pdfGridCover,
+                        { backgroundColor: isDark ? '#3B0F19' : '#FEF2F2' },
+                      ]}
+                    >
+                      <MaterialCommunityIcons name="file-pdf-box" size={44} color="#DC2626" />
+                      {selecting ? (
+                        <View style={styles.pdfGridTopLeft}>
+                          <MaterialCommunityIcons
+                            name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                            size={20}
+                            color={isSelected ? colors.primary : colors.muted}
+                          />
+                        </View>
+                      ) : (
+                        <>
+                          <Pressable
+                            hitSlop={8}
+                            onPress={() => {
+                              if (Platform.OS !== 'web') void Haptics.selectionAsync();
+                              dispatch(togglePdfFavorite(pdf.id));
+                            }}
+                            style={styles.pdfGridTopRight}
+                          >
+                            <MaterialCommunityIcons
+                              name={pdf.isFavorite ? 'star' : 'star-outline'}
+                              size={18}
+                              color={pdf.isFavorite ? '#F59E0B' : colors.muted}
+                            />
+                          </Pressable>
+                          <Pressable
+                            accessibilityLabel={`Delete ${pdf.title}`}
+                            hitSlop={8}
+                            onPress={() => setDeleteTarget(pdf)}
+                            style={styles.pdfGridTopLeft}
+                          >
+                            <MaterialCommunityIcons
+                              name="trash-can-outline"
+                              size={17}
+                              color={colors.danger}
+                            />
+                          </Pressable>
+                        </>
+                      )}
+                    </View>
+                    <View style={styles.pdfGridBody}>
+                      <AppText bold size={14} color={colors.primaryDark} numberOfLines={2}>
+                        {pdf.title}
+                      </AppText>
+                      <View style={styles.metaRow}>
+                        <View style={[styles.catBadge, { backgroundColor: catBg }]}>
+                          <AppText size={10} bold color={cat.tint} numberOfLines={1}>
+                            {cat.label}
+                          </AppText>
+                        </View>
+                      </View>
+                      {pdf.pageCount > 0 ? (
+                        <View style={styles.progressWrap}>
+                          <View style={[styles.progressTrack, { backgroundColor: colors.surface }]}>
+                            <View
+                              style={[
+                                styles.progressFill,
+                                {
+                                  width: `${progress}%`,
+                                  backgroundColor: progress >= 100 ? '#10B981' : '#DC2626',
+                                },
+                              ]}
+                            />
+                          </View>
+                          <AppText size={10} semibold color={colors.muted}>
+                            p.{pdf.lastPage}/{pdf.pageCount}
+                          </AppText>
+                        </View>
+                      ) : null}
+                    </View>
+                  </Card>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : (
         <View style={styles.listStack}>
           {filteredPdfs.map((pdf) => {
             const cat = getPdfCategoryMeta(pdf.category);
@@ -556,6 +688,7 @@ export default function PdfLibraryScreen() {
             );
           })}
         </View>
+        )
       ) : null}
 
       {/* Direct access to saved Doc Scanner scans */}
@@ -750,6 +883,50 @@ export default function PdfLibraryScreen() {
 }
 
 const styles = StyleSheet.create({
+  viewToggleBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pdfGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginHorizontal: -spacing.xs,
+  },
+  pdfGridCell: {
+    width: '50%',
+    padding: spacing.xs,
+  },
+  pdfGridCard: {
+    flex: 1,
+    padding: 0,
+    overflow: 'hidden',
+  },
+  pdfGridCover: {
+    height: 96,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  pdfGridTopRight: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    padding: 4,
+  },
+  pdfGridTopLeft: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    padding: 4,
+  },
+  pdfGridBody: {
+    padding: 10,
+    gap: 6,
+  },
+  pressed: { opacity: 0.85 },
   container: { padding: spacing.md, gap: spacing.md, flexGrow: 1 },
   flex: { flex: 1 },
   hero: {

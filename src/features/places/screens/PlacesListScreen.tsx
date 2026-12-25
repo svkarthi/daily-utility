@@ -19,6 +19,7 @@ import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { FloatingActionButton } from '@core/components/FloatingActionButton';
 import { useToast } from '@core/components/ToastProvider';
 import { AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
+import { useHideOnScroll } from '@core/navigation/ChromeVisibilityContext';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import type { PlacesStackParamList } from '../navigation/types';
@@ -55,6 +56,7 @@ export default function PlacesListScreen() {
   const { colors, isDark } = useTheme();
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
+  const hideOnScroll = useHideOnScroll();
 
   const places = useAppSelector((s) => s.places.items);
   const mapApp = useAppSelector((s) => s.settings.mapApp);
@@ -302,6 +304,7 @@ export default function PlacesListScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       <FlatList
+        {...hideOnScroll}
         data={filteredAndSorted}
         keyExtractor={(item) => item.id}
         renderItem={renderPlaceCard}

@@ -12,5 +12,10 @@ export function buildHeaderOptions(colors: ThemePalette): NativeStackNavigationO
       fontSize: 18,
     },
     headerShadowVisible: false,
+    contentStyle: { backgroundColor: colors.bg },
+    animation: 'slide_from_right',
+    animationDuration: 220,
+    animationMatchesGesture: true,
+    gestureEnabled: true,
   };
 }

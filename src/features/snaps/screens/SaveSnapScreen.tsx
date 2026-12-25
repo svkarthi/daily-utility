@@ -62,7 +62,7 @@ export default function SaveSnapScreen() {
   );
   const [title, setTitle] = useState(existing?.title ?? '');
   const [collection, setCollection] = useState<SnapCollection>(
-    existing?.collection ?? 'payments',
+    existing?.collection ?? 'personal',
   );
   const [caption, setCaption] = useState(existing?.caption ?? '');
   const [tagText, setTagText] = useState(existing ? formatTagInput(existing.tags) : '');

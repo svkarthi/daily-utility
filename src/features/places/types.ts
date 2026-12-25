@@ -1,6 +1,6 @@
 import type { IconName } from '@core/components/ui';
 
-export type PlaceCategory = 'friends' | 'work' | 'food' | 'parking' | 'errands' | 'other';
+export type PlaceCategory = 'personal' | 'work' | 'other' | 'friends' | 'food' | 'parking' | 'errands';
 
 export type PlaceSortMode = 'recent' | 'nearest' | 'mostVisited' | 'name';
 
@@ -34,32 +34,24 @@ export type CategoryMeta = {
 
 export const PLACE_CATEGORIES: CategoryMeta[] = [
   {
-    id: 'friends',
-    label: 'Friends & Relatives',
-    icon: 'home-heart',
-    tint: '#3B82F6',
-    tintBg: '#DBEAFE',
-    darkTintBg: '#1E3A5F',
+    id: 'personal',
+    label: 'Personal',
+    icon: 'account-outline',
+    tint: '#7C3AED',
+    tintBg: '#EDE9FE',
+    darkTintBg: '#322059',
   },
   {
     id: 'work',
     label: 'Work',
     icon: 'briefcase-outline',
-    tint: '#6366F1',
-    tintBg: '#E0E7FF',
-    darkTintBg: '#27295E',
-  },
-  {
-    id: 'errands',
-    label: 'Shops',
-    icon: 'storefront-outline',
-    tint: '#A855F7',
-    tintBg: '#F3E8FF',
-    darkTintBg: '#361F52',
+    tint: '#2563EB',
+    tintBg: '#DBEAFE',
+    darkTintBg: '#1E3A5F',
   },
   {
     id: 'other',
-    label: 'Others',
+    label: 'Other',
     icon: 'map-marker-outline',
     tint: '#64748B',
     tintBg: '#E2E8F0',
@@ -68,5 +60,7 @@ export const PLACE_CATEGORIES: CategoryMeta[] = [
 ];
 
 export function getCategoryMeta(category: PlaceCategory): CategoryMeta {
-  return PLACE_CATEGORIES.find((c) => c.id === category) ?? PLACE_CATEGORIES[PLACE_CATEGORIES.length - 1];
+  const normalized: PlaceCategory =
+    category === 'work' ? 'work' : category === 'other' ? 'other' : 'personal';
+  return PLACE_CATEGORIES.find((c) => c.id === normalized) ?? PLACE_CATEGORIES[PLACE_CATEGORIES.length - 1];
 }

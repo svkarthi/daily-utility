@@ -349,10 +349,14 @@ function InteractiveMapCanvas({
         webViewRef.current = node;
       }}
       originWhitelist={['*']}
-      source={{ html }}
+      source={{ html, baseUrl: 'https://dailyutility.local/' }}
       style={styles.webview}
       scrollEnabled={false}
       nestedScrollEnabled
+      mixedContentMode="never"
+      onShouldStartLoadWithRequest={(req) =>
+        req.url === 'about:blank' || req.url.startsWith('https://dailyutility.local')
+      }
       onMessage={(event) => handleIncoming(event.nativeEvent.data)}
     />
   );
@@ -373,10 +377,18 @@ export default function MapPinPreview({
 
   // Full-screen picker draft coordinates & search state
   const [draftCoords, setDraftCoords] = useState({ lat: latitude, lng: longitude });
+  const pendingGpsRecenterRef = useRef(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (fullScreenOpen && pendingGpsRecenterRef.current) {
+      pendingGpsRecenterRef.current = false;
+      setDraftCoords({ lat: latitude, lng: longitude });
+    }
+  }, [fullScreenOpen, latitude, longitude]);
 
   const openFullScreen = () => {
     setDraftCoords({ lat: latitude, lng: longitude });
@@ -483,8 +495,8 @@ export default function MapPinPreview({
                 { backgroundColor: colors.isDark ? 'rgba(15,23,42,0.88)' : 'rgba(15,23,42,0.78)' },
               ]}
             >
-              <AppText size={11} semibold color="#FFFFFF">
-                Move map to position pin · Tap Adjust for full screen
+              <AppText size={11} semibold color="#FFFFFF" numberOfLines={1}>
+                Drag map to move pin · Tap Adjust
               </AppText>
             </View>
           </>
@@ -606,6 +618,7 @@ export default function MapPinPreview({
                   accessibilityRole="button"
                   accessibilityLabel="Re-center to current GPS"
                   onPress={() => {
+                    pendingGpsRecenterRef.current = true;
                     onRecenterGps();
                     setDraftCoords({ lat: latitude, lng: longitude });
                   }}

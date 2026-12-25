@@ -53,28 +53,20 @@ export type PdfCategoryMeta = {
 
 export const PDF_CATEGORIES: PdfCategoryMeta[] = [
   {
+    id: 'personal',
+    label: 'Personal',
+    icon: 'account-outline',
+    tint: '#7C3AED',
+    tintBg: '#EDE9FE',
+    darkTintBg: '#322059',
+  },
+  {
     id: 'work',
     label: 'Work',
     icon: 'briefcase-outline',
     tint: '#2563EB',
     tintBg: '#DBEAFE',
     darkTintBg: '#172554',
-  },
-  {
-    id: 'bills',
-    label: 'Bills & Bank',
-    icon: 'receipt-text-outline',
-    tint: '#059669',
-    tintBg: '#D1FAE5',
-    darkTintBg: '#064E3B',
-  },
-  {
-    id: 'books',
-    label: 'Books & Study',
-    icon: 'book-open-page-variant-outline',
-    tint: '#7C3AED',
-    tintBg: '#EDE9FE',
-    darkTintBg: '#2E1065',
   },
   {
     id: 'other',

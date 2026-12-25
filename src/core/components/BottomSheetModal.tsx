@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -32,6 +33,24 @@ export function BottomSheetModal({
 }: BottomSheetModalProps) {
   const { colors } = useTheme();
   const { bottom } = useSafeAreaInsets();
+  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !visible) {
+      setAndroidKeyboardHeight(0);
+      return;
+    }
+    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+      setAndroidKeyboardHeight(e.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setAndroidKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible]);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -39,7 +58,12 @@ export function BottomSheetModal({
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
+        <View
+          style={[
+            styles.backdrop,
+            { backgroundColor: colors.overlay, paddingBottom: androidKeyboardHeight },
+          ]}
+        >
           <Pressable style={styles.flex} onPress={onClose} />
           <View
             style={[
@@ -47,7 +71,10 @@ export function BottomSheetModal({
               {
                 backgroundColor: colors.elevated,
                 borderColor: colors.border,
-                paddingBottom: Math.max(bottom, spacing.md) + spacing.sm,
+                paddingBottom:
+                  androidKeyboardHeight > 0
+                    ? spacing.md
+                    : Math.max(bottom, spacing.md) + spacing.sm,
               },
             ]}
           >

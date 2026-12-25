@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { Platform, Pressable, StyleSheet } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet } from 'react-native';
 
+import { useChromeVisibility } from '../navigation/ChromeVisibilityContext';
 import { radius, spacing, useTheme } from '../theme';
 import { AppText, type IconName, useBottomInset } from './ui';
 
@@ -23,40 +24,53 @@ export function FloatingActionButton({
 }: FloatingActionButtonProps) {
   const { colors } = useTheme();
   const bottomInset = useBottomInset();
+  const { visible, anim } = useChromeVisibility();
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [96, 0] });
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={disabled}
-      onPress={() => {
-        if (Platform.OS !== 'web') {
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        }
-        onPress();
-      }}
-      style={({ pressed }) => [
-        styles.fab,
+    <Animated.View
+      pointerEvents={visible ? 'box-none' : 'none'}
+      style={[
+        styles.fabWrap,
         {
-          backgroundColor: colors.primary,
           bottom: Math.max(bottomInset, spacing.md) + 72,
+          opacity: anim,
+          transform: [{ translateY }],
         },
-        pressed && styles.pressed,
-        disabled && styles.disabled,
       ]}
     >
-      <MaterialCommunityIcons name={icon} size={20} color="#FFFFFF" />
-      <AppText bold size={14} color="#FFFFFF">
-        {label}
-      </AppText>
-    </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        disabled={disabled || !visible}
+        onPress={() => {
+          if (Platform.OS !== 'web') {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }
+          onPress();
+        }}
+        style={({ pressed }) => [
+          styles.fab,
+          { backgroundColor: colors.primary },
+          pressed && styles.pressed,
+          disabled && styles.disabled,
+        ]}
+      >
+        <MaterialCommunityIcons name={icon} size={20} color="#FFFFFF" />
+        <AppText bold size={14} color="#FFFFFF">
+          {label}
+        </AppText>
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  fab: {
+  fabWrap: {
     position: 'absolute',
     right: spacing.md,
+  },
+  fab: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

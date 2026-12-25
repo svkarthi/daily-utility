@@ -19,6 +19,7 @@ import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { FloatingActionButton } from '@core/components/FloatingActionButton';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
+import { useHideOnScroll } from '@core/navigation/ChromeVisibilityContext';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
@@ -42,11 +43,13 @@ export default function ScannerListScreen() {
   const { colors, isDark } = useTheme();
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
+  const hideOnScroll = useHideOnScroll();
 
   const docs = useAppSelector((s) => s.documents.items);
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [exportDoc, setExportDoc] = useState<ScannedDocument | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
@@ -121,6 +124,104 @@ export default function ScannerListScreen() {
     const catBg = isDark ? cat.darkTintBg : cat.tintBg;
     const coverUri = item.pages[0]?.uri;
     const isSelected = selectedIds.includes(item.id);
+
+    if (viewMode === 'grid') {
+      return (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            if (selecting) {
+              toggleSelectId(item.id);
+            } else {
+              navigation.navigate('DocumentDetail', { documentId: item.id });
+            }
+          }}
+          onLongPress={() => {
+            if (!selecting) {
+              setSelecting(true);
+              setSelectedIds([item.id]);
+            }
+          }}
+          style={({ pressed }) => [styles.gridCell, pressed && styles.pressed]}
+        >
+          <View
+            style={[
+              styles.gridCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: isSelected ? colors.primary : colors.border,
+                borderWidth: isSelected ? 2 : 1,
+              },
+            ]}
+          >
+            <View style={[styles.gridCoverWrap, { backgroundColor: colors.surface }]}>
+              {coverUri ? (
+                <Image source={{ uri: coverUri }} resizeMode="cover" style={styles.gridCover} />
+              ) : (
+                <IconBadge icon={cat.icon} color={cat.tint} bg={catBg} size={52} />
+              )}
+              <View style={styles.gridPagePill}>
+                <AppText size={10} bold color="#FFFFFF">
+                  {item.pages.length}p
+                </AppText>
+              </View>
+              {selecting ? (
+                <View style={styles.gridTopLeftBadge}>
+                  <MaterialCommunityIcons
+                    name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                    size={20}
+                    color={isSelected ? '#A78BFA' : '#FFFFFF'}
+                  />
+                </View>
+              ) : (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() => handleToggleFavorite(item)}
+                    style={styles.gridTopRightBadge}
+                  >
+                    <MaterialCommunityIcons
+                      name={item.isFavorite ? 'star' : 'star-outline'}
+                      size={17}
+                      color={item.isFavorite ? '#FBBF24' : '#FFFFFF'}
+                    />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${item.title}`}
+                    hitSlop={8}
+                    onPress={() => setConfirmDeleteIds([item.id])}
+                    style={styles.gridTopLeftBadge}
+                  >
+                    <MaterialCommunityIcons name="trash-can-outline" size={15} color="#FFFFFF" />
+                  </Pressable>
+                </>
+              )}
+            </View>
+            <View style={styles.gridBody}>
+              <AppText bold size={14} color={colors.primaryDark} numberOfLines={1}>
+                {item.title}
+              </AppText>
+              <View style={styles.metaRow}>
+                <View style={[styles.catBadge, { backgroundColor: catBg }]}>
+                  <AppText size={10} semibold color={cat.tint} numberOfLines={1}>
+                    {cat.label}
+                  </AppText>
+                </View>
+                {item.ocrText ? (
+                  <View style={[styles.pageBadge, { backgroundColor: colors.successBg }]}>
+                    <AppText size={9} bold color={colors.success}>
+                      OCR
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+          </View>
+        </Pressable>
+      );
+    }
 
     return (
       <Pressable
@@ -274,9 +375,13 @@ export default function ScannerListScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       <FlatList
+        {...hideOnScroll}
+        key={`scanner-${viewMode}`}
         data={filtered}
+        numColumns={viewMode === 'grid' ? 2 : 1}
         keyExtractor={(item) => item.id}
         renderItem={renderDocCard}
+        columnWrapperStyle={viewMode === 'grid' ? styles.gridRow : undefined}
         contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + 84 }]}
         ListHeaderComponent={
           <View style={styles.headerBlock}>
@@ -311,6 +416,19 @@ export default function ScannerListScreen() {
                       <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
                     </Pressable>
                   ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
+                    onPress={() => setViewMode((prev) => (prev === 'list' ? 'grid' : 'list'))}
+                    hitSlop={8}
+                    style={[styles.viewToggleBtn, { backgroundColor: colors.surface }]}
+                  >
+                    <MaterialCommunityIcons
+                      name={viewMode === 'list' ? 'view-grid-outline' : 'view-list-outline'}
+                      size={18}
+                      color={colors.primary}
+                    />
+                  </Pressable>
                 </View>
 
                 <ScrollView
@@ -417,6 +535,71 @@ export default function ScannerListScreen() {
 }
 
 const styles = StyleSheet.create({
+  viewToggleBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridRow: {
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  gridCell: {
+    flex: 1,
+    maxWidth: '50%',
+  },
+  gridCard: {
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+  },
+  gridCoverWrap: {
+    width: '100%',
+    height: 150,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  gridCover: {
+    width: '100%',
+    height: '100%',
+  },
+  gridPagePill: {
+    position: 'absolute',
+    bottom: 8,
+    left: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  gridTopRightBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridTopLeftBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridBody: {
+    padding: 10,
+    gap: 6,
+  },
   screen: { flex: 1 },
   flex: { flex: 1 },
   listContent: { padding: spacing.md, gap: spacing.md, flexGrow: 1 },

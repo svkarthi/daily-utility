@@ -44,7 +44,7 @@ export default function SavePlaceScreen() {
   );
 
   const [name, setName] = useState(existing?.name ?? '');
-  const [category, setCategory] = useState<PlaceCategory>(existing?.category ?? 'friends');
+  const [category, setCategory] = useState<PlaceCategory>(existing?.category ?? 'personal');
   const [person, setPerson] = useState(existing?.person ?? '');
   const [address, setAddress] = useState(existing?.address ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');

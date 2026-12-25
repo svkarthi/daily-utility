@@ -92,7 +92,8 @@
       "./plugins/withPdfOpenWith",
       "./plugins/withAndroidSizeOptimization",
       "./plugins/withAndroidInAppUpdate",
-      "./plugins/withMlKitOcr"
+      "./plugins/withMlKitOcr",
+      "./plugins/withAndroidRichShare"
     ],
     "owner": "svkarthi"
   }

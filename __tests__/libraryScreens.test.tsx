@@ -347,12 +347,12 @@ it('imports scan pages and saves an ID card with the selected layout', async () 
   };
   mockCapturePages.mockResolvedValue({ pages: [page], usedAutoCornerDetection: false });
   await render(<Provider store={store}><ScanEditorScreen /></Provider>);
-  await fireEvent.press(screen.getByText('Add From Gallery'));
+  await fireEvent.press(screen.getByText('Gallery'));
   await fireEvent.changeText(screen.getAllByDisplayValue('')[0], 'Member card');
-  await fireEvent.press(screen.getByText('Save Document'));
+  await fireEvent.press(screen.getByText('Save'));
   expect(mockCapturePages).toHaveBeenCalledWith('library');
   expect(store.getState().documents.items).toMatchObject([{
-    title: 'Member card', layout: 'idCard', category: 'ids', pages: [page],
+    title: 'Member card', layout: 'idCard', category: 'personal', pages: [page],
   }]);
 });
 
@@ -475,7 +475,7 @@ it('edits scan page order, rotation, filters and redaction, and retries an expor
   await fireEvent.press(screen.getByText('Delete Page'));
   await fireEvent.press(screen.getByText('Extract'));
   expect(screen.getByDisplayValue('Account reference')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Save & Export'));
+  await fireEvent.press(screen.getByText('Export'));
   expect(store.getState().documents.items).toMatchObject([{
     id: 'existing', ocrText: 'Account reference',
     pages: [{ id: 'middle', filter: 'bw' }, { id: 'front', filter: 'bw', rotation: 90, annotations: [{ type: 'redact' }] }],

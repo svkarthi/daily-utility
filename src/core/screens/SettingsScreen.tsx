@@ -23,7 +23,7 @@ export default function SettingsScreen() {
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
 
-  const appVersion = Constants.expoConfig?.version ?? '2.1.1';
+  const appVersion = Constants.expoConfig?.version ?? '2.2.16';
 
   const mapApp = useAppSelector((s) => s.settings.mapApp);
   const themeMode = useAppSelector((s) => s.settings.themeMode);
@@ -35,6 +35,7 @@ export default function SettingsScreen() {
   const [pinDraft, setPinDraft] = useState('');
   const [disablePin, setDisablePin] = useState('');
   const [disableError, setDisableError] = useState(false);
+  const [showPin, setShowPin] = useState(false);
 
   const handleSelectTheme = (mode: ThemeMode) => {
     dispatch(setThemeMode(mode));
@@ -73,6 +74,7 @@ export default function SettingsScreen() {
   const lockEnabled = Boolean(security?.lockEnabled);
 
   const handleToggleLock = (next: boolean) => {
+    setShowPin(false);
     if (next) {
       setPinDraft('');
       setLockSheetOpen(true);
@@ -171,18 +173,18 @@ export default function SettingsScreen() {
 
         {/* App Lock */}
         <View style={styles.switchRow}>
-          <View style={styles.labelRow}>
+          <View style={[styles.labelRow, styles.flex]}>
             <IconBadge
               icon={lockEnabled ? 'shield-lock-outline' : 'lock-open-outline'}
               color={lockEnabled ? colors.success : colors.primary}
               bg={lockEnabled ? colors.successBg : colors.surface}
               size={32}
             />
-            <View>
+            <View style={styles.flex}>
               <AppText semibold size={15} color={colors.text}>
                 App Lock
               </AppText>
-              <AppText size={12} color={colors.muted}>
+              <AppText size={12} color={colors.muted} numberOfLines={1}>
                 {lockEnabled ? 'Biometrics & PIN active' : 'Biometrics or 4-digit PIN'}
               </AppText>
             </View>
@@ -230,34 +232,63 @@ export default function SettingsScreen() {
         visible={lockSheetOpen}
         title="Set Up App Lock"
         subtitle="Create a 4-digit PIN. Fingerprint or Face ID will prompt automatically when available."
-        onClose={() => setLockSheetOpen(false)}
+        onClose={() => {
+          setShowPin(false);
+          setLockSheetOpen(false);
+        }}
       >
         <View style={styles.field}>
-          <AppText size={12} bold color={colors.primaryDark}>
-            4-Digit PIN
-          </AppText>
-          {/* Transparent input overlays the dots: autofocus and tap-to-focus both work. */}
+          <View style={styles.pinLabelRow}>
+            <AppText size={12} bold color={colors.primaryDark}>
+              4-Digit PIN
+            </AppText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showPin ? 'Hide PIN' : 'Show PIN'}
+              onPress={() => setShowPin((v) => !v)}
+              hitSlop={8}
+              style={styles.pinEyeBtn}
+            >
+              <MaterialCommunityIcons
+                name={showPin ? 'eye-off-outline' : 'eye-outline'}
+                size={16}
+                color={colors.primary}
+              />
+              <AppText size={12} semibold color={colors.primary}>
+                {showPin ? 'Hide' : 'Show'}
+              </AppText>
+            </Pressable>
+          </View>
+          {/* Transparent input overlays the digit boxes: autofocus and tap-to-focus both work. */}
           <View style={styles.pinInputArea}>
             <View style={styles.pinDotsRow} pointerEvents="none">
-              {[0, 1, 2, 3].map((i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.pinDot,
-                    {
-                      backgroundColor: i < pinDraft.length ? colors.primary : colors.surface,
-                      borderColor: i < pinDraft.length ? colors.primary : colors.border,
-                    },
-                  ]}
-                />
-              ))}
+              {[0, 1, 2, 3].map((i) => {
+                const filled = i < pinDraft.length;
+                const active = i === pinDraft.length;
+                return (
+                  <View
+                    key={i}
+                    style={[
+                      styles.pinBox,
+                      {
+                        backgroundColor: filled ? colors.primaryBg : colors.inputBg,
+                        borderColor: filled || active ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <AppText bold size={20} color={colors.text}>
+                      {filled ? (showPin ? pinDraft[i] : '•') : ''}
+                    </AppText>
+                  </View>
+                );
+              })}
             </View>
             <TextInput
               value={pinDraft}
               onChangeText={(txt) => setPinDraft(txt.replace(/\D/g, '').slice(0, 4))}
               keyboardType="number-pad"
               maxLength={4}
-              secureTextEntry
+              secureTextEntry={!showPin}
               autoFocus={lockSheetOpen}
               accessibilityLabel="4-digit PIN"
               style={styles.pinInputOverlay}
@@ -277,30 +308,59 @@ export default function SettingsScreen() {
         visible={disableSheetOpen}
         title="Disable App Lock"
         subtitle="Enter your current PIN to disable the lock."
-        onClose={() => setDisableSheetOpen(false)}
+        onClose={() => {
+          setShowPin(false);
+          setDisableSheetOpen(false);
+        }}
       >
         <View style={styles.field}>
-          <AppText size={12} bold color={colors.primaryDark}>
-            Current PIN
-          </AppText>
+          <View style={styles.pinLabelRow}>
+            <AppText size={12} bold color={colors.primaryDark}>
+              Current PIN
+            </AppText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showPin ? 'Hide PIN' : 'Show PIN'}
+              onPress={() => setShowPin((v) => !v)}
+              hitSlop={8}
+              style={styles.pinEyeBtn}
+            >
+              <MaterialCommunityIcons
+                name={showPin ? 'eye-off-outline' : 'eye-outline'}
+                size={16}
+                color={colors.primary}
+              />
+              <AppText size={12} semibold color={colors.primary}>
+                {showPin ? 'Hide' : 'Show'}
+              </AppText>
+            </Pressable>
+          </View>
           <View style={styles.pinInputArea}>
             <View style={styles.pinDotsRow} pointerEvents="none">
-              {[0, 1, 2, 3].map((i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.pinDot,
-                    {
-                      backgroundColor: i < disablePin.length ? colors.primary : colors.surface,
-                      borderColor: disableError
-                        ? colors.danger
-                        : i < disablePin.length
-                          ? colors.primary
-                          : colors.border,
-                    },
-                  ]}
-                />
-              ))}
+              {[0, 1, 2, 3].map((i) => {
+                const filled = i < disablePin.length;
+                const active = i === disablePin.length;
+                return (
+                  <View
+                    key={i}
+                    style={[
+                      styles.pinBox,
+                      {
+                        backgroundColor: filled ? colors.primaryBg : colors.inputBg,
+                        borderColor: disableError
+                          ? colors.danger
+                          : filled || active
+                            ? colors.primary
+                            : colors.border,
+                      },
+                    ]}
+                  >
+                    <AppText bold size={20} color={colors.text}>
+                      {filled ? (showPin ? disablePin[i] : '•') : ''}
+                    </AppText>
+                  </View>
+                );
+              })}
             </View>
             <TextInput
               value={disablePin}
@@ -310,14 +370,14 @@ export default function SettingsScreen() {
               }}
               keyboardType="number-pad"
               maxLength={4}
-              secureTextEntry
+              secureTextEntry={!showPin}
               autoFocus={disableSheetOpen}
               accessibilityLabel="Current PIN"
               style={styles.pinInputOverlay}
             />
           </View>
           {disableError ? (
-            <AppText size={12} color={colors.danger}>
+            <AppText size={12} color={colors.danger} style={styles.errorText}>
               Incorrect PIN — try again
             </AppText>
           ) : null}
@@ -450,14 +510,29 @@ const styles = StyleSheet.create({
   pinDotsRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 16,
+    gap: 14,
     paddingVertical: 8,
   },
-  pinDot: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+  errorText: {
+    textAlign: 'center',
+  },
+  pinLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pinEyeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  pinBox: {
+    width: 48,
+    height: 52,
+    borderRadius: radius.md,
     borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pinInputArea: {
     alignSelf: 'center',
@@ -470,13 +545,5 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     opacity: 0,
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    letterSpacing: 4,
   },
 });

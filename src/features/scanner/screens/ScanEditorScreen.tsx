@@ -78,7 +78,7 @@ export default function ScanEditorScreen() {
     existing?.layout ?? initialLayout ?? 'standard',
   );
   const [category, setCategory] = useState<DocCategory>(
-    existing?.category ?? (initialLayout === 'idCard' ? 'ids' : 'receipts'),
+    existing?.category ?? 'personal',
   );
   const notes = existing?.notes ?? '';
   const [ocrText, setOcrText] = useState(existing?.ocrText ?? '');
@@ -481,7 +481,7 @@ export default function ScanEditorScreen() {
           <View style={styles.addPageRow}>
             {Platform.OS !== 'web' ? (
               <AppButton
-                label={isAutoCornerScannerAvailable() ? 'Auto Scan Pages' : 'Add Camera Page'}
+                label={isAutoCornerScannerAvailable() ? 'Scan' : 'Camera'}
                 icon="camera-plus-outline"
                 variant="secondary"
                 onPress={() => void handleAddPages('camera')}
@@ -489,7 +489,7 @@ export default function ScanEditorScreen() {
               />
             ) : null}
             <AppButton
-              label="Add From Gallery"
+              label="Gallery"
               icon="image-multiple-outline"
               variant="secondary"
               onPress={() => void handleAddPages('library')}
@@ -502,17 +502,17 @@ export default function ScanEditorScreen() {
         <Card style={styles.formCard}>
           <View style={styles.field}>
             <AppText size={13} bold color={colors.primaryDark}>
-              PDF Page Layout
+              Layout
             </AppText>
             <View style={styles.chipWrap}>
               <Chip
-                label="Standard (1 per page)"
+                label="Standard"
                 icon="file-document-outline"
                 active={layout === 'standard'}
                 onPress={() => setLayout('standard')}
               />
               <Chip
-                label="ID Card (Front + Back on 1)"
+                label="ID Card"
                 icon="card-account-details-outline"
                 active={layout === 'idCard'}
                 onPress={() => setLayout('idCard')}
@@ -587,13 +587,13 @@ export default function ScanEditorScreen() {
 
         <View style={styles.saveStack}>
           <AppButton
-            label={existing ? 'Save Changes' : 'Save Document'}
+            label="Save"
             icon="content-save-outline"
             onPress={handleSaveOnly}
             disabled={busy || pages.length === 0}
           />
           <AppButton
-            label="Save & Export"
+            label="Export"
             icon="export-variant"
             variant="secondary"
             onPress={handleSaveAndOpenExport}

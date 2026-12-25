@@ -1,6 +1,6 @@
 import type { IconName } from '@core/components/ui';
 
-export type DocCategory = 'ids' | 'receipts' | 'bills' | 'medical' | 'work' | 'other';
+export type DocCategory = 'personal' | 'work' | 'other' | 'ids' | 'receipts' | 'bills' | 'medical';
 
 export type ScanFilter = 'original' | 'document' | 'bw';
 
@@ -74,28 +74,20 @@ export type DocCategoryMeta = {
 
 export const DOC_CATEGORIES: DocCategoryMeta[] = [
   {
-    id: 'ids',
-    label: 'IDs & Cards',
-    icon: 'card-account-details-outline',
-    tint: '#2563EB',
-    tintBg: '#DBEAFE',
-    darkTintBg: '#1E3A5F',
-  },
-  {
-    id: 'bills',
-    label: 'Bills & Tax',
-    icon: 'file-document-outline',
-    tint: '#0F766E',
-    tintBg: '#CCFBF1',
-    darkTintBg: '#123A38',
+    id: 'personal',
+    label: 'Personal',
+    icon: 'account-outline',
+    tint: '#7C3AED',
+    tintBg: '#EDE9FE',
+    darkTintBg: '#322059',
   },
   {
     id: 'work',
     label: 'Work',
     icon: 'briefcase-outline',
-    tint: '#4F46E5',
-    tintBg: '#E0E7FF',
-    darkTintBg: '#27295E',
+    tint: '#2563EB',
+    tintBg: '#DBEAFE',
+    darkTintBg: '#1E3A5F',
   },
   {
     id: 'other',

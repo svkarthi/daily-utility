@@ -1,8 +1,9 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useChromeVisibility } from '../navigation/ChromeVisibilityContext';
 import { radius, useTheme } from '../theme';
 import { AppText, type IconName } from './ui';
 
@@ -35,10 +36,15 @@ type FloatingTabBarProps = {
 export function FloatingTabBar({ activeTab, onSelect }: FloatingTabBarProps) {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const { visible, anim } = useChromeVisibility();
   const bottomOffset = Math.max(insets.bottom, 12);
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [96, 0] });
 
   return (
-    <View pointerEvents="box-none" style={[styles.wrapper, { bottom: bottomOffset }]}>
+    <Animated.View
+      pointerEvents={visible ? 'box-none' : 'none'}
+      style={[styles.wrapper, { bottom: bottomOffset, opacity: anim, transform: [{ translateY }] }]}
+    >
       <View
         style={[
           styles.pill,
@@ -92,7 +98,7 @@ export function FloatingTabBar({ activeTab, onSelect }: FloatingTabBarProps) {
           );
         })}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

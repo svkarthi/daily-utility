@@ -20,6 +20,7 @@ import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { FloatingActionButton } from '@core/components/FloatingActionButton';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
+import { useHideOnScroll } from '@core/navigation/ChromeVisibilityContext';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import type { SnapsStackParamList } from '../navigation/types';
@@ -39,6 +40,7 @@ export default function SnapsGridScreen() {
   const { colors, isDark } = useTheme();
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
+  const hideOnScroll = useHideOnScroll();
   const { width } = useWindowDimensions();
 
   const numColumns = width >= 960 ? 4 : width >= 640 ? 3 : 2;
@@ -48,6 +50,7 @@ export default function SnapsGridScreen() {
   const [collectionFilter, setCollectionFilter] = useState<string>('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [recentPermission, setRecentPermission] = useState(false);
   const [recentScreenshots, setRecentScreenshots] = useState<DeviceScreenshotAsset[]>([]);
   const [selecting, setSelecting] = useState(false);
@@ -130,6 +133,95 @@ export default function SnapsGridScreen() {
     const col = getSnapCollectionMeta(item.collection);
     const colBg = isDark ? col.darkTintBg : col.tintBg;
     const isSelected = selectedIds.includes(item.id);
+
+    if (viewMode === 'list') {
+      return (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            if (selecting) {
+              toggleSelectId(item.id);
+            } else {
+              navigation.navigate('SnapDetail', { snapId: item.id });
+            }
+          }}
+          onLongPress={() => {
+            if (!selecting) {
+              setSelecting(true);
+              setSelectedIds([item.id]);
+            }
+          }}
+          style={({ pressed }) => [styles.listRowWrap, pressed && styles.pressed]}
+        >
+          <View
+            style={[
+              styles.listRowCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: isSelected ? colors.primary : colors.border,
+                borderWidth: isSelected ? 2 : 1,
+              },
+            ]}
+          >
+            {selecting ? (
+              <MaterialCommunityIcons
+                name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                size={22}
+                color={isSelected ? colors.primary : colors.muted}
+              />
+            ) : null}
+            <Image source={{ uri: item.imageUri }} resizeMode="cover" style={styles.listThumb} />
+            <View style={styles.listRowInfo}>
+              <AppText bold size={15} color={colors.primaryDark} numberOfLines={1}>
+                {item.title}
+              </AppText>
+              <View style={styles.metaRow}>
+                <View style={[styles.colBadge, { backgroundColor: colBg }]}>
+                  <AppText size={10} semibold color={col.tint} numberOfLines={1}>
+                    {col.label}
+                  </AppText>
+                </View>
+                {item.ocrText ? (
+                  <View style={[styles.colBadge, { backgroundColor: colors.successBg }]}>
+                    <AppText size={10} bold color={colors.success}>
+                      OCR
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
+              {item.tags.length > 0 || item.caption ? (
+                <AppText size={12} color={colors.muted} numberOfLines={1}>
+                  {item.tags.length > 0 ? item.tags.map((t) => `#${t}`).join(' ') : item.caption}
+                </AppText>
+              ) : null}
+            </View>
+            {!selecting ? (
+              <View style={styles.listRowActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => handleToggleFavorite(item)}
+                >
+                  <MaterialCommunityIcons
+                    name={item.isFavorite ? 'star' : 'star-outline'}
+                    size={20}
+                    color={item.isFavorite ? '#F59E0B' : colors.muted}
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${item.title}`}
+                  hitSlop={8}
+                  onPress={() => setConfirmDeleteIds([item.id])}
+                >
+                  <MaterialCommunityIcons name="trash-can-outline" size={19} color={colors.danger} />
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+        </Pressable>
+      );
+    }
 
     return (
       <Pressable
@@ -234,12 +326,13 @@ export default function SnapsGridScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       <FlatList
-        key={`snaps-cols-${numColumns}`}
+        {...hideOnScroll}
+        key={`snaps-${viewMode}-${viewMode === 'list' ? 1 : numColumns}`}
         data={filtered}
-        numColumns={numColumns}
+        numColumns={viewMode === 'list' ? 1 : numColumns}
         keyExtractor={(item) => item.id}
         renderItem={renderTile}
-        columnWrapperStyle={styles.columnWrap}
+        columnWrapperStyle={viewMode === 'grid' ? styles.columnWrap : undefined}
         contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + 84 }]}
         ListHeaderComponent={
           <View style={styles.headerBlock}>
@@ -330,6 +423,19 @@ export default function SnapsGridScreen() {
                       <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
                     </Pressable>
                   ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
+                    onPress={() => setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))}
+                    hitSlop={8}
+                    style={[styles.viewToggleBtn, { backgroundColor: colors.surface }]}
+                  >
+                    <MaterialCommunityIcons
+                      name={viewMode === 'grid' ? 'view-list-outline' : 'view-grid-outline'}
+                      size={18}
+                      color={colors.primary}
+                    />
+                  </Pressable>
                 </View>
 
                 {/* Collections */}
@@ -444,6 +550,37 @@ export default function SnapsGridScreen() {
 }
 
 const styles = StyleSheet.create({
+  viewToggleBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listRowWrap: {
+    marginBottom: spacing.sm,
+  },
+  listRowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 10,
+    borderRadius: radius.lg,
+  },
+  listThumb: {
+    width: 60,
+    height: 60,
+    borderRadius: radius.md,
+  },
+  listRowInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  listRowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   screen: { flex: 1 },
   flex: { flex: 1 },
   listContent: { padding: spacing.md, gap: spacing.sm + 2, flexGrow: 1 },

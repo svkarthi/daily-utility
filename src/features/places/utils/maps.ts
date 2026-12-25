@@ -1,4 +1,4 @@
-import { Alert, Linking, Platform, Share } from 'react-native';
+import { Alert, Linking, NativeModules, Platform, Share } from 'react-native';
 
 import type { MapAppPreference } from '@core/store/settingsSlice';
 import type { PlaceSortMode, SavedPlace } from '../types';
@@ -101,10 +101,41 @@ export async function shareOnWhatsApp(place: SavedPlace): Promise<void> {
 }
 
 export async function sharePlace(place: SavedPlace): Promise<void> {
+  const message = buildShareMessage(place);
   try {
+    if (place.photoUri && !place.photoUri.startsWith('data:')) {
+      if (Platform.OS === 'android') {
+        const richShare = NativeModules?.RichShare as
+          | {
+              shareFileWithText?: (
+                fileUri: string,
+                title: string,
+                message: string,
+                mimeType: string,
+              ) => Promise<boolean>;
+            }
+          | undefined;
+        if (typeof richShare?.shareFileWithText === 'function') {
+          try {
+            await richShare.shareFileWithText(place.photoUri, place.name, message, 'image/*');
+            return;
+          } catch {
+            // Fall through to text share if photo file is missing
+          }
+        }
+      } else if (Platform.OS === 'ios') {
+        await Share.share({
+          title: place.name,
+          message,
+          url: place.photoUri,
+        });
+        return;
+      }
+    }
+
     await Share.share({
       title: place.name,
-      message: buildShareMessage(place),
+      message,
     });
   } catch {
     Alert.alert('Share unavailable', 'Could not open the share sheet on this device.');

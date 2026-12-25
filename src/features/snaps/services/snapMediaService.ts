@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
-import { Platform, Share, ToastAndroid } from 'react-native';
+import { NativeModules, Platform, Share, ToastAndroid } from 'react-native';
 
 import {
   extractTextFromPages,
@@ -120,13 +120,39 @@ export async function shareSnapImage(snap: SavedSnap): Promise<void> {
       return;
     }
 
-    // Android ignores Share.share's url property. Share the actual image via
-    // expo-sharing and copy the notes so they can be pasted alongside it.
-    if (Platform.OS === 'android' && (await Sharing.isAvailableAsync())) {
-      await Clipboard.setStringAsync(message);
-      await Sharing.shareAsync(snap.imageUri, { dialogTitle: snap.title });
-      ToastAndroid.show('Notes copied — paste with image', ToastAndroid.SHORT);
-      return;
+    // Android: send BOTH the image (EXTRA_STREAM) and metadata/notes (EXTRA_TEXT)
+    // in one native ACTION_SEND chooser so WhatsApp, Gmail, and Messages receive
+    // the image with caption pre-filled (no manual paste required).
+    if (Platform.OS === 'android') {
+      const richShare = NativeModules?.RichShare as
+        | {
+            shareFileWithText?: (
+              fileUri: string,
+              title: string,
+              message: string,
+              mimeType: string,
+            ) => Promise<boolean>;
+          }
+        | undefined;
+
+      if (typeof richShare?.shareFileWithText === 'function') {
+        try {
+          await richShare.shareFileWithText(snap.imageUri, snap.title, message, 'image/*');
+          return;
+        } catch {
+          // Fall through to expo-sharing fallback if native helper fails
+        }
+      }
+
+      if (await Sharing.isAvailableAsync()) {
+        await Clipboard.setStringAsync(message);
+        ToastAndroid.show('Notes copied — paste with image', ToastAndroid.SHORT);
+        await Sharing.shareAsync(snap.imageUri, {
+          mimeType: 'image/jpeg',
+          dialogTitle: snap.title,
+        });
+        return;
+      }
     }
   }
 

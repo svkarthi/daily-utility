@@ -3,6 +3,7 @@ import {
   DarkTheme,
   DefaultTheme,
   NavigationContainer,
+  StackActions,
   useNavigationContainerRef,
   type LinkingOptions,
 } from '@react-navigation/native';
@@ -20,6 +21,7 @@ import HomeScreen from '../screens/HomeScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import { useTheme } from '../theme';
 import { buildHeaderOptions } from './headerStyle';
+import { ChromeVisibilityProvider, useChromeVisibility } from './ChromeVisibilityContext';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -74,8 +76,9 @@ const linking: LinkingOptions<RootStackParamList> = {
 };
 
 /** Add a new sub-app by registering its navigator here and its plugin in `src/features/registry.ts`. */
-export default function RootNavigator() {
+function RootNavigatorInner() {
   const { colors, isDark } = useTheme();
+  const { setChromeVisible } = useChromeVisibility();
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
   const [activeLeafRoute, setActiveLeafRoute] = useState<string>('Home');
 
@@ -83,8 +86,9 @@ export default function RootNavigator() {
     const current = navigationRef.getCurrentRoute()?.name;
     if (current) {
       setActiveLeafRoute(current);
+      setChromeVisible(true);
     }
-  }, [navigationRef]);
+  }, [navigationRef, setChromeVisible]);
 
   const activeTab = LEAF_ROUTE_TO_TAB[activeLeafRoute] ?? null;
 
@@ -92,12 +96,17 @@ export default function RootNavigator() {
     (tab: FloatingTabKey) => {
       if (!navigationRef.isReady()) return;
       if (tab === 'Home') {
-        navigationRef.reset({ index: 0, routes: [{ name: 'Home' }] });
+        navigationRef.navigate('Home');
+        return;
+      }
+      if (activeTab === 'Home') {
+        navigationRef.navigate(tab);
       } else {
-        navigationRef.reset({ index: 1, routes: [{ name: 'Home' }, { name: tab }] });
+        // Smooth cross-fade replace between sibling sub-apps instead of tearing down the stack
+        navigationRef.dispatch(StackActions.replace(tab));
       }
     },
-    [navigationRef],
+    [navigationRef, activeTab],
   );
 
   const navTheme = useMemo(() => {
@@ -148,23 +157,39 @@ export default function RootNavigator() {
             })}
           />
           <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
-          <Stack.Screen name="Places" component={PlacesNavigator} options={{ headerShown: false }} />
+          <Stack.Screen
+            name="Places"
+            component={PlacesNavigator}
+            options={{ headerShown: false, animation: 'fade', animationDuration: 180 }}
+          />
           <Stack.Screen
             name="Scanner"
             component={ScannerNavigator}
-            options={{ headerShown: false }}
+            options={{ headerShown: false, animation: 'fade', animationDuration: 180 }}
           />
-          <Stack.Screen name="Snaps" component={SnapsNavigator} options={{ headerShown: false }} />
+          <Stack.Screen
+            name="Snaps"
+            component={SnapsNavigator}
+            options={{ headerShown: false, animation: 'fade', animationDuration: 180 }}
+          />
           <Stack.Screen
             name="PdfReader"
             component={PdfReaderNavigator}
-            options={{ headerShown: false }}
+            options={{ headerShown: false, animation: 'fade', animationDuration: 180 }}
           />
         </Stack.Navigator>
       </NavigationContainer>
 
       {activeTab ? <FloatingTabBar activeTab={activeTab} onSelect={handleSelectTab} /> : null}
     </View>
+  );
+}
+
+export default function RootNavigator() {
+  return (
+    <ChromeVisibilityProvider>
+      <RootNavigatorInner />
+    </ChromeVisibilityProvider>
   );
 }
 

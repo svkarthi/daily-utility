@@ -1,13 +1,15 @@
 import type { IconName } from '@core/components/ui';
 
 export type SnapCollection =
+  | 'personal'
+  | 'work'
+  | 'other'
   | 'payments'
   | 'tickets'
   | 'ideas'
   | 'shopping'
   | 'info'
-  | 'memories'
-  | 'other';
+  | 'memories';
 
 export type SavedSnap = {
   id: string;
@@ -33,28 +35,20 @@ export type SnapCollectionMeta = {
 
 export const SNAP_COLLECTIONS: SnapCollectionMeta[] = [
   {
-    id: 'payments',
-    label: 'Payments',
-    icon: 'cash-check',
-    tint: '#15803D',
-    tintBg: '#DCFCE7',
-    darkTintBg: '#143524',
-  },
-  {
-    id: 'tickets',
-    label: 'Tickets',
-    icon: 'ticket-confirmation-outline',
-    tint: '#2563EB',
-    tintBg: '#DBEAFE',
-    darkTintBg: '#1E3A5F',
-  },
-  {
-    id: 'info',
-    label: 'Info',
-    icon: 'key-outline',
+    id: 'personal',
+    label: 'Personal',
+    icon: 'account-outline',
     tint: '#7C3AED',
     tintBg: '#EDE9FE',
     darkTintBg: '#322059',
+  },
+  {
+    id: 'work',
+    label: 'Work',
+    icon: 'briefcase-outline',
+    tint: '#2563EB',
+    tintBg: '#DBEAFE',
+    darkTintBg: '#1E3A5F',
   },
   {
     id: 'other',
@@ -67,8 +61,10 @@ export const SNAP_COLLECTIONS: SnapCollectionMeta[] = [
 ];
 
 export function getSnapCollectionMeta(collection: SnapCollection): SnapCollectionMeta {
+  const normalized: SnapCollection =
+    collection === 'work' ? 'work' : collection === 'other' ? 'other' : 'personal';
   return (
-    SNAP_COLLECTIONS.find((c) => c.id === collection) ??
+    SNAP_COLLECTIONS.find((c) => c.id === normalized) ??
     SNAP_COLLECTIONS[SNAP_COLLECTIONS.length - 1]
   );
 }

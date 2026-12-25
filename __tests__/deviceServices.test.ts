@@ -243,7 +243,10 @@ it('extracts snap text and shares the image and notes on the supported platform'
   };
   mockCanShare.mockResolvedValueOnce(true);
   await shareSnapImage(snap);
-  expect(mockShareFile).toHaveBeenCalledWith(uri, { dialogTitle: 'Ticket' });
+  expect(mockShareFile).toHaveBeenCalledWith(uri, {
+    mimeType: 'image/jpeg',
+    dialogTitle: 'Ticket',
+  });
   expect(mockClipboard).toHaveBeenCalledWith('Ticket\n\nTrain\n\nExtracted text:\nABC123');
   mockPlatform = 'ios';
   await shareSnapImage(snap);
