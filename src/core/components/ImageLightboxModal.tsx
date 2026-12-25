@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  Animated,
   Image,
   Modal,
   Platform,
@@ -39,6 +40,7 @@ type ImageLightboxModalProps = {
 };
 
 const ZOOM_STEPS = [1, 2, 3] as const;
+const MAX_ZOOM = 5;
 
 export function ImageLightboxModal({
   visible,
@@ -58,7 +60,17 @@ export function ImageLightboxModal({
   const zoom = camera.scale;
   const [viewport, setViewport] = useState<{ width: number; height: number }>();
   const offset = useRef({ x: 0, y: 0 });
-  const pinchStart = useRef<{ scale: number; x: number; y: number } | null>(null);
+  const pinchStart = useRef<{
+    scale: number;
+    x: number;
+    y: number;
+    focalX: number;
+    focalY: number;
+  } | null>(null);
+  const pinchLast = useRef<{ scale: number; focalX: number; focalY: number } | null>(null);
+  const pinchScaleAnim = useRef(new Animated.Value(1)).current;
+  const pinchTxAnim = useRef(new Animated.Value(0)).current;
+  const pinchTyAnim = useRef(new Animated.Value(0)).current;
   const pinchRef = useRef<PinchGestureHandler>(null);
   const horizontalScroll = useRef<ScrollView>(null);
   const verticalScroll = useRef<ScrollView>(null);
@@ -107,7 +119,7 @@ export function ImageLightboxModal({
     sourceX = x + offset.current.x,
     sourceY = y + offset.current.y,
   ) => {
-    const nextScale = Math.max(1, Math.min(3, scale));
+    const nextScale = Math.max(1, Math.min(MAX_ZOOM, scale));
     const baseWidth = viewport?.width ?? width;
     const baseHeight = Math.max(1, viewport?.height ?? height - 180);
     const zoomRatio = nextScale / startScale;
@@ -204,9 +216,9 @@ export function ImageLightboxModal({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Zoom in"
-            disabled={zoom >= 3}
+            disabled={zoom >= MAX_ZOOM}
             onPress={() => zoomFromCenter(zoom + 0.5)}
-            style={[styles.zoomChip, zoom >= 3 && styles.disabled]}
+            style={[styles.zoomChip, zoom >= MAX_ZOOM && styles.disabled]}
           >
             <MaterialCommunityIcons name="magnify-plus-outline" size={20} color="#FFFFFF" />
           </Pressable>
@@ -217,9 +229,25 @@ export function ImageLightboxModal({
           enabled={Platform.OS !== 'web'}
           simultaneousHandlers={[horizontalScroll, verticalScroll]}
           onHandlerStateChange={({ nativeEvent }) => {
-            if (nativeEvent.state === State.ACTIVE) {
+            if (nativeEvent.state === State.BEGAN || nativeEvent.state === State.ACTIVE) {
               lastTapRef.current = 0;
               pinchStart.current = null;
+              pinchLast.current = null;
+            } else if (
+              nativeEvent.state === State.END ||
+              nativeEvent.state === State.CANCELLED ||
+              nativeEvent.state === State.FAILED
+            ) {
+              const start = pinchStart.current;
+              const last = pinchLast.current;
+              pinchStart.current = null;
+              pinchLast.current = null;
+              pinchScaleAnim.setValue(1);
+              pinchTxAnim.setValue(0);
+              pinchTyAnim.setValue(0);
+              if (nativeEvent.state === State.END && start && last) {
+                zoomAt(last.scale, last.focalX, last.focalY, start.scale, start.x, start.y);
+              }
             }
           }}
           onGestureEvent={({ nativeEvent }) => {
@@ -228,9 +256,23 @@ export function ImageLightboxModal({
               scale: zoom,
               x: offset.current.x + focalX,
               y: offset.current.y + focalY,
+              focalX,
+              focalY,
             };
             pinchStart.current = start;
-            zoomAt(start.scale * scale, focalX, focalY, start.scale, start.x, start.y);
+            const nextScale = Math.max(1, Math.min(MAX_ZOOM, start.scale * scale));
+            pinchLast.current = { scale: nextScale, focalX, focalY };
+
+            // Drive live pinch purely via GPU Animated transform (no React re-render
+            // or ScrollView reflow per frame) so two-finger zoom is smooth & gradual.
+            const rel = nextScale / start.scale;
+            const cx = imageSize.width / 2 - offset.current.x;
+            const cy = imageSize.height / 2 - offset.current.y;
+            const tx = focalX - start.focalX + (1 - rel) * (start.focalX - cx);
+            const ty = focalY - start.focalY + (1 - rel) * (start.focalY - cy);
+            pinchScaleAnim.setValue(rel);
+            pinchTxAnim.setValue(tx);
+            pinchTyAnim.setValue(ty);
           }}
         >
           <View
@@ -260,11 +302,21 @@ export function ImageLightboxModal({
                 showsVerticalScrollIndicator={zoom > 1}
                 simultaneousHandlers={pinchRef}
               >
-                <Pressable onPress={handleImagePress}>
-                  {renderImage ? renderImage(index, imageSize) : (
-                    <Image source={{ uri: current.uri }} resizeMode="contain" style={imageSize} />
-                  )}
-                </Pressable>
+                <Animated.View
+                  style={{
+                    transform: [
+                      { translateX: pinchTxAnim },
+                      { translateY: pinchTyAnim },
+                      { scale: pinchScaleAnim },
+                    ],
+                  }}
+                >
+                  <Pressable onPress={handleImagePress}>
+                    {renderImage ? renderImage(index, imageSize) : (
+                      <Image source={{ uri: current.uri }} resizeMode="contain" style={imageSize} />
+                    )}
+                  </Pressable>
+                </Animated.View>
               </ScrollView>
             </ScrollView>
           </View>

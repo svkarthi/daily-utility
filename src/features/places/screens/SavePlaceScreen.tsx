@@ -101,15 +101,11 @@ export default function SavePlaceScreen() {
     parsedLng >= -180 &&
     parsedLng <= 180;
 
-  const handlePinMoved = useCallback(
-    (newLat: number, newLng: number) => {
-      setLatitude(newLat.toFixed(6));
-      setLongitude(newLng.toFixed(6));
-      setPinAdjusted(true);
-      showToast('Pin adjusted to exact spot', 'info');
-    },
-    [showToast],
-  );
+  const handlePinMoved = useCallback((newLat: number, newLng: number) => {
+    setLatitude(newLat.toFixed(6));
+    setLongitude(newLng.toFixed(6));
+    setPinAdjusted(true);
+  }, []);
 
   const handleRefreshAddressFromPin = async () => {
     if (!hasValidCoords) return;
@@ -252,8 +248,9 @@ export default function SavePlaceScreen() {
                 latitude={parsedLat}
                 longitude={parsedLng}
                 interactive
-                height={200}
+                height={230}
                 onPinMoved={handlePinMoved}
+                onRecenterGps={() => void fetchLocation(false)}
               />
               <View style={[styles.coordsBox, { backgroundColor: colors.surface }]}>
                 <AppText size={13} semibold color={colors.text}>

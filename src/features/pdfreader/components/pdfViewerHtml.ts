@@ -526,7 +526,7 @@ export function buildPdfViewerHtml(): string {
   let pinch = null;
 
   function clampZoom(scale) {
-    return Math.round(Math.max(0.6, Math.min(3, scale)) * 100) / 100;
+    return Math.round(Math.max(0.6, Math.min(5, scale)) * 100) / 100;
   }
 
   function anchorAt(x, y) {

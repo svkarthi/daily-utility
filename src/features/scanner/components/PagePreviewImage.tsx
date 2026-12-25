@@ -1,4 +1,12 @@
-import { Image, Platform, StyleSheet, View, type ImageStyle, type StyleProp } from 'react-native';
+import {
+  Image,
+  Platform,
+  StyleSheet,
+  View,
+  type ImageStyle,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
 import { radius, useTheme } from '@core/theme';
@@ -14,6 +22,24 @@ type PagePreviewImageProps = {
   frameWidth?: number;
   style?: StyleProp<ImageStyle>;
 };
+
+export function getNativeFilterStyle(filter: ScanFilter): ViewStyle | undefined {
+  if (Platform.OS === 'web') {
+    const cssFilter = getCssFilter(filter);
+    return cssFilter !== 'none' ? ({ filter: cssFilter } as ViewStyle) : undefined;
+  }
+  if (filter === 'document') {
+    return {
+      filter: [{ contrast: 1.38 }, { brightness: 1.06 }, { saturate: 0.82 }],
+    };
+  }
+  if (filter === 'bw') {
+    return {
+      filter: [{ grayscale: 1 }, { contrast: 1.65 }, { brightness: 1.1 }],
+    };
+  }
+  return undefined;
+}
 
 export function SignatureOverlay({ svgMarkup }: { svgMarkup: string }) {
   if (Platform.OS === 'web') {
@@ -33,12 +59,7 @@ export default function PagePreviewImage({
   style,
 }: PagePreviewImageProps) {
   const { colors } = useTheme();
-  const cssFilter = getCssFilter(filter);
-
-  const webFilterStyle =
-    Platform.OS === 'web' && cssFilter !== 'none'
-      ? ({ filter: cssFilter } as unknown as ImageStyle)
-      : undefined;
+  const filterStyle = getNativeFilterStyle(filter);
 
   const rotateStyle: ImageStyle | undefined = rotation
     ? { transform: [{ rotate: `${rotation}deg` }] }
@@ -52,11 +73,13 @@ export default function PagePreviewImage({
         { height, backgroundColor: colors.surface, borderColor: colors.border },
       ]}
     >
-      <Image
-        source={{ uri }}
-        resizeMode="contain"
-        style={[styles.image, webFilterStyle, rotateStyle, style]}
-      />
+      <View style={[styles.imageWrap, filterStyle]}>
+        <Image
+          source={{ uri }}
+          resizeMode="contain"
+          style={[styles.image, rotateStyle, style]}
+        />
+      </View>
 
       {annotations && annotations.length > 0 ? (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -94,6 +117,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  imageWrap: {
+    width: '100%',
+    height: '100%',
   },
   image: {
     width: '100%',

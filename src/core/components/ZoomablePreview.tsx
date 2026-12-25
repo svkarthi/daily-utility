@@ -40,7 +40,7 @@ export function ZoomablePreview({
       onHandlerStateChange={({ nativeEvent }) => {
         if (nativeEvent.state === State.BEGAN) anchor.current = FIT;
         if (nativeEvent.state === State.END) {
-          const scale = Math.min(3, nativeEvent.scale);
+          const scale = Math.min(5, nativeEvent.scale);
           skipTapUntil.current = Date.now() + 300;
           if (scale > 1.08) onOpen({ ...anchor.current, scale });
           setPinch(FIT);
@@ -58,7 +58,7 @@ export function ZoomablePreview({
             y: clampFraction(nativeEvent.focalY / height),
           };
         }
-        setPinch({ ...anchor.current, scale: Math.max(1, Math.min(3, nativeEvent.scale)) });
+        setPinch({ ...anchor.current, scale: Math.max(1, Math.min(5, nativeEvent.scale)) });
       }}
     >
       <Pressable

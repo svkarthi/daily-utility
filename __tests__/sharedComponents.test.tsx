@@ -190,7 +190,7 @@ it('removes the browser map listener when unmounted', async () => {
   try {
     const move = jest.fn();
     const view = await render(<MapPinPreview latitude={13} longitude={80} interactive onPinMoved={move} />);
-    expect(screen.getByText('Tap map or drag pin to fine-tune exact gate')).toBeTruthy();
+    expect(screen.getByText('Move map to position pin · Tap Adjust for full screen')).toBeTruthy();
     const [, handler] = add.mock.calls[0];
     handler({ data: '{bad JSON' });
     handler({ data: { type: 'PIN_MOVED', lat: 13.2, lng: 80.4 } });

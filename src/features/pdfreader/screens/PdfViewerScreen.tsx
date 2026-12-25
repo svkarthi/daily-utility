@@ -372,7 +372,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
 
   const adjustZoom = (delta: number) => {
     setZoom((prev) => {
-      const next = Math.round(Math.max(0.6, Math.min(3.0, prev + delta)) * 100) / 100;
+      const next = Math.round(Math.max(0.6, Math.min(5.0, prev + delta)) * 100) / 100;
       return next;
     });
   };
@@ -553,7 +553,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
               {Math.round(zoom * 100)}%
             </AppText>
           </Pressable>
-          <Pressable hitSlop={8} onPress={() => adjustZoom(0.2)} accessibilityRole="button" accessibilityLabel="Zoom in" disabled={zoom >= 3} style={styles.ctrlBtn}>
+          <Pressable hitSlop={8} onPress={() => adjustZoom(0.2)} accessibilityRole="button" accessibilityLabel="Zoom in" disabled={zoom >= 5} style={styles.ctrlBtn}>
             <MaterialCommunityIcons name="magnify-plus-outline" size={20} color={colors.primaryDark} />
           </Pressable>
         </View>
