@@ -43,11 +43,11 @@ import {
   type LatLng,
 } from '../utils/maps';
 
-const SORT_OPTIONS: { id: PlaceSortMode; label: string; icon: 'clock-outline' | 'map-marker-distance' | 'fire' | 'sort-alphabetical-ascending' }[] = [
-  { id: 'recent', label: 'Recent', icon: 'clock-outline' },
-  { id: 'nearest', label: 'Nearest', icon: 'map-marker-distance' },
-  { id: 'mostVisited', label: 'Most Visited', icon: 'fire' },
-  { id: 'name', label: 'A–Z', icon: 'sort-alphabetical-ascending' },
+const SORT_OPTIONS: { id: PlaceSortMode; label: string }[] = [
+  { id: 'recent', label: 'Recent' },
+  { id: 'nearest', label: 'Nearest' },
+  { id: 'mostVisited', label: 'Visited' },
+  { id: 'name', label: 'A–Z' },
 ];
 
 export default function PlacesListScreen() {
@@ -221,79 +221,66 @@ export default function PlacesListScreen() {
               </View>
 
               <View style={styles.metaRow}>
-                <View style={[styles.catBadge, { backgroundColor: catBg }]}>
-                  <AppText size={11} semibold color={cat.tint}>
-                    {cat.label}
-                  </AppText>
-                </View>
-                {distanceText ? (
-                  <View style={[styles.distBadge, { backgroundColor: colors.surface }]}>
-                    <MaterialCommunityIcons name="map-marker-distance" size={12} color={colors.primary} />
-                    <AppText size={11} bold color={colors.primary}>
-                      {distanceText}
-                    </AppText>
-                  </View>
-                ) : null}
-                {item.person ? (
-                  <View style={styles.personTag}>
-                    <MaterialCommunityIcons name="account-outline" size={13} color={colors.muted} />
-                    <AppText size={12} color={colors.muted} numberOfLines={1}>
-                      {item.person}
-                    </AppText>
-                  </View>
-                ) : null}
+                <AppText size={12} color={colors.muted} numberOfLines={1} style={styles.flex}>
+                  {cat.label}
+                  {distanceText ? ` · ${distanceText}` : ''}
+                  {item.person ? ` · ${item.person}` : ''}
+                  {' · '}
+                  {formatSavedDate(item.createdAt)}
+                </AppText>
               </View>
-            </View>
-          </View>
 
-          <AppText size={13} color={colors.text} numberOfLines={2}>
-            {item.address || formatCoordinates(item.latitude, item.longitude)}
-          </AppText>
+              <AppText size={12} color={colors.text} numberOfLines={1}>
+                {item.address || formatCoordinates(item.latitude, item.longitude)}
+              </AppText>
 
-          {item.notes ? (
-            <AppText size={12} color={colors.muted} numberOfLines={2} style={styles.notes}>
-              “{item.notes}”
-            </AppText>
-          ) : null}
-
-          <View style={[styles.cardFooter, { borderTopColor: colors.surface }]}>
-            <AppText size={11} color={colors.muted}>
-              Saved {formatSavedDate(item.createdAt)}
-              {item.visitCount > 0 ? ` · ${item.visitCount} ${item.visitCount === 1 ? 'visit' : 'visits'}` : ''}
-            </AppText>
-
-            <View style={styles.quickBtns}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Share ${item.name}`}
-                onPress={() => void sharePlace(item)}
-                style={({ pressed }) => [
-                  styles.smallBtn,
-                  { backgroundColor: colors.surface },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <MaterialCommunityIcons name="share-variant-outline" size={15} color={colors.primaryDark} />
-                <AppText size={12} semibold color={colors.primaryDark}>
-                  Share
+              {item.notes ? (
+                <AppText size={11} color={colors.muted} numberOfLines={1} style={styles.notes}>
+                  “{item.notes}”
                 </AppText>
-              </Pressable>
+              ) : null}
 
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Navigate to ${item.name}`}
-                onPress={() => handleNavigate(item)}
-                style={({ pressed }) => [
-                  styles.smallBtn,
-                  { backgroundColor: colors.primary },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <MaterialCommunityIcons name="navigation-variant-outline" size={15} color="#FFFFFF" />
-                <AppText size={12} bold color="#FFFFFF">
-                  Navigate
+              <View style={styles.compactActionRow}>
+                <AppText size={11} color={colors.muted}>
+                  {item.visitCount > 0
+                    ? `${item.visitCount} ${item.visitCount === 1 ? 'visit' : 'visits'}`
+                    : ''}
                 </AppText>
-              </Pressable>
+                <View style={styles.quickBtns}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Share ${item.name}`}
+                    onPress={() => void sharePlace(item)}
+                    style={({ pressed }) => [
+                      styles.iconPillBtn,
+                      { backgroundColor: colors.surface },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name="share-variant-outline"
+                      size={15}
+                      color={colors.primaryDark}
+                    />
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Navigate to ${item.name}`}
+                    onPress={() => handleNavigate(item)}
+                    style={({ pressed }) => [
+                      styles.navPillBtn,
+                      { backgroundColor: colors.primary },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <MaterialCommunityIcons name="navigation-variant-outline" size={14} color="#FFFFFF" />
+                    <AppText size={11} bold color="#FFFFFF">
+                      Navigate
+                    </AppText>
+                  </Pressable>
+                </View>
+              </View>
             </View>
           </View>
         </Card>
@@ -368,23 +355,36 @@ export default function PlacesListScreen() {
                   ))}
                 </ScrollView>
 
-                {/* Sort Row */}
+                {/* Compact Sort Row (matches PDF Library) */}
                 {places.length > 1 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.sortRow}
-                  >
-                    {SORT_OPTIONS.map((opt) => (
-                      <Chip
-                        key={opt.id}
-                        label={opt.label}
-                        icon={opt.icon}
-                        active={sortMode === opt.id}
-                        onPress={() => void handleSelectSort(opt.id)}
-                      />
-                    ))}
-                  </ScrollView>
+                  <View style={styles.sortRow}>
+                    <AppText size={11} bold color={colors.muted}>
+                      SORT
+                    </AppText>
+                    <View style={styles.sortPills}>
+                      {SORT_OPTIONS.map((opt) => (
+                        <Pressable
+                          key={opt.id}
+                          accessibilityRole="button"
+                          onPress={() => void handleSelectSort(opt.id)}
+                          style={[
+                            styles.sortPill,
+                            {
+                              backgroundColor: sortMode === opt.id ? colors.primaryBg : colors.surface,
+                            },
+                          ]}
+                        >
+                          <AppText
+                            size={11}
+                            bold={sortMode === opt.id}
+                            color={sortMode === opt.id ? colors.primary : colors.muted}
+                          >
+                            {opt.label}
+                          </AppText>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
                 ) : null}
 
                 <BulkSelectBar
@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: 12,
-    paddingVertical: Platform.OS === 'ios' ? 11 : 6,
+    height: 44,
   },
   searchInput: {
     flex: 1,
@@ -471,56 +471,49 @@ const styles = StyleSheet.create({
   sortRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs + 2,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  sortLabel: { marginRight: 2 },
-  placeCard: { gap: spacing.sm, overflow: 'hidden' },
-  cardTop: { flexDirection: 'row', gap: spacing.sm + 2, alignItems: 'center' },
+  sortPills: { flexDirection: 'row', gap: 6 },
+  sortPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  placeCard: { padding: spacing.sm + 4, overflow: 'hidden' },
+  cardTop: { flexDirection: 'row', gap: spacing.sm + 4, alignItems: 'center' },
   thumb: {
-    width: 48,
-    height: 48,
+    width: 56,
+    height: 56,
     borderRadius: radius.md,
   },
-  cardInfo: { flex: 1, gap: 4 },
+  cardInfo: { flex: 1, gap: 3 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flex: { flex: 1 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  catBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.sm,
-  },
-  distBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: radius.sm,
-  },
-  personTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   notes: { fontStyle: 'italic' },
-  cardFooter: {
+  compactActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: spacing.xs + 2,
-    borderTopWidth: 1,
+    marginTop: 4,
     gap: 8,
-    flexWrap: 'wrap',
   },
-  quickBtns: { flexDirection: 'row', gap: 8 },
-  smallBtn: {
+  quickBtns: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  iconPillBtn: {
+    width: 30,
+    height: 28,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: radius.sm,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
   },
   emptyCard: {
     alignItems: 'center',

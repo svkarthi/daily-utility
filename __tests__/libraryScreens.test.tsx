@@ -206,7 +206,7 @@ it('merges selected library files and opens the new PDF', async () => {
   store.dispatch(addPdfFile(second));
   mockMerge.mockResolvedValue({ ...first, title: 'Bundle', fileUri: 'file:///bundle.pdf', fileName: 'bundle.pdf' });
   await showLibrary(store);
-  await fireEvent.press(screen.getByText('Merge PDFs'));
+  await fireEvent.press(screen.getByLabelText('Merge PDFs'));
   const sheet = within(screen.getByTestId('Merge PDFs'));
   await fireEvent.changeText(sheet.getByPlaceholderText('Merged title'), 'Bundle');
   await fireEvent.press(sheet.getByText('Invoice'));
@@ -309,7 +309,7 @@ it('captures GPS for a new place and saves the named location with its chosen ph
   await fireEvent.press(screen.getByText('Save Place'));
   expect(mockToast).toHaveBeenLastCalledWith('Enter a recognizable place name first', 'error');
   await fireEvent.changeText(screen.getAllByDisplayValue('')[0], 'Library');
-  await fireEvent.press(screen.getByText('Choose Photo'));
+  await fireEvent.press(screen.getByText('Gallery'));
   expect(mockPickPhoto).toHaveBeenCalledWith('library');
   await fireEvent.press(screen.getByText('Save Place'));
   expect(store.getState().places.items).toMatchObject([{
@@ -472,7 +472,7 @@ it('edits scan page order, rotation, filters and redaction, and retries an expor
   await fireEvent.press(screen.getByText('Apply test redaction'));
   await fireEvent.press(screen.getByText('arrow-right'));
   await fireEvent.press(screen.getByText('3'));
-  await fireEvent.press(screen.getByText('Delete Page'));
+  await fireEvent.press(screen.getByLabelText('Delete Page'));
   await fireEvent.press(screen.getByText('Extract'));
   expect(screen.getByDisplayValue('Account reference')).toBeTruthy();
   await fireEvent.press(screen.getByText('Export'));
@@ -522,7 +522,7 @@ it('requests screenshot access and opens the selected device screenshot', async 
   expect(mockToast).toHaveBeenCalledWith('Allow photo access to show recent screenshots', 'info');
   await fireEvent.press(screen.getByText('Recent Screenshots'));
   expect(mockRecentScreenshots).toHaveBeenCalledWith(12);
-  expect(screen.getByText('RECENT PHONE SCREENSHOTS (TAP TO SAVE)')).toBeTruthy();
+  expect(screen.getByText('RECENT SCREENSHOTS')).toBeTruthy();
   await fireEvent.press(screen.getByText('plus'));
   expect(mockNavigate).toHaveBeenCalledWith('SaveSnap', { uri: 'content://screenshots/1' });
 });

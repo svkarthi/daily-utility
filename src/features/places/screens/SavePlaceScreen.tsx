@@ -188,36 +188,68 @@ export default function SavePlaceScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
+        style={styles.flex}
         contentContainerStyle={[
           styles.container,
-          { backgroundColor: colors.bg, paddingBottom: bottomInset },
+          { backgroundColor: colors.bg, paddingBottom: spacing.lg },
         ]}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Sleek Top Inline Place Name Bar (always visible above keyboard) */}
+        <View
+          style={[
+            styles.titleBar,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <MaterialCommunityIcons name="map-marker-outline" size={20} color={colors.primary} />
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            placeholder="Place name *"
+            placeholderTextColor={colors.muted}
+            style={[styles.titleInput, { color: colors.text }]}
+            autoFocus={!existing}
+          />
+          {name.length > 0 ? (
+            <Pressable onPress={() => setName('')} hitSlop={8}>
+              <MaterialCommunityIcons name="close-circle" size={17} color={colors.muted} />
+            </Pressable>
+          ) : null}
+        </View>
+
         {/* Interactive Map & GPS Lock Card */}
         <Card style={styles.gpsCard}>
           <View style={styles.gpsHeader}>
             <View style={styles.gpsTitleRow}>
               <MaterialCommunityIcons
                 name={hasValidCoords ? 'map-marker-check' : 'crosshairs-gps'}
-                size={22}
+                size={19}
                 color={hasValidCoords ? colors.success : colors.primary}
               />
-              <AppText bold size={15} color={colors.primaryDark}>
+              <AppText bold size={14} color={colors.primaryDark}>
                 {locating
                   ? 'Locking GPS...'
                   : hasValidCoords
                     ? 'Location Locked'
                     : 'Waiting for GPS'}
               </AppText>
+              {hasValidCoords && accuracyMeters !== undefined ? (
+                <View style={[styles.accPill, { backgroundColor: colors.successBg }]}>
+                  <AppText size={10} bold color={colors.success}>
+                    ±{accuracyMeters} m
+                  </AppText>
+                </View>
+              ) : null}
             </View>
 
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Refresh GPS"
               onPress={() => void fetchLocation(!existing)}
               disabled={locating}
               style={({ pressed }) => [
-                styles.refreshBtn,
+                styles.refreshIconBtn,
                 { backgroundColor: colors.primaryBg },
                 pressed && styles.pressed,
               ]}
@@ -225,12 +257,7 @@ export default function SavePlaceScreen() {
               {locating ? (
                 <ActivityIndicator size="small" color={colors.primary} />
               ) : (
-                <>
-                  <MaterialCommunityIcons name="refresh" size={16} color={colors.primary} />
-                  <AppText size={12} bold color={colors.primary}>
-                    Refresh GPS
-                  </AppText>
-                </>
+                <MaterialCommunityIcons name="crosshairs-gps" size={18} color={colors.primary} />
               )}
             </Pressable>
           </View>
@@ -238,7 +265,7 @@ export default function SavePlaceScreen() {
           {locating && !hasValidCoords ? (
             <View style={styles.skeletonStack}>
               <Skeleton height={180} borderRadius={radius.md} />
-              <Skeleton height={34} width="65%" />
+              <Skeleton height={30} width="60%" />
             </View>
           ) : null}
 
@@ -253,14 +280,18 @@ export default function SavePlaceScreen() {
                 onRecenterGps={() => void fetchLocation(false)}
               />
               <View style={[styles.coordsBox, { backgroundColor: colors.surface }]}>
-                <AppText size={13} semibold color={colors.text}>
+                <AppText size={12} semibold color={colors.text}>
                   {formatCoordinates(parsedLat, parsedLng)}
                 </AppText>
-                {accuracyMeters !== undefined ? (
-                  <AppText size={12} color={colors.success}>
-                    ±{accuracyMeters} m
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setShowManualCoords((prev) => !prev)}
+                  hitSlop={8}
+                >
+                  <AppText size={11} bold color={colors.primary}>
+                    {showManualCoords ? 'Done' : 'Edit Coords'}
                   </AppText>
-                ) : null}
+                </Pressable>
               </View>
               {pinAdjusted ? (
                 <Pressable
@@ -269,12 +300,21 @@ export default function SavePlaceScreen() {
                 >
                   <MaterialCommunityIcons name="map-search-outline" size={15} color={colors.primary} />
                   <AppText size={12} bold color={colors.primary}>
-                    Update street address for moved pin
+                    Update address for moved pin
                   </AppText>
                 </Pressable>
               ) : null}
             </>
-          ) : null}
+          ) : (
+            <Pressable
+              onPress={() => setShowManualCoords((prev) => !prev)}
+              style={styles.manualToggle}
+            >
+              <AppText size={12} semibold color={colors.primary}>
+                {showManualCoords ? 'Hide manual coordinates' : 'Enter coordinates manually'}
+              </AppText>
+            </Pressable>
+          )}
 
           {locationError ? (
             <View style={[styles.errorBox, { backgroundColor: colors.dangerBg }]}>
@@ -285,19 +325,10 @@ export default function SavePlaceScreen() {
             </View>
           ) : null}
 
-          <Pressable
-            onPress={() => setShowManualCoords((prev) => !prev)}
-            style={styles.manualToggle}
-          >
-            <AppText size={12} semibold color={colors.primary}>
-              {showManualCoords ? 'Hide manual coordinates' : 'Enter or edit coordinates manually'}
-            </AppText>
-          </Pressable>
-
           {showManualCoords ? (
             <View style={styles.coordInputs}>
               <View style={styles.flex}>
-                <AppText size={12} semibold color={colors.muted}>
+                <AppText size={11} semibold color={colors.muted}>
                   Latitude
                 </AppText>
                 <TextInput
@@ -313,7 +344,7 @@ export default function SavePlaceScreen() {
                 />
               </View>
               <View style={styles.flex}>
-                <AppText size={12} semibold color={colors.muted}>
+                <AppText size={11} semibold color={colors.muted}>
                   Longitude
                 </AppText>
                 <TextInput
@@ -332,67 +363,29 @@ export default function SavePlaceScreen() {
           ) : null}
         </Card>
 
-        {/* Photo Attachment */}
-        <Card style={styles.photoCard}>
-          <View style={styles.gpsHeader}>
-            <AppText bold size={15} color={colors.primaryDark}>
-              Photo
-            </AppText>
-            {photoUri ? (
-              <Pressable onPress={() => setPhotoUri(undefined)}>
-                <AppText size={12} bold color={colors.danger}>
-                  Remove
-                </AppText>
-              </Pressable>
-            ) : null}
-          </View>
-
-          {photoUri ? (
+        {/* Attached Landmark Photo Preview (shown cleanly only when attached) */}
+        {photoUri ? (
+          <View style={styles.photoStage}>
             <ZoomablePreview label="Open landmark photo to zoom" onOpen={setPhotoZoom}>
               <Image source={{ uri: photoUri }} style={styles.photoPreview} />
             </ZoomablePreview>
-          ) : null}
-
-          <View style={styles.photoBtns}>
-            {Platform.OS !== 'web' ? (
-              <AppButton
-                label="Take Photo"
-                icon="camera-outline"
-                variant="secondary"
-                onPress={() => void handlePickPhoto('camera')}
-                style={styles.flex}
-              />
-            ) : null}
-            <AppButton
-              label={photoUri ? 'Change Photo' : 'Choose Photo'}
-              icon="image-outline"
-              variant="secondary"
-              onPress={() => void handlePickPhoto('library')}
-              style={styles.flex}
-            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove photo"
+              onPress={() => setPhotoUri(undefined)}
+              hitSlop={8}
+              style={({ pressed }) => [styles.photoRemoveBtn, pressed && styles.pressed]}
+            >
+              <MaterialCommunityIcons name="trash-can-outline" size={17} color="#FCA5A5" />
+            </Pressable>
           </View>
-        </Card>
+        ) : null}
 
-        {/* Details Form */}
+        {/* Compact Category, Photo & Extra Details Card */}
         <Card style={styles.formCard}>
           <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Place Name *
-            </AppText>
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              style={[
-                styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-              ]}
-              autoFocus={!existing}
-            />
-          </View>
-
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Category
+            <AppText size={11} bold color={colors.muted}>
+              CATEGORY
             </AppText>
             <View style={styles.chipWrap}>
               {PLACE_CATEGORIES.map((cat) => (
@@ -407,39 +400,76 @@ export default function SavePlaceScreen() {
             </View>
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setShowMoreDetails((prev) => !prev)}
-            style={({ pressed }) => [
-              styles.moreToggle,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-              pressed && styles.pressed,
-            ]}
-          >
-            <MaterialCommunityIcons
-              name={showMoreDetails ? 'minus-circle-outline' : 'plus-circle-outline'}
-              size={18}
-              color={colors.primary}
-            />
-            <AppText size={13} semibold color={colors.primary} style={styles.flex}>
-              {showMoreDetails ? 'Hide extra details' : 'Add person, address or notes'}
+          <View style={styles.field}>
+            <AppText size={11} bold color={colors.muted}>
+              ATTACHMENTS & DETAILS
             </AppText>
-            <MaterialCommunityIcons
-              name={showMoreDetails ? 'chevron-up' : 'chevron-down'}
-              size={18}
-              color={colors.muted}
-            />
-          </Pressable>
+            <View style={styles.quickActionRow}>
+              {Platform.OS !== 'web' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handlePickPhoto('camera')}
+                  style={({ pressed }) => [
+                    styles.quickPill,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons name="camera-outline" size={16} color={colors.primary} />
+                  <AppText size={12} semibold color={colors.primaryDark}>
+                    Camera
+                  </AppText>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void handlePickPhoto('library')}
+                style={({ pressed }) => [
+                  styles.quickPill,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons name="image-outline" size={16} color={colors.primary} />
+                <AppText size={12} semibold color={colors.primaryDark}>
+                  Gallery
+                </AppText>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setShowMoreDetails((prev) => !prev)}
+                style={({ pressed }) => [
+                  styles.quickPill,
+                  {
+                    backgroundColor: showMoreDetails ? colors.primaryBg : colors.surface,
+                    borderColor: showMoreDetails ? colors.primary : colors.border,
+                  },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={showMoreDetails ? 'chevron-up' : 'plus-circle-outline'}
+                  size={16}
+                  color={colors.primary}
+                />
+                <AppText size={12} semibold color={colors.primary}>
+                  Details
+                </AppText>
+              </Pressable>
+            </View>
+          </View>
 
           {showMoreDetails ? (
             <>
               <View style={styles.field}>
-                <AppText size={13} bold color={colors.primaryDark}>
+                <AppText size={12} bold color={colors.primaryDark}>
                   Person
                 </AppText>
                 <TextInput
                   value={person}
                   onChangeText={setPerson}
+                  placeholder="Contact or landmark name"
+                  placeholderTextColor={colors.muted}
                   style={[
                     styles.input,
                     { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
@@ -448,12 +478,14 @@ export default function SavePlaceScreen() {
               </View>
 
               <View style={styles.field}>
-                <AppText size={13} bold color={colors.primaryDark}>
+                <AppText size={12} bold color={colors.primaryDark}>
                   Address
                 </AppText>
                 <TextInput
                   value={address}
                   onChangeText={setAddress}
+                  placeholder="Street address"
+                  placeholderTextColor={colors.muted}
                   style={[
                     styles.input,
                     styles.multiline,
@@ -465,12 +497,14 @@ export default function SavePlaceScreen() {
               </View>
 
               <View style={styles.field}>
-                <AppText size={13} bold color={colors.primaryDark}>
+                <AppText size={12} bold color={colors.primaryDark}>
                   Notes
                 </AppText>
                 <TextInput
                   value={notes}
                   onChangeText={setNotes}
+                  placeholder="Gate code, floor, parking info..."
+                  placeholderTextColor={colors.muted}
                   style={[
                     styles.input,
                     styles.multiline,
@@ -483,14 +517,26 @@ export default function SavePlaceScreen() {
             </>
           ) : null}
         </Card>
+      </ScrollView>
 
+      {/* Sticky Bottom Save Bar */}
+      <View
+        style={[
+          styles.stickyFooter,
+          {
+            backgroundColor: colors.card,
+            borderTopColor: colors.border,
+            paddingBottom: bottomInset,
+          },
+        ]}
+      >
         <AppButton
           label={existing ? 'Save Changes' : 'Save Place'}
           icon="content-save-outline"
           onPress={handleSave}
           disabled={locating && !hasValidCoords}
         />
-      </ScrollView>
+      </View>
       {photoUri && photoZoom && (
         <ImageLightboxModal
           visible
@@ -508,9 +554,19 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: {
     padding: spacing.md,
-    gap: spacing.md,
+    gap: spacing.sm + 4,
     flexGrow: 1,
   },
+  titleBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    height: 46,
+  },
+  titleInput: { flex: 1, fontSize: 15, fontWeight: '600' },
   gpsCard: { gap: spacing.sm },
   gpsHeader: {
     flexDirection: 'row',
@@ -518,14 +574,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  gpsTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-  refreshBtn: {
-    flexDirection: 'row',
+  gpsTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, flexWrap: 'wrap' },
+  accPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  refreshIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.sm,
+    justifyContent: 'center',
   },
   skeletonStack: { gap: spacing.sm },
   coordsBox: {
@@ -533,9 +593,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderRadius: radius.sm,
-    flexWrap: 'wrap',
     gap: 6,
   },
   pinAddrBtn: {
@@ -556,21 +615,42 @@ const styles = StyleSheet.create({
   },
   manualToggle: { alignSelf: 'flex-start', paddingVertical: 2 },
   coordInputs: { flexDirection: 'row', gap: spacing.sm },
-  photoCard: { gap: spacing.sm },
+  photoStage: {
+    backgroundColor: '#130F21',
+    borderRadius: radius.lg,
+    padding: 6,
+    position: 'relative',
+    overflow: 'hidden',
+  },
   photoPreview: {
     width: '100%',
-    height: 180,
+    height: 185,
     borderRadius: radius.md,
   },
-  photoBtns: { flexDirection: 'row', gap: spacing.sm },
-  formCard: { gap: spacing.md },
-  moreToggle: {
+  photoRemoveBtn: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formCard: { gap: spacing.sm + 4 },
+  quickActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs + 2,
+  },
+  quickPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderRadius: radius.md,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
     borderWidth: 1,
   },
   field: { gap: 6 },
@@ -585,6 +665,11 @@ const styles = StyleSheet.create({
   multiline: {
     minHeight: 68,
     textAlignVertical: 'top',
+  },
+  stickyFooter: {
+    borderTopWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm + 2,
   },
   pressed: { opacity: 0.75 },
 });

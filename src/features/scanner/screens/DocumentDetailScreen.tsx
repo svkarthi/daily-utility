@@ -11,7 +11,7 @@ import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { useToast } from '@core/components/ToastProvider';
-import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
+import { AppButton, AppText, Card, IconBadge, useBottomInset } from '@core/components/ui';
 import type { RootStackParamList } from '@core/navigation/types';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
@@ -315,71 +315,83 @@ export default function DocumentDetailScreen() {
         </Card>
       ) : null}
 
-      {/* Full Page Viewer */}
+      {/* Full Page Viewer (Dark Studio Stage matching Scan Editor) */}
       <View style={styles.pagesSection}>
         <AppText size={12} bold color={colors.muted}>
           {doc.layout === 'idCard' ? 'ID CARD SIDES' : 'PAGES'} ({doc.pages.length})
         </AppText>
         {doc.pages.map((page, index) => (
-          <Card key={page.id} style={styles.pageCard}>
-            <View style={styles.pageHeader}>
-              <AppText semibold size={13} color={colors.primaryDark}>
-                {doc.layout === 'idCard' && index < 2
-                  ? index === 0
-                    ? 'Front Side'
-                    : 'Back Side'
-                  : `Page ${index + 1} of ${doc.pages.length}`}
-              </AppText>
-              <View style={styles.chipRow}>
+          <View key={page.id} style={styles.pageStudioCard}>
+            <View style={styles.pageStageWrap}>
+              <ZoomablePreview
+                label={`Zoom scanned page ${index + 1}`}
+                onOpen={(zoom) => setLightboxSelection({ index, zoom })}
+              >
+                <PagePreviewImage
+                  uri={page.uri}
+                  filter={page.filter}
+                  rotation={page.rotation}
+                  annotations={page.annotations}
+                  height={340}
+                />
+              </ZoomablePreview>
+
+              {/* Floating Top-Left Page Pill */}
+              <View pointerEvents="none" style={styles.stageTopLeftBadge}>
+                <AppText size={11} bold color="#FFFFFF">
+                  {doc.layout === 'idCard' && index < 2
+                    ? index === 0
+                      ? 'Front Side'
+                      : 'Back Side'
+                    : `Page ${index + 1} of ${doc.pages.length}`}
+                </AppText>
+              </View>
+
+              {/* Floating Top-Right Filter / Markup Pills */}
+              <View pointerEvents="none" style={styles.stageTopRightRow}>
                 {page.annotations && page.annotations.length > 0 ? (
-                  <Chip
-                    label={`${page.annotations.length} markup`}
-                    icon="draw-pen"
-                    color={colors.primary}
-                    bg={colors.primaryBg}
-                  />
+                  <View style={styles.stageAccentPill}>
+                    <MaterialCommunityIcons name="draw-pen" size={11} color="#E9D5FF" />
+                    <AppText size={10} bold color="#E9D5FF">
+                      {page.annotations.length}
+                    </AppText>
+                  </View>
                 ) : null}
-                <Chip
-                  label={
-                    page.filter === 'document'
+                <View style={styles.stageFilterPill}>
+                  <AppText size={10} semibold color="#E2E8F0">
+                    {page.filter === 'document'
                       ? 'Crisp Doc'
                       : page.filter === 'bw'
                         ? 'B&W'
-                        : 'Original'
-                  }
-                />
+                        : 'Original'}
+                  </AppText>
+                </View>
               </View>
             </View>
-            <ZoomablePreview label={`Zoom scanned page ${index + 1}`} onOpen={(zoom) => setLightboxSelection({ index: index, zoom })}>
-              <PagePreviewImage
-                uri={page.uri}
-                filter={page.filter}
-                rotation={page.rotation}
-                annotations={page.annotations}
-                height={340}
-              />
-            </ZoomablePreview>
+
             <View style={styles.pageFooter}>
               <Pressable
+                accessibilityRole="button"
                 onPress={() => void handleQuickSharePageJpg(index)}
-                style={[styles.copyPill, { backgroundColor: colors.primaryBg }]}
+                style={({ pressed }) => [styles.studioActionPill, pressed && styles.pressed]}
               >
-                <MaterialCommunityIcons name="file-jpg-box" size={14} color={colors.primary} />
-                <AppText size={12} bold color={colors.primary}>
+                <MaterialCommunityIcons name="file-jpg-box" size={15} color="#E9D5FF" />
+                <AppText size={12} bold color="#FFFFFF">
                   Share JPG
                 </AppText>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
                 onPress={() => void handleQuickSavePageGallery(index)}
-                style={[styles.copyPill, { backgroundColor: colors.surface }]}
+                style={({ pressed }) => [styles.studioSecondaryPill, pressed && styles.pressed]}
               >
-                <MaterialCommunityIcons name="image-move" size={14} color={colors.primaryDark} />
-                <AppText size={12} semibold color={colors.primaryDark}>
+                <MaterialCommunityIcons name="image-move" size={15} color="#CBD5E1" />
+                <AppText size={12} semibold color="#CBD5E1">
                   Save to Gallery
                 </AppText>
               </Pressable>
             </View>
-          </Card>
+          </View>
         ))}
       </View>
 
@@ -465,13 +477,46 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     maxHeight: 180,
   },
-  pagesSection: { gap: spacing.sm },
-  pageCard: { gap: spacing.sm },
-  pageHeader: {
+  pagesSection: { gap: spacing.sm + 2 },
+  pageStudioCard: {
+    backgroundColor: '#130F21',
+    borderRadius: radius.lg + 2,
+    padding: spacing.sm + 2,
+    gap: spacing.sm + 2,
+    overflow: 'hidden',
+  },
+  pageStageWrap: { position: 'relative' },
+  stageTopLeftBadge: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.74)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  stageTopRightRow: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
+  },
+  stageAccentPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(124, 58, 237, 0.82)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  stageFilterPill: {
+    backgroundColor: 'rgba(15, 23, 42, 0.74)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pageFooter: {
@@ -480,5 +525,24 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     gap: 8,
   },
+  studioActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: '#7C3AED',
+  },
+  studioSecondaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
   actionStack: { gap: spacing.sm },
+  pressed: { opacity: 0.78 },
 });

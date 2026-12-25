@@ -19,7 +19,7 @@ import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { FloatingActionButton } from '@core/components/FloatingActionButton';
 import { useToast } from '@core/components/ToastProvider';
-import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
+import { AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useHideOnScroll } from '@core/navigation/ChromeVisibilityContext';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
@@ -283,7 +283,7 @@ export default function SnapsGridScreen() {
                   onPress={() => setConfirmDeleteIds([item.id])}
                   style={styles.deleteBadge}
                 >
-                  <MaterialCommunityIcons name="trash-can-outline" size={16} color="#FFFFFF" />
+                  <MaterialCommunityIcons name="trash-can-outline" size={14} color="#FCA5A5" />
                 </Pressable>
               </>
             )}
@@ -336,15 +336,6 @@ export default function SnapsGridScreen() {
         contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + 84 }]}
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            {Platform.OS !== 'web' ? (
-              <AppButton
-                label="Camera"
-                icon="camera-outline"
-                variant="secondary"
-                onPress={() => navigation.navigate('SaveSnap', { initialSource: 'camera' })}
-              />
-            ) : null}
-
             {/* Live Recent Device Screenshots Strip (Android / iOS) */}
             {Platform.OS !== 'web' ? (
               recentPermission ? (
@@ -352,7 +343,7 @@ export default function SnapsGridScreen() {
                   <View style={styles.recentBlock}>
                     <View style={styles.recentHeader}>
                       <AppText size={11} bold color={colors.muted}>
-                        RECENT PHONE SCREENSHOTS (TAP TO SAVE)
+                        RECENT SCREENSHOTS
                       </AppText>
                       <Pressable onPress={() => void loadRecentScreenshots()} hitSlop={8}>
                         <MaterialCommunityIcons name="refresh" size={16} color={colors.primary} />
@@ -403,39 +394,57 @@ export default function SnapsGridScreen() {
 
             {snaps.length > 0 ? (
               <>
-                <View
-                  style={[
-                    styles.searchWrap,
-                    { backgroundColor: colors.card, borderColor: colors.border },
-                  ]}
-                >
-                  <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
-                  <TextInput
-                    value={search}
-                    onChangeText={setSearch}
-                    placeholder="Search snaps..."
-                    placeholderTextColor={colors.muted}
-                    style={[styles.searchInput, { color: colors.text }]}
-                    returnKeyType="search"
-                  />
-                  {search.length > 0 ? (
-                    <Pressable onPress={() => setSearch('')} hitSlop={8}>
-                      <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+                <View style={styles.topSearchRow}>
+                  <View
+                    style={[
+                      styles.searchWrap,
+                      styles.flex,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                    ]}
+                  >
+                    <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
+                    <TextInput
+                      value={search}
+                      onChangeText={setSearch}
+                      placeholder="Search snaps..."
+                      placeholderTextColor={colors.muted}
+                      style={[styles.searchInput, { color: colors.text }]}
+                      returnKeyType="search"
+                    />
+                    {search.length > 0 ? (
+                      <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                        <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
+                      onPress={() => setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))}
+                      hitSlop={8}
+                      style={[styles.viewToggleBtn, { backgroundColor: colors.surface }]}
+                    >
+                      <MaterialCommunityIcons
+                        name={viewMode === 'grid' ? 'view-list-outline' : 'view-grid-outline'}
+                        size={18}
+                        color={colors.primary}
+                      />
+                    </Pressable>
+                  </View>
+
+                  {Platform.OS !== 'web' ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Camera"
+                      onPress={() => navigation.navigate('SaveSnap', { initialSource: 'camera' })}
+                      style={({ pressed }) => [
+                        styles.cameraIconBtn,
+                        { backgroundColor: colors.card, borderColor: colors.border },
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <MaterialCommunityIcons name="camera-outline" size={20} color={colors.primary} />
                     </Pressable>
                   ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
-                    onPress={() => setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))}
-                    hitSlop={8}
-                    style={[styles.viewToggleBtn, { backgroundColor: colors.surface }]}
-                  >
-                    <MaterialCommunityIcons
-                      name={viewMode === 'grid' ? 'view-list-outline' : 'view-grid-outline'}
-                      size={18}
-                      color={colors.primary}
-                    />
-                  </Pressable>
                 </View>
 
                 {/* Collections */}
@@ -520,6 +529,22 @@ export default function SnapsGridScreen() {
             <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
               {snaps.length === 0 ? 'No snaps yet' : 'No matching snaps'}
             </AppText>
+            {snaps.length === 0 && Platform.OS !== 'web' ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => navigation.navigate('SaveSnap', { initialSource: 'camera' })}
+                style={({ pressed }) => [
+                  styles.emptyCameraPill,
+                  { backgroundColor: colors.primaryBg },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons name="camera-outline" size={16} color={colors.primary} />
+                <AppText size={13} bold color={colors.primary}>
+                  Camera
+                </AppText>
+              </Pressable>
+            ) : null}
           </Card>
         }
       />
@@ -587,6 +612,19 @@ const styles = StyleSheet.create({
   columnWrap: { gap: spacing.sm + 2 },
   headerBlock: { gap: spacing.sm + 2, marginBottom: spacing.xs },
   ctaRow: { flexDirection: 'row', gap: spacing.sm },
+  topSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cameraIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -594,7 +632,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: 12,
-    paddingVertical: Platform.OS === 'ios' ? 11 : 6,
+    height: 44,
   },
   searchInput: { flex: 1, fontSize: 14 },
   filterRow: { flexDirection: 'row', gap: spacing.xs + 2, paddingVertical: 2 },
@@ -614,9 +652,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 8,
     right: 8,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: 'rgba(15, 23, 42, 0.58)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -625,10 +663,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 8,
     left: 8,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: 'rgba(220, 38, 38, 0.82)',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(15, 23, 42, 0.58)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -652,6 +690,15 @@ const styles = StyleSheet.create({
   },
   centerText: { textAlign: 'center', maxWidth: 320, lineHeight: 20 },
   emptyBtn: { marginTop: spacing.sm },
+  emptyCameraPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    marginTop: 4,
+  },
   pressed: { opacity: 0.86 },
   recentBlock: { gap: 6 },
   recentHeader: {

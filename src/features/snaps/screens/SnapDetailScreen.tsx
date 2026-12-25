@@ -115,7 +115,7 @@ export default function SnapDetailScreen() {
       <ZoomablePreview
         label="Open screenshot or photo to zoom"
         onOpen={setLightboxZoom}
-        style={[styles.photoStage, { backgroundColor: colors.card, borderColor: colors.border }]}
+        style={styles.photoStage}
       >
         <Image source={{ uri: snap.imageUri }} resizeMode="contain" style={styles.photo} />
       </ZoomablePreview>
@@ -272,8 +272,9 @@ const styles = StyleSheet.create({
   photoStage: {
     width: '100%',
     height: 360,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+    borderRadius: radius.lg + 2,
+    backgroundColor: '#130F21',
+    padding: 8,
     overflow: 'hidden',
     position: 'relative',
   },

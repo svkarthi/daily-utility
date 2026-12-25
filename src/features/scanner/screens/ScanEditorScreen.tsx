@@ -301,208 +301,307 @@ export default function ScanEditorScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.container,
-          { backgroundColor: colors.bg, paddingBottom: bottomInset },
+          { backgroundColor: colors.bg, paddingBottom: spacing.lg },
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Pages Workspace */}
-        <Card style={styles.workspaceCard}>
-          <View style={styles.rowBetween}>
-            <AppText bold size={15} color={colors.primaryDark}>
-              {layout === 'idCard' ? 'ID Card Sides' : 'Scanned Pages'} ({pages.length})
-            </AppText>
-            {activePage ? (
-              <AppText size={12} semibold color={colors.muted}>
-                {layout === 'idCard' && pages.length <= 2
-                  ? selectedIdx === 0
-                    ? 'Front Side'
-                    : 'Back Side'
-                  : `Page ${selectedIdx + 1} of ${pages.length}`}
-              </AppText>
-            ) : null}
-          </View>
+        {/* Sleek Top Inline Title Bar (Adobe Scan style) */}
+        <View
+          style={[
+            styles.titleBar,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <MaterialCommunityIcons name="file-document-edit-outline" size={20} color={colors.primary} />
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Untitled scan"
+            placeholderTextColor={colors.muted}
+            style={[styles.titleInput, { color: colors.text }]}
+          />
+          {title.length > 0 ? (
+            <Pressable onPress={() => setTitle('')} hitSlop={8}>
+              <MaterialCommunityIcons name="close-circle" size={17} color={colors.muted} />
+            </Pressable>
+          ) : null}
+        </View>
 
+        {/* Dark Studio Preview Stage */}
+        <View style={styles.studioStage}>
           {activePage ? (
             <>
-              <ZoomablePreview label="Zoom scanned page" onOpen={setPreviewZoom}>
-                <PagePreviewImage
-                  uri={activePage.uri}
-                  filter={activePage.filter}
-                  rotation={activePage.rotation}
-                  annotations={activePage.annotations}
-                  height={270}
-                />
-              </ZoomablePreview>
+              <View style={styles.stageCanvasWrap}>
+                <ZoomablePreview label="Zoom scanned page" onOpen={setPreviewZoom}>
+                  <PagePreviewImage
+                    uri={activePage.uri}
+                    filter={activePage.filter}
+                    rotation={activePage.rotation}
+                    annotations={activePage.annotations}
+                    height={320}
+                  />
+                </ZoomablePreview>
 
-              {/* Per-page Filter Chips */}
-              <View style={styles.filterBlock}>
-                <View style={styles.rowBetween}>
-                  <AppText size={12} bold color={colors.muted}>
-                    ENHANCE FILTER
+                {/* Floating Page Counter Pill (Top-Left) */}
+                <View pointerEvents="none" style={styles.stagePageBadge}>
+                  <AppText size={11} bold color="#FFFFFF">
+                    {layout === 'idCard' && pages.length <= 2
+                      ? selectedIdx === 0
+                        ? 'Front Side'
+                        : 'Back Side'
+                      : `${selectedIdx + 1} / ${pages.length}`}
                   </AppText>
-                  {pages.length > 1 ? (
-                    <Pressable onPress={handleApplyFilterAll}>
-                      <AppText size={12} semibold color={colors.primary}>
-                        Apply to all pages
-                      </AppText>
-                    </Pressable>
-                  ) : null}
                 </View>
+
+                {/* Floating Delete Page Icon (Top-Right) */}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete Page"
+                  onPress={handleRemovePage}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.stageDeleteBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="trash-can-outline" size={18} color="#FCA5A5" />
+                </Pressable>
+              </View>
+
+              {/* Inline Studio Filter Bar */}
+              <View style={styles.studioFilterRow}>
                 <View style={styles.chipWrap}>
-                  {SCAN_FILTERS.map((f) => (
-                    <Chip
-                      key={f.id}
-                      label={f.label}
-                      icon={f.icon}
-                      active={activePage.filter === f.id}
-                      onPress={() => handleSetFilter(f.id)}
-                    />
-                  ))}
+                  {SCAN_FILTERS.map((f) => {
+                    const active = activePage.filter === f.id;
+                    return (
+                      <Pressable
+                        key={f.id}
+                        accessibilityRole="button"
+                        onPress={() => handleSetFilter(f.id)}
+                        style={({ pressed }) => [
+                          styles.studioChip,
+                          active ? styles.studioChipActive : styles.studioChipIdle,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <MaterialCommunityIcons
+                          name={f.icon}
+                          size={14}
+                          color={active ? '#FFFFFF' : '#CBD5E1'}
+                        />
+                        <AppText size={12} semibold color={active ? '#FFFFFF' : '#CBD5E1'}>
+                          {f.label}
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
                 </View>
+                {pages.length > 1 ? (
+                  <Pressable onPress={handleApplyFilterAll} hitSlop={6}>
+                    <AppText size={11} bold color="#C4B5FD">
+                      Apply to all pages
+                    </AppText>
+                  </Pressable>
+                ) : null}
               </View>
 
-              {/* Page Transform, Sign/Redact & Reorder Toolbar */}
-              <View style={styles.toolRow}>
-                <Pressable
-                  onPress={() => setMarkupOpen(true)}
-                  style={[styles.toolBtn, { backgroundColor: colors.primaryBg }]}
-                >
-                  <MaterialCommunityIcons name="draw-pen" size={16} color={colors.primary} />
-                  <AppText size={12} bold color={colors.primary}>
-                    Sign/Redact{activeMarkupCount > 0 ? ` (${activeMarkupCount})` : ''}
-                  </AppText>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => void handleRotate()}
-                  style={[styles.toolBtn, { backgroundColor: colors.surface }]}
-                >
-                  <MaterialCommunityIcons name="rotate-right" size={16} color={colors.primaryDark} />
-                  <AppText size={12} semibold color={colors.primaryDark}>
-                    Rotate
-                  </AppText>
-                </Pressable>
-
-                <Pressable
-                  disabled={selectedIdx === 0}
-                  onPress={() => handleMove('left')}
-                  style={[
-                    styles.toolBtn,
-                    { backgroundColor: colors.surface, opacity: selectedIdx === 0 ? 0.4 : 1 },
-                  ]}
-                >
-                  <MaterialCommunityIcons name="arrow-left" size={16} color={colors.primaryDark} />
-                </Pressable>
-
-                <Pressable
-                  disabled={selectedIdx >= pages.length - 1}
-                  onPress={() => handleMove('right')}
-                  style={[
-                    styles.toolBtn,
-                    {
-                      backgroundColor: colors.surface,
-                      opacity: selectedIdx >= pages.length - 1 ? 0.4 : 1,
-                    },
-                  ]}
-                >
-                  <MaterialCommunityIcons name="arrow-right" size={16} color={colors.primaryDark} />
-                </Pressable>
-              </View>
-
-              {/* Delete page — given its own row so it's easy to tap and won't be missed */}
-              <Pressable
-                onPress={handleRemovePage}
-                style={[
-                  styles.deleteRow,
-                  { backgroundColor: colors.dangerBg },
-                ]}
+              {/* Studio Filmstrip + Quick Add Tiles */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.thumbStrip}
               >
-                <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.danger} />
-                <AppText size={12} semibold color={colors.danger}>
-                  Delete Page
+                {pages.map((p, idx) => (
+                  <Pressable
+                    key={p.id}
+                    onPress={() => setSelectedIdx(idx)}
+                    style={[
+                      styles.thumbItem,
+                      {
+                        borderColor: idx === selectedIdx ? '#A78BFA' : 'rgba(255,255,255,0.18)',
+                        borderWidth: idx === selectedIdx ? 2 : 1,
+                      },
+                    ]}
+                  >
+                    <Image source={{ uri: p.uri }} style={styles.thumbImg} />
+                    <View style={[styles.thumbNum, { backgroundColor: colors.primary }]}>
+                      <AppText size={10} bold color="#FFFFFF">
+                        {layout === 'idCard' && idx < 2 ? (idx === 0 ? 'F' : 'B') : idx + 1}
+                      </AppText>
+                    </View>
+                  </Pressable>
+                ))}
+
+                {Platform.OS !== 'web' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void handleAddPages('camera')}
+                    style={({ pressed }) => [styles.filmAddTile, pressed && styles.pressed]}
+                  >
+                    <MaterialCommunityIcons name="camera-plus-outline" size={20} color="#E9D5FF" />
+                    <AppText size={10} bold color="#E9D5FF">
+                      {isAutoCornerScannerAvailable() ? 'Scan' : 'Camera'}
+                    </AppText>
+                  </Pressable>
+                ) : null}
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handleAddPages('library')}
+                  style={({ pressed }) => [styles.filmAddTile, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="image-plus" size={20} color="#E9D5FF" />
+                  <AppText size={10} bold color="#E9D5FF">
+                    Gallery
+                  </AppText>
+                </Pressable>
+              </ScrollView>
+            </>
+          ) : (
+            <View style={styles.emptyStage}>
+              <View style={styles.emptyIconRing}>
+                <MaterialCommunityIcons
+                  name={layout === 'idCard' ? 'card-account-details-outline' : 'line-scan'}
+                  size={34}
+                  color="#C4B5FD"
+                />
+              </View>
+              <AppText bold size={16} color="#FFFFFF">
+                {layout === 'idCard' ? 'Scan Front & Back' : 'Ready to Scan'}
+              </AppText>
+              <View style={styles.emptyActionRow}>
+                {Platform.OS !== 'web' ? (
+                  <AppButton
+                    label={isAutoCornerScannerAvailable() ? 'Scan' : 'Camera'}
+                    icon="camera-plus-outline"
+                    onPress={() => void handleAddPages('camera')}
+                    style={styles.flex}
+                  />
+                ) : null}
+                <AppButton
+                  label="Gallery"
+                  icon="image-multiple-outline"
+                  variant="secondary"
+                  onPress={() => void handleAddPages('library')}
+                  style={styles.flex}
+                />
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* Symmetrical Modern Icon-Above-Label Studio Tool Dock */}
+        {activePage ? (
+          <Card style={styles.dockCard}>
+            <View style={styles.dockRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setMarkupOpen(true)}
+                style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
+              >
+                <View style={[styles.dockIconWrap, { backgroundColor: colors.primaryBg }]}>
+                  <MaterialCommunityIcons name="draw-pen" size={20} color={colors.primary} />
+                </View>
+                <AppText size={11} semibold color={colors.text} numberOfLines={1}>
+                  Sign/Redact{activeMarkupCount > 0 ? ` (${activeMarkupCount})` : ''}
                 </AppText>
               </Pressable>
 
-              {/* Multi-Page Thumbnail Strip */}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void handleRotate()}
+                style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
+              >
+                <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
+                  <MaterialCommunityIcons name="rotate-right" size={20} color={colors.primaryDark} />
+                </View>
+                <AppText size={11} semibold color={colors.text} numberOfLines={1}>
+                  Rotate
+                </AppText>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                disabled={ocrRunning}
+                onPress={() => void handleRunOcr()}
+                style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
+              >
+                <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
+                  <MaterialCommunityIcons
+                    name="text-recognition"
+                    size={20}
+                    color={ocrText ? colors.success : colors.primaryDark}
+                  />
+                </View>
+                <AppText size={11} semibold color={colors.text} numberOfLines={1}>
+                  {ocrRunning ? ocrStatus || 'Reading…' : 'Extract'}
+                </AppText>
+              </Pressable>
+
               {pages.length > 1 ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.thumbStrip}
-                >
-                  {pages.map((p, idx) => (
-                    <Pressable
-                      key={p.id}
-                      onPress={() => setSelectedIdx(idx)}
-                      style={[
-                        styles.thumbItem,
-                        {
-                          borderColor: idx === selectedIdx ? colors.primary : colors.border,
-                          borderWidth: idx === selectedIdx ? 2 : 1,
-                        },
-                      ]}
-                    >
-                      <Image source={{ uri: p.uri }} style={styles.thumbImg} />
-                      <View style={[styles.thumbNum, { backgroundColor: colors.heroBg }]}>
-                        <AppText size={10} bold color="#FFFFFF">
-                          {layout === 'idCard' && idx < 2 ? (idx === 0 ? 'F' : 'B') : idx + 1}
-                        </AppText>
-                      </View>
-                    </Pressable>
-                  ))}
-                </ScrollView>
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={selectedIdx === 0}
+                    onPress={() => handleMove('left')}
+                    style={({ pressed }) => [
+                      styles.dockItem,
+                      selectedIdx === 0 && styles.dockDisabled,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
+                      <MaterialCommunityIcons name="arrow-left" size={20} color={colors.primaryDark} />
+                    </View>
+                    <AppText size={11} semibold color={colors.text}>
+                      Left
+                    </AppText>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={selectedIdx >= pages.length - 1}
+                    onPress={() => handleMove('right')}
+                    style={({ pressed }) => [
+                      styles.dockItem,
+                      selectedIdx >= pages.length - 1 && styles.dockDisabled,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
+                      <MaterialCommunityIcons name="arrow-right" size={20} color={colors.primaryDark} />
+                    </View>
+                    <AppText size={11} semibold color={colors.text}>
+                      Right
+                    </AppText>
+                  </Pressable>
+                </>
               ) : null}
-            </>
-          ) : (
-            <View
-              style={[
-                styles.emptyDrop,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <MaterialCommunityIcons
-                name={layout === 'idCard' ? 'card-account-details-outline' : 'file-document-plus-outline'}
-                size={34}
-                color={colors.primary}
-              />
-              <AppText semibold size={14} color={colors.primaryDark}>
-                {layout === 'idCard'
-                  ? 'Scan Front & Back of your ID card'
-                  : 'Add one or more pages to scan'}
-              </AppText>
-              <AppText size={12} color={colors.muted}>
-                {layout === 'idCard'
-                  ? 'Both sides will be placed cleanly on a single A4 PDF sheet.'
-                  : 'Use Camera for auto edge detection or Gallery for multi-page imports.'}
-              </AppText>
             </View>
-          )}
+          </Card>
+        ) : null}
 
-          <View style={styles.addPageRow}>
-            {Platform.OS !== 'web' ? (
-              <AppButton
-                label={isAutoCornerScannerAvailable() ? 'Scan' : 'Camera'}
-                icon="camera-plus-outline"
-                variant="secondary"
-                onPress={() => void handleAddPages('camera')}
-                style={styles.flex}
-              />
-            ) : null}
-            <AppButton
-              label="Gallery"
-              icon="image-multiple-outline"
-              variant="secondary"
-              onPress={() => void handleAddPages('library')}
-              style={styles.flex}
-            />
+        {/* Compact Category, Layout & Extracted Text Card */}
+        <Card style={styles.metaCard}>
+          <View style={styles.metaBlock}>
+            <AppText size={11} bold color={colors.muted} style={styles.kicker}>
+              CATEGORY
+            </AppText>
+            <View style={styles.chipWrap}>
+              {DOC_CATEGORIES.map((cat) => (
+                <Chip
+                  key={cat.id}
+                  label={cat.label}
+                  icon={cat.icon}
+                  active={category === cat.id}
+                  onPress={() => setCategory(cat.id)}
+                />
+              ))}
+            </View>
           </View>
-        </Card>
 
-        {/* Document Metadata, Layout & On-Device OCR */}
-        <Card style={styles.formCard}>
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Layout
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+          <View style={styles.metaBlock}>
+            <AppText size={11} bold color={colors.muted} style={styles.kicker}>
+              LAYOUT
             </AppText>
             <View style={styles.chipWrap}>
               <Chip
@@ -520,87 +619,61 @@ export default function ScanEditorScreen() {
             </View>
           </View>
 
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Title
-            </AppText>
-            <TextInput
-              value={title}
-              onChangeText={setTitle}
-              style={[
-                styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-              ]}
-            />
-          </View>
-
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Category
-            </AppText>
-            <View style={styles.chipWrap}>
-              {DOC_CATEGORIES.map((cat) => (
-                <Chip
-                  key={cat.id}
-                  label={cat.label}
-                  icon={cat.icon}
-                  active={category === cat.id}
-                  onPress={() => setCategory(cat.id)}
-                />
-              ))}
-            </View>
-          </View>
-
-          <View style={styles.field}>
-            <View style={styles.rowBetween}>
-              <AppText size={13} bold color={colors.primaryDark}>
-                Extracted Text
-              </AppText>
-              <Pressable
-                disabled={ocrRunning || pages.length === 0}
-                onPress={() => void handleRunOcr()}
-              >
-                <AppText size={12} bold color={colors.primary}>
-                  {ocrRunning ? ocrStatus || 'Reading...' : 'Extract'}
+          {ocrText ? (
+            <>
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              <View style={styles.metaBlock}>
+                <AppText size={11} bold color={colors.muted} style={styles.kicker}>
+                  EXTRACTED TEXT
                 </AppText>
-              </Pressable>
-            </View>
-            {ocrText ? (
-              <TextInput
-                value={ocrText}
-                onChangeText={setOcrText}
-                multiline
-                numberOfLines={3}
-                style={[
-                  styles.input,
-                  styles.multiline,
-                  {
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.border,
-                    color: colors.text,
-                  },
-                ]}
-              />
-            ) : null}
-          </View>
+                <TextInput
+                  value={ocrText}
+                  onChangeText={setOcrText}
+                  multiline
+                  numberOfLines={3}
+                  style={[
+                    styles.input,
+                    styles.multiline,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
+                  ]}
+                />
+              </View>
+            </>
+          ) : null}
         </Card>
-
-        <View style={styles.saveStack}>
-          <AppButton
-            label="Save"
-            icon="content-save-outline"
-            onPress={handleSaveOnly}
-            disabled={busy || pages.length === 0}
-          />
-          <AppButton
-            label="Export"
-            icon="export-variant"
-            variant="secondary"
-            onPress={handleSaveAndOpenExport}
-            disabled={busy || pages.length === 0}
-          />
-        </View>
       </ScrollView>
+
+      {/* Sticky Bottom Studio Action Bar — always 1 tap away */}
+      <View
+        style={[
+          styles.stickyFooter,
+          {
+            backgroundColor: colors.card,
+            borderTopColor: colors.border,
+            paddingBottom: Math.max(bottomInset - spacing.md, 14),
+          },
+        ]}
+      >
+        <AppButton
+          label="Export"
+          icon="export-variant"
+          variant="secondary"
+          onPress={handleSaveAndOpenExport}
+          disabled={busy || pages.length === 0}
+          style={styles.flex}
+        />
+        <AppButton
+          label="Save"
+          icon="content-save-outline"
+          onPress={handleSaveOnly}
+          disabled={busy || pages.length === 0}
+          style={styles.flex}
+        />
+      </View>
 
       {previewZoom && pages.length > 0 && (
         <ImageLightboxModal
@@ -647,42 +720,76 @@ export default function ScanEditorScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  container: { padding: spacing.md, gap: spacing.md, flexGrow: 1 },
-  workspaceCard: { gap: spacing.sm + 4 },
-  rowBetween: {
+  container: { padding: spacing.md, gap: 12, flexGrow: 1 },
+  pressed: { opacity: 0.78 },
+  titleBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: Platform.OS === 'ios' ? 12 : 8,
+  },
+  titleInput: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  studioStage: {
+    backgroundColor: '#130F21',
+    borderRadius: radius.xl,
+    padding: 12,
+    gap: 12,
+  },
+  stageCanvasWrap: {
+    position: 'relative',
+  },
+  stagePageBadge: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    backgroundColor: 'rgba(15, 11, 28, 0.78)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  stageDeleteBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(15, 11, 28, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studioFilterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 8,
   },
-  filterBlock: { gap: 6 },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
-  toolRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs + 2,
-  },
-  toolBtn: {
+  studioChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: radius.sm,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
   },
-  deleteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 9,
-    borderRadius: radius.sm,
-    marginTop: spacing.xs,
+  studioChipActive: {
+    backgroundColor: '#7C3AED',
   },
-  thumbStrip: { gap: spacing.sm, paddingVertical: 4 },
+  studioChipIdle: {
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  thumbStrip: { gap: 8, paddingTop: 2 },
   thumbItem: {
-    width: 58,
-    height: 74,
+    width: 54,
+    height: 70,
     borderRadius: radius.sm,
     overflow: 'hidden',
     position: 'relative',
@@ -696,18 +803,78 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
     borderRadius: 4,
   },
-  emptyDrop: {
+  filmAddTile: {
+    width: 54,
+    height: 70,
+    borderRadius: radius.sm,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderRadius: radius.md,
-    paddingVertical: spacing.xl,
-    paddingHorizontal: spacing.md,
+    borderColor: 'rgba(216, 180, 254, 0.45)',
+    backgroundColor: 'rgba(124, 58, 237, 0.16)',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 3,
   },
-  addPageRow: { flexDirection: 'row', gap: spacing.sm },
-  formCard: { gap: spacing.md },
-  field: { gap: 6 },
+  emptyStage: {
+    paddingVertical: 32,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    gap: 14,
+  },
+  emptyIconRing: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: 'rgba(124, 58, 237, 0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyActionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    width: '100%',
+    marginTop: 4,
+  },
+  dockCard: {
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+  },
+  dockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    gap: 4,
+  },
+  dockItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 5,
+  },
+  dockDisabled: {
+    opacity: 0.35,
+  },
+  dockIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metaCard: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 12,
+  },
+  metaBlock: {
+    gap: 8,
+  },
+  kicker: {
+    letterSpacing: 0.9,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+  },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
   input: {
     borderWidth: 1,
     borderRadius: radius.md,
@@ -716,5 +883,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   multiline: { minHeight: 72, textAlignVertical: 'top' },
-  saveStack: { gap: spacing.sm },
+  stickyFooter: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    borderTopWidth: 1,
+  },
 });

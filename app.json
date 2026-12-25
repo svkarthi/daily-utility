@@ -3,8 +3,8 @@
     "name": "Daily Utility",
     "slug": "daily-utility",
     "scheme": "dailyutility",
-    "version": "2.2.15",
-    "orientation": "portrait",
+    "version": "2.2.16",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash.png",
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.svkarthi.dailyutility",
-      "versionCode": 45,
+      "versionCode": 46,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -93,7 +93,8 @@
       "./plugins/withAndroidSizeOptimization",
       "./plugins/withAndroidInAppUpdate",
       "./plugins/withMlKitOcr",
-      "./plugins/withAndroidRichShare"
+      "./plugins/withAndroidRichShare",
+      "./plugins/withLargeScreenSupport"
     ],
     "owner": "svkarthi"
   }

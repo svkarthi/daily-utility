@@ -69,6 +69,9 @@ export default function SaveSnapScreen() {
   const [ocrText, setOcrText] = useState(existing?.ocrText ?? '');
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
+  const [showMoreDetails, setShowMoreDetails] = useState(
+    Boolean(existing?.tags?.length || existing?.caption?.trim()),
+  );
 
   const launchedRef = useRef(false);
 
@@ -195,101 +198,214 @@ export default function SaveSnapScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        <Card style={styles.previewCard}>
-          <View style={styles.rowBetween}>
-            <AppText bold size={15} color={colors.primaryDark}>
-              {imageUris.length > 1
-                ? `Selected Images (${imageUris.length})`
-                : 'Screenshot / Photo'}
-            </AppText>
-            {imageUris.length > 0 ? (
-              <Pressable onPress={() => setImageUris([])}>
-                <AppText size={12} bold color={colors.danger}>
+        {/* Sleek Top Inline Title Bar */}
+        <View
+          style={[
+            styles.titleBar,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <MaterialCommunityIcons name="image-edit-outline" size={20} color={colors.primary} />
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Untitled snap"
+            placeholderTextColor={colors.muted}
+            style={[styles.titleInput, { color: colors.text }]}
+          />
+          {title.length > 0 ? (
+            <Pressable onPress={() => setTitle('')} hitSlop={8}>
+              <MaterialCommunityIcons name="close-circle" size={17} color={colors.muted} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        {/* Dark Studio Media Stage */}
+        <View style={styles.studioStage}>
+          {imageUris.length === 1 ? (
+            <View style={styles.stageCanvasWrap}>
+              <ZoomablePreview
+                label="Open screenshot or photo to zoom"
+                onOpen={(zoom) => setPhotoZoomSelection({ index: 0, zoom })}
+                style={styles.heroFrame}
+              >
+                <Image source={{ uri: imageUris[0] }} resizeMode="contain" style={styles.heroImg} />
+              </ZoomablePreview>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear image"
+                onPress={() => setImageUris([])}
+                hitSlop={8}
+                style={({ pressed }) => [styles.stageDeleteBtn, pressed && styles.pressed]}
+              >
+                <MaterialCommunityIcons name="trash-can-outline" size={18} color="#FCA5A5" />
+              </Pressable>
+            </View>
+          ) : imageUris.length > 1 ? (
+            <>
+              <View style={styles.stageHeaderRow}>
+                <View style={styles.stageCountBadge}>
+                  <AppText size={11} bold color="#FFFFFF">
+                    {imageUris.length} Images Selected
+                  </AppText>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear images"
+                  onPress={() => setImageUris([])}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.stageClearPill, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="trash-can-outline" size={15} color="#FCA5A5" />
+                  <AppText size={11} bold color="#FCA5A5">
+                    Clear
+                  </AppText>
+                </Pressable>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.multiStrip}
+              >
+                {imageUris.map((uri, idx) => (
+                  <ZoomablePreview
+                    key={`${uri}-${idx}`}
+                    label={`Zoom image ${idx + 1}`}
+                    onOpen={(zoom) => setPhotoZoomSelection({ index: idx, zoom })}
+                    compact
+                  >
+                    <Image source={{ uri }} style={styles.multiThumb} />
+                  </ZoomablePreview>
+                ))}
+              </ScrollView>
+            </>
+          ) : (
+            <View style={styles.emptyStage}>
+              <View style={styles.emptyIconRing}>
+                <MaterialCommunityIcons name="image-plus-outline" size={32} color="#C4B5FD" />
+              </View>
+              <AppText bold size={16} color="#FFFFFF">
+                Add Screenshot or Photo
+              </AppText>
+              <View style={styles.emptyActionRow}>
+                <AppButton
+                  label="Gallery"
+                  icon="image-multiple-outline"
+                  onPress={() => void handlePick('library')}
+                  style={styles.flex}
+                />
+                {Platform.OS !== 'web' ? (
+                  <AppButton
+                    label="Camera"
+                    icon="camera-outline"
+                    variant="secondary"
+                    onPress={() => void handlePick('camera')}
+                    style={styles.flex}
+                  />
+                ) : null}
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* Symmetrical Studio Tool Dock */}
+        {imageUris.length > 0 ? (
+          <Card style={styles.dockCard}>
+            <View style={styles.dockRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void handlePick('library')}
+                style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
+              >
+                <View style={[styles.dockIconWrap, { backgroundColor: colors.primaryBg }]}>
+                  <MaterialCommunityIcons
+                    name="image-multiple-outline"
+                    size={20}
+                    color={colors.primary}
+                  />
+                </View>
+                <AppText size={11} semibold color={colors.text} numberOfLines={1}>
+                  Gallery
+                </AppText>
+              </Pressable>
+
+              {Platform.OS !== 'web' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handlePick('camera')}
+                  style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
+                >
+                  <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
+                    <MaterialCommunityIcons name="camera-outline" size={20} color={colors.primaryDark} />
+                  </View>
+                  <AppText size={11} semibold color={colors.text} numberOfLines={1}>
+                    Camera
+                  </AppText>
+                </Pressable>
+              ) : null}
+
+              {imageUris.length === 1 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={ocrBusy}
+                  onPress={() => void handleRunOcr()}
+                  style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
+                >
+                  <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
+                    <MaterialCommunityIcons
+                      name="text-recognition"
+                      size={20}
+                      color={ocrText ? colors.success : colors.primaryDark}
+                    />
+                  </View>
+                  <AppText size={11} semibold color={colors.text} numberOfLines={1}>
+                    {ocrBusy ? ocrStatus || 'Reading…' : 'Extract'}
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </View>
+          </Card>
+        ) : null}
+
+        {/* Extracted Text Card (when OCR text exists) */}
+        {ocrText ? (
+          <Card style={styles.formCard}>
+            <View style={styles.rowBetween}>
+              <View style={styles.ocrHeadingRow}>
+                <MaterialCommunityIcons name="text-recognition" size={18} color={colors.primary} />
+                <AppText size={13} bold color={colors.primaryDark}>
+                  Extracted Text
+                </AppText>
+              </View>
+              <Pressable onPress={() => setOcrText('')} hitSlop={8}>
+                <AppText size={12} semibold color={colors.muted}>
                   Clear
                 </AppText>
               </Pressable>
-            ) : null}
-          </View>
-
-          {imageUris.length === 1 ? (
-            <ZoomablePreview
-              label="Open screenshot or photo to zoom"
-              onOpen={(zoom) => setPhotoZoomSelection({ index: 0, zoom })}
-              style={[
-                styles.heroFrame,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Image source={{ uri: imageUris[0] }} resizeMode="contain" style={styles.heroImg} />
-            </ZoomablePreview>
-          ) : imageUris.length > 1 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.multiStrip}
-            >
-              {imageUris.map((uri, idx) => (
-                <ZoomablePreview
-                  key={`${uri}-${idx}`}
-                  label={`Zoom image ${idx + 1}`}
-                  onOpen={(zoom) => setPhotoZoomSelection({ index: idx, zoom })}
-                  compact
-                >
-                  <Image source={{ uri }} style={[styles.multiThumb, { borderColor: colors.border }]} />
-                </ZoomablePreview>
-              ))}
-            </ScrollView>
-          ) : (
-            <View
-              style={[
-                styles.emptyDrop,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <MaterialCommunityIcons name="image-plus-outline" size={34} color={colors.primary} />
-              <AppText semibold size={14} color={colors.primaryDark}>
-                Add screenshot or photo
-              </AppText>
             </View>
-          )}
-
-          <View style={styles.pickBtns}>
-            <AppButton
-              label={imageUris.length > 0 ? 'Change / Pick Gallery' : 'Pick From Gallery'}
-              icon="image-multiple-outline"
-              variant="secondary"
-              onPress={() => void handlePick('library')}
-              style={styles.flex}
-            />
-            {Platform.OS !== 'web' ? (
-              <AppButton
-                label="Camera"
-                icon="camera-outline"
-                variant="secondary"
-                onPress={() => void handlePick('camera')}
-              />
-            ) : null}
-          </View>
-        </Card>
-
-        <Card style={styles.formCard}>
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Title
-            </AppText>
             <TextInput
-              value={title}
-              onChangeText={setTitle}
+              value={ocrText}
+              onChangeText={setOcrText}
+              multiline
+              numberOfLines={3}
               style={[
                 styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                styles.multiline,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
               ]}
             />
-          </View>
+          </Card>
+        ) : null}
 
+        {/* Compact Collection & Optional Details Card */}
+        <Card style={styles.formCard}>
           <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Collection
+            <AppText size={11} bold color={colors.muted}>
+              CATEGORY
             </AppText>
             <View style={styles.chipWrap}>
               {SNAP_COLLECTIONS.map((col) => (
@@ -304,68 +420,68 @@ export default function SaveSnapScreen() {
             </View>
           </View>
 
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Tags
-            </AppText>
-            <TextInput
-              value={tagText}
-              onChangeText={setTagText}
-              autoCapitalize="none"
-              style={[
-                styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-              ]}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setShowMoreDetails((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.moreToggle,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={showMoreDetails ? 'minus-circle-outline' : 'plus-circle-outline'}
+              size={18}
+              color={colors.primary}
             />
-          </View>
-
-          <View style={styles.field}>
-            <AppText size={13} bold color={colors.primaryDark}>
-              Notes
+            <AppText size={13} semibold color={colors.primary} style={styles.flex}>
+              {showMoreDetails ? 'Hide tags & notes' : 'Add tags or notes'}
             </AppText>
-            <TextInput
-              value={caption}
-              onChangeText={setCaption}
-              multiline
-              numberOfLines={2}
-              style={[
-                styles.input,
-                styles.multiline,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
-              ]}
+            <MaterialCommunityIcons
+              name={showMoreDetails ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={colors.muted}
             />
-          </View>
+          </Pressable>
 
-          {imageUris.length === 1 ? (
-            <View style={styles.field}>
-              <View style={styles.rowBetween}>
-                <AppText size={13} bold color={colors.primaryDark}>
-                  Extracted Text
+          {showMoreDetails ? (
+            <>
+              <View style={styles.field}>
+                <AppText size={12} bold color={colors.primaryDark}>
+                  Tags
                 </AppText>
-                <Pressable disabled={ocrBusy} onPress={() => void handleRunOcr()}>
-                  <AppText size={12} bold color={colors.primary}>
-                    {ocrBusy ? ocrStatus || 'Reading...' : 'Extract'}
-                  </AppText>
-                </Pressable>
-              </View>
-              {ocrText ? (
                 <TextInput
-                  value={ocrText}
-                  onChangeText={setOcrText}
+                  value={tagText}
+                  onChangeText={setTagText}
+                  placeholder="e.g. receipt, travel, ticket"
+                  placeholderTextColor={colors.muted}
+                  autoCapitalize="none"
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                  ]}
+                />
+              </View>
+
+              <View style={styles.field}>
+                <AppText size={12} bold color={colors.primaryDark}>
+                  Notes
+                </AppText>
+                <TextInput
+                  value={caption}
+                  onChangeText={setCaption}
+                  placeholder="Optional note or context"
+                  placeholderTextColor={colors.muted}
                   multiline
-                  numberOfLines={3}
+                  numberOfLines={2}
                   style={[
                     styles.input,
                     styles.multiline,
-                    {
-                      backgroundColor: colors.inputBg,
-                      borderColor: colors.border,
-                      color: colors.text,
-                    },
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
                   ]}
                 />
-              ) : null}
-            </View>
+              </View>
+            </>
           ) : null}
         </Card>
       </ScrollView>
@@ -409,42 +525,132 @@ export default function SaveSnapScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  container: { padding: spacing.md, gap: spacing.md, flexGrow: 1 },
-  previewCard: { gap: spacing.sm + 2 },
+  container: { padding: spacing.md, gap: spacing.sm + 4, flexGrow: 1 },
+  titleBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    height: 46,
+  },
+  titleInput: { flex: 1, fontSize: 15, fontWeight: '600' },
+  studioStage: {
+    backgroundColor: '#130F21',
+    borderRadius: radius.lg + 2,
+    padding: spacing.sm + 2,
+    gap: spacing.sm + 2,
+    overflow: 'hidden',
+  },
+  stageCanvasWrap: { position: 'relative' },
+  stageDeleteBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stageHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  stageCountBadge: {
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  stageClearPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  heroFrame: {
+    width: '100%',
+    height: 290,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: '#0B0815',
+  },
+  heroImg: { width: '100%', height: '100%' },
+  multiStrip: { gap: spacing.sm },
+  multiThumb: {
+    width: 112,
+    height: 144,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  emptyStage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm + 2,
+  },
+  emptyIconRing: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: 'rgba(124, 58, 237, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyActionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    width: '100%',
+    marginTop: spacing.xs,
+  },
+  dockCard: { paddingVertical: spacing.sm + 2, paddingHorizontal: spacing.sm },
+  dockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    gap: 4,
+  },
+  dockItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 2,
+  },
+  dockIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  heroFrame: {
-    width: '100%',
-    height: 260,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  heroImg: { width: '100%', height: '100%' },
-  multiStrip: { gap: spacing.sm },
-  multiThumb: {
-    width: 110,
-    height: 140,
-    borderRadius: radius.md,
-    borderWidth: 1,
-  },
-  emptyDrop: {
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderRadius: radius.md,
-    paddingVertical: spacing.xl,
-    paddingHorizontal: spacing.md,
-    alignItems: 'center',
-    gap: 6,
-  },
-  pickBtns: { flexDirection: 'row', gap: spacing.sm },
-  formCard: { gap: spacing.md },
+  ocrHeadingRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  formCard: { gap: spacing.sm + 4 },
   field: { gap: 6 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
+  moreToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
   input: {
     borderWidth: 1,
     borderRadius: radius.md,
@@ -458,4 +664,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm + 2,
   },
+  pressed: { opacity: 0.78 },
 });

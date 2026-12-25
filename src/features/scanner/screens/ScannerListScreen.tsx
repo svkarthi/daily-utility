@@ -295,76 +295,43 @@ export default function ScannerListScreen() {
               </View>
 
               <View style={styles.metaRow}>
-                <View style={[styles.catBadge, { backgroundColor: catBg }]}>
-                  <AppText size={11} semibold color={cat.tint}>
-                    {cat.label}
-                  </AppText>
-                </View>
-                <View style={[styles.pageBadge, { backgroundColor: colors.surface }]}>
-                  <MaterialCommunityIcons name="file-multiple-outline" size={12} color={colors.muted} />
-                  <AppText size={11} bold color={colors.text}>
-                    {item.pages.length} {item.pages.length === 1 ? 'page' : 'pages'}
-                  </AppText>
-                </View>
-                {item.layout === 'idCard' ? (
-                  <View style={[styles.pageBadge, { backgroundColor: colors.primaryBg }]}>
-                    <AppText size={10} bold color={colors.primary}>
-                      2-in-1 ID
-                    </AppText>
-                  </View>
-                ) : null}
-                {item.ocrText ? (
-                  <View style={[styles.pageBadge, { backgroundColor: colors.successBg }]}>
-                    <AppText size={10} bold color={colors.success}>
-                      OCR
-                    </AppText>
-                  </View>
-                ) : null}
+                <AppText size={12} color={colors.muted} numberOfLines={1}>
+                  {item.pages.length} {item.pages.length === 1 ? 'page' : 'pages'} · {cat.label} · {formatSavedDate(item.createdAt)}
+                </AppText>
               </View>
 
-              {item.notes || item.ocrText ? (
-                <AppText size={12} color={colors.muted} numberOfLines={1}>
-                  {item.notes || item.ocrText}
-                </AppText>
-              ) : null}
-            </View>
-          </View>
-
-          <View style={[styles.cardFooter, { borderTopColor: colors.surface }]}>
-            <AppText size={11} color={colors.muted}>
-              Scanned {formatSavedDate(item.createdAt)}
-            </AppText>
-
-            <View style={styles.quickBtns}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => navigation.navigate('ScanEditor', { documentId: item.id })}
-                style={({ pressed }) => [
-                  styles.smallBtn,
-                  { backgroundColor: colors.surface },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <MaterialCommunityIcons name="pencil-outline" size={15} color={colors.primaryDark} />
-                <AppText size={12} semibold color={colors.primaryDark}>
-                  Edit
-                </AppText>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setExportDoc(item)}
-                style={({ pressed }) => [
-                  styles.smallBtn,
-                  { backgroundColor: colors.primary },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <MaterialCommunityIcons name="file-pdf-box" size={16} color="#FFFFFF" />
-                <AppText size={12} bold color="#FFFFFF">
-                  Export
-                </AppText>
-              </Pressable>
+              <View style={styles.compactRow}>
+                <View style={styles.pillGroup}>
+                  {item.layout === 'idCard' ? (
+                    <View style={[styles.pageBadge, { backgroundColor: colors.primaryBg }]}>
+                      <AppText size={10} bold color={colors.primary}>
+                        ID Card
+                      </AppText>
+                    </View>
+                  ) : null}
+                  {item.ocrText ? (
+                    <View style={[styles.pageBadge, { backgroundColor: colors.successBg }]}>
+                      <AppText size={10} bold color={colors.success}>
+                        OCR
+                      </AppText>
+                    </View>
+                  ) : null}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setExportDoc(item)}
+                  style={({ pressed }) => [
+                    styles.exportChip,
+                    { backgroundColor: colors.primaryBg },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons name="export-variant" size={14} color={colors.primary} />
+                  <AppText size={11} bold color={colors.primary}>
+                    Export
+                  </AppText>
+                </Pressable>
+              </View>
             </View>
           </View>
         </Card>
@@ -385,50 +352,63 @@ export default function ScannerListScreen() {
         contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + 84 }]}
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            {Platform.OS !== 'web' ? (
-              <AppButton
-                label="Import from Gallery"
-                icon="file-image-plus-outline"
-                variant="secondary"
-                onPress={() => navigation.navigate('ScanEditor', { initialSource: 'library' })}
-              />
-            ) : null}
-
             {docs.length > 0 ? (
               <>
-                <View
-                  style={[
-                    styles.searchWrap,
-                    { backgroundColor: colors.card, borderColor: colors.border },
-                  ]}
-                >
-                  <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
-                  <TextInput
-                    value={search}
-                    onChangeText={setSearch}
-                    placeholder="Search scans..."
-                    placeholderTextColor={colors.muted}
-                    style={[styles.searchInput, { color: colors.text }]}
-                    returnKeyType="search"
-                  />
-                  {search.length > 0 ? (
-                    <Pressable onPress={() => setSearch('')} hitSlop={8}>
-                      <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+                <View style={styles.topSearchRow}>
+                  <View
+                    style={[
+                      styles.searchWrap,
+                      styles.flex,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                    ]}
+                  >
+                    <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
+                    <TextInput
+                      value={search}
+                      onChangeText={setSearch}
+                      placeholder="Search scans..."
+                      placeholderTextColor={colors.muted}
+                      style={[styles.searchInput, { color: colors.text }]}
+                      returnKeyType="search"
+                    />
+                    {search.length > 0 ? (
+                      <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                        <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
+                      onPress={() => setViewMode((prev) => (prev === 'list' ? 'grid' : 'list'))}
+                      hitSlop={8}
+                      style={[styles.viewToggleBtn, { backgroundColor: colors.surface }]}
+                    >
+                      <MaterialCommunityIcons
+                        name={viewMode === 'list' ? 'view-grid-outline' : 'view-list-outline'}
+                        size={18}
+                        color={colors.primary}
+                      />
+                    </Pressable>
+                  </View>
+
+                  {Platform.OS !== 'web' ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Import from Gallery"
+                      onPress={() => navigation.navigate('ScanEditor', { initialSource: 'library' })}
+                      style={({ pressed }) => [
+                        styles.galleryIconBtn,
+                        { backgroundColor: colors.card, borderColor: colors.border },
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <MaterialCommunityIcons
+                        name="file-image-plus-outline"
+                        size={20}
+                        color={colors.primary}
+                      />
                     </Pressable>
                   ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
-                    onPress={() => setViewMode((prev) => (prev === 'list' ? 'grid' : 'list'))}
-                    hitSlop={8}
-                    style={[styles.viewToggleBtn, { backgroundColor: colors.surface }]}
-                  >
-                    <MaterialCommunityIcons
-                      name={viewMode === 'list' ? 'view-grid-outline' : 'view-list-outline'}
-                      size={18}
-                      color={colors.primary}
-                    />
-                  </Pressable>
                 </View>
 
                 <ScrollView
@@ -535,6 +515,39 @@ export default function ScannerListScreen() {
 }
 
 const styles = StyleSheet.create({
+  topSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  galleryIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 2,
+  },
+  pillGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  exportChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
   viewToggleBtn: {
     width: 30,
     height: 30,

@@ -297,55 +297,63 @@ export default function PdfLibraryScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Secondary Merge Action (only when 2+ PDFs exist) */}
-        {pdfs.length >= 2 ? (
-          <AppButton
-            label="Merge PDFs"
-            icon="call-merge"
-            variant="secondary"
-            onPress={() => {
-              setMergeSelection([]);
-              setMergeTitle('');
-              setMergeOpen(true);
-            }}
-          />
-        ) : null}
-
       {pdfs.length > 0 ? (
         <>
-          {/* Search Bar */}
-          <View
-            style={[
-              styles.searchBar,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search PDFs..."
-              placeholderTextColor={colors.muted}
-              style={[styles.searchInput, { color: colors.text }]}
-            />
-            {query ? (
-              <Pressable onPress={() => setQuery('')} hitSlop={8}>
-                <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+          {/* Search Bar + Merge Action */}
+          <View style={styles.topSearchRow}>
+            <View
+              style={[
+                styles.searchBar,
+                styles.flex,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <MaterialCommunityIcons name="magnify" size={20} color={colors.muted} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search PDFs..."
+                placeholderTextColor={colors.muted}
+                style={[styles.searchInput, { color: colors.text }]}
+              />
+              {query ? (
+                <Pressable onPress={() => setQuery('')} hitSlop={8}>
+                  <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
+                onPress={() => setViewMode((prev) => (prev === 'list' ? 'grid' : 'list'))}
+                hitSlop={8}
+                style={[styles.viewToggleBtn, { backgroundColor: colors.surface }]}
+              >
+                <MaterialCommunityIcons
+                  name={viewMode === 'list' ? 'view-grid-outline' : 'view-list-outline'}
+                  size={18}
+                  color={colors.primary}
+                />
+              </Pressable>
+            </View>
+
+            {pdfs.length >= 2 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Merge PDFs"
+                onPress={() => {
+                  setMergeSelection([]);
+                  setMergeTitle('');
+                  setMergeOpen(true);
+                }}
+                style={({ pressed }) => [
+                  styles.mergeIconBtn,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <MaterialCommunityIcons name="call-merge" size={20} color={colors.primary} />
               </Pressable>
             ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
-              onPress={() => setViewMode((prev) => (prev === 'list' ? 'grid' : 'list'))}
-              hitSlop={8}
-              style={[styles.viewToggleBtn, { backgroundColor: colors.surface }]}
-            >
-              <MaterialCommunityIcons
-                name={viewMode === 'list' ? 'view-grid-outline' : 'view-list-outline'}
-                size={18}
-                color={colors.primary}
-              />
-            </Pressable>
           </View>
 
           {/* Category Filter Strip */}
@@ -937,6 +945,19 @@ const styles = StyleSheet.create({
   },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
   heroActions: { flexDirection: 'row', gap: spacing.sm },
+  topSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  mergeIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -968,8 +989,8 @@ const styles = StyleSheet.create({
   centered: { textAlign: 'center' },
   listStack: { gap: spacing.sm + 2 },
   scansSection: { gap: spacing.sm, marginTop: spacing.xs },
-  pdfCard: { gap: spacing.sm },
-  pdfRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 4 },
+  pdfCard: { padding: spacing.sm + 4, gap: spacing.xs + 4 },
+  pdfRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   metaRow: {
     flexDirection: 'row',
