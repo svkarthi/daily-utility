@@ -9,6 +9,8 @@ export const pdfReaderPlugin: SubAppPlugin = {
   tintBg: '#FEE2E2',
   darkTintBg: '#450A0A',
   title: 'PDF Reader',
+  shortTitle: 'PDFs',
+  itemUnit: { one: 'PDF', many: 'PDFs' },
   description: 'Read PDFs with Dark/Sepia mode, search, bookmarks, notes, merge & split',
   route: 'PdfReader',
 

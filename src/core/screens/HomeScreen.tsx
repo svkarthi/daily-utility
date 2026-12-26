@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -29,23 +30,15 @@ import {
 } from '../components/ui';
 import { useHideOnScroll } from '../navigation/ChromeVisibilityContext';
 import type { RootStackParamList } from '../navigation/types';
-import type { PluginRouteTarget } from '../plugins/types';
+import type { PluginRouteTarget, SubAppPlugin } from '../plugins/types';
 import { useAppSelector } from '../store/hooks';
 import { radius, spacing, useTheme } from '../theme';
 
 const RECENT_PREVIEW_COUNT = 4;
 const RECENT_FETCH_LIMIT = 12;
 
-const TOOL_UNITS: Record<string, { one: string; many: string }> = {
-  places: { one: 'place', many: 'places' },
-  scanner: { one: 'doc', many: 'docs' },
-  snaps: { one: 'snap', many: 'snaps' },
-  pdfreader: { one: 'PDF', many: 'PDFs' },
-};
-
-function formatToolStatus(appId: string, count: number) {
-  const unit = TOOL_UNITS[appId];
-  if (!unit) return `${count}`;
+function formatToolStatus(unit: SubAppPlugin['itemUnit'], count: number) {
+  if (!unit) return count === 0 ? 'Empty' : `${count}`;
   if (count === 0) return `No ${unit.many}`;
   return `${count} ${count === 1 ? unit.one : unit.many}`;
 }
@@ -103,6 +96,8 @@ export default function HomeScreen() {
   const { colors, isDark } = useTheme();
   const bottomInset = useBottomInset(88);
   const hideOnScroll = useHideOnScroll();
+  const { width, fontScale } = useWindowDimensions();
+  const useCompactDockLabels = width / Math.max(1, fontScale) < 360;
 
   const places = useAppSelector((s) => s.places);
   const documents = useAppSelector((s) => s.documents);
@@ -271,9 +266,11 @@ export default function HomeScreen() {
                         size={11.5}
                         color={colors.text}
                         numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
                         style={styles.toolLabel}
                       >
-                        {app.title}
+                        {useCompactDockLabels ? (app.shortTitle ?? app.title) : app.title}
                       </AppText>
                       <AppText
                         medium
@@ -282,7 +279,7 @@ export default function HomeScreen() {
                         numberOfLines={1}
                         style={styles.toolStatus}
                       >
-                        {formatToolStatus(app.id, count)}
+                        {formatToolStatus(app.itemUnit, count)}
                       </AppText>
                     </Pressable>
                   );

@@ -54,6 +54,10 @@ export type SubAppPlugin = {
   tintBg: string;
   darkTintBg: string;
   title: string;
+  /** Compact 1-word label for tight layouts or scaled system fonts. */
+  shortTitle?: string;
+  /** Singular/plural item unit shown under the Home dock icon (e.g. "place"/"places"). */
+  itemUnit?: { one: string; many: string };
   description: string;
   /** Root route to open, or `null` while the sub-app is not built yet. */
   route: Exclude<keyof RootStackParamList, 'Home' | 'Settings'> | null;

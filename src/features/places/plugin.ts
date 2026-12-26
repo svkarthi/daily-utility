@@ -9,6 +9,8 @@ export const placesPlugin: SubAppPlugin = {
   tintBg: '#DBEAFE',
   darkTintBg: '#1E3A5F',
   title: 'Saved Places',
+  shortTitle: 'Places',
+  itemUnit: { one: 'place', many: 'places' },
   description: 'Pin your current GPS spot with map preview, photos & 1-tap navigation',
   route: 'Places',
 

@@ -9,6 +9,8 @@ export const snapsPlugin: SubAppPlugin = {
   tintBg: '#EDE9FE',
   darkTintBg: '#322059',
   title: 'Snap Vault',
+  shortTitle: 'Snaps',
+  itemUnit: { one: 'snap', many: 'snaps' },
   description: 'Organize screenshots & photos in collections with #tags & offline OCR search',
   route: 'Snaps',
 

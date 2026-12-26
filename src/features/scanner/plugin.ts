@@ -9,6 +9,8 @@ export const scannerPlugin: SubAppPlugin = {
   tintBg: '#CCFBF1',
   darkTintBg: '#123A38',
   title: 'Doc Scanner',
+  shortTitle: 'Scanner',
+  itemUnit: { one: 'doc', many: 'docs' },
   description: 'Multi-page scanner with enhance filters & watermark-free PDF export',
   route: 'Scanner',
 
