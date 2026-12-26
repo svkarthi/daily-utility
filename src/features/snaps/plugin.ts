@@ -51,6 +51,7 @@ export const snapsPlugin: SubAppPlugin = {
           tint: col.tint,
           tintBg: col.tintBg,
           darkTintBg: col.darkTintBg,
+          thumbnailUri: snap.imageUri,
           timestamp: snap.updatedAt,
           target: {
             route: 'Snaps',
@@ -80,6 +81,7 @@ export const snapsPlugin: SubAppPlugin = {
           tint: col.tint,
           tintBg: col.tintBg,
           darkTintBg: col.darkTintBg,
+          thumbnailUri: snap.imageUri,
           target: {
             route: 'Snaps',
             params: { screen: 'SnapDetail', params: { snapId: snap.id } },

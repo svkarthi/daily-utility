@@ -58,6 +58,7 @@ export const placesPlugin: SubAppPlugin = {
           tint: cat.tint,
           tintBg: cat.tintBg,
           darkTintBg: cat.darkTintBg,
+          thumbnailUri: place.photoUri,
           timestamp: place.updatedAt,
           target: {
             route: 'Places',
@@ -84,6 +85,7 @@ export const placesPlugin: SubAppPlugin = {
           tint: cat.tint,
           tintBg: cat.tintBg,
           darkTintBg: cat.darkTintBg,
+          thumbnailUri: place.photoUri,
           target: {
             route: 'Places',
             params: { screen: 'PlaceDetail', params: { placeId: place.id } },

@@ -4,7 +4,7 @@ import { filterDocuments } from './utils/docUtils';
 
 export const scannerPlugin: SubAppPlugin = {
   id: 'scanner',
-  icon: 'file-document-outline',
+  icon: 'line-scan',
   tint: '#0F766E',
   tintBg: '#CCFBF1',
   darkTintBg: '#123A38',
@@ -51,6 +51,7 @@ export const scannerPlugin: SubAppPlugin = {
           tint: cat.tint,
           tintBg: cat.tintBg,
           darkTintBg: cat.darkTintBg,
+          thumbnailUri: doc.pages[0]?.uri,
           timestamp: doc.updatedAt,
           target: {
             route: 'Scanner',
@@ -78,6 +79,7 @@ export const scannerPlugin: SubAppPlugin = {
           tint: cat.tint,
           tintBg: cat.tintBg,
           darkTintBg: cat.darkTintBg,
+          thumbnailUri: doc.pages[0]?.uri,
           target: {
             route: 'Scanner',
             params: { screen: 'DocumentDetail', params: { documentId: doc.id } },

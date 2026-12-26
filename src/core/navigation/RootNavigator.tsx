@@ -141,17 +141,25 @@ function RootNavigatorInner() {
             component={HomeScreen}
             options={({ navigation }) => ({
               title: 'Daily Utility',
+              headerTitleAlign: 'left',
               headerBackVisible: false,
-              headerLeft: () => null,
+              headerLeft: () => (
+                <View style={styles.brandMark} pointerEvents="none" accessible={false}>
+                  <Ionicons name="grid-outline" size={16} color={colors.heroText} />
+                </View>
+              ),
               headerRight: () => (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Open settings"
                   onPress={() => navigation.navigate('Settings')}
-                  hitSlop={12}
-                  style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1, paddingHorizontal: 4 })}
+                  hitSlop={10}
+                  style={({ pressed }) => [
+                    styles.headerAction,
+                    pressed && styles.headerActionPressed,
+                  ]}
                 >
-                  <Ionicons name="settings-outline" size={23} color={colors.heroText} />
+                  <Ionicons name="settings-outline" size={19} color={colors.heroText} />
                 </Pressable>
               ),
             })}
@@ -196,5 +204,25 @@ export default function RootNavigator() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  brandMark: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  headerAction: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    marginLeft: 4,
+  },
+  headerActionPressed: {
+    opacity: 0.65,
   },
 });

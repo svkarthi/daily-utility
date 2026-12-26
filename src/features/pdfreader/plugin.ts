@@ -4,7 +4,7 @@ import { filterAndSortPdfs, formatFileSize } from './utils/pdfUtils';
 
 export const pdfReaderPlugin: SubAppPlugin = {
   id: 'pdfreader',
-  icon: 'file-pdf-box',
+  icon: 'file-document-outline',
   tint: '#DC2626',
   tintBg: '#FEE2E2',
   darkTintBg: '#450A0A',
@@ -52,7 +52,7 @@ export const pdfReaderPlugin: SubAppPlugin = {
           ]
             .filter(Boolean)
             .join(' · '),
-          icon: 'file-pdf-box',
+          icon: 'file-document-outline',
           tint: '#DC2626',
           tintBg: '#FEE2E2',
           darkTintBg: '#450A0A',
@@ -82,7 +82,7 @@ export const pdfReaderPlugin: SubAppPlugin = {
           ]
             .filter(Boolean)
             .join(' · '),
-          icon: 'file-pdf-box',
+          icon: 'file-document-outline',
           tint: '#DC2626',
           tintBg: '#FEE2E2',
           darkTintBg: '#450A0A',

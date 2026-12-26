@@ -26,6 +26,8 @@ export type PluginActivityItem = {
   tint: string;
   tintBg: string;
   darkTintBg: string;
+  /** Optional local image preview (snap image, place photo, first scan page). */
+  thumbnailUri?: string;
   timestamp: string;
   target: PluginRouteTarget;
 };
@@ -40,6 +42,8 @@ export type PluginSearchHit = {
   tint: string;
   tintBg: string;
   darkTintBg: string;
+  /** Optional local image preview (snap image, place photo, first scan page). */
+  thumbnailUri?: string;
   target: PluginRouteTarget;
 };
 

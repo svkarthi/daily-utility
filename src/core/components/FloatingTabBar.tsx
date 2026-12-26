@@ -19,9 +19,9 @@ type TabDef = {
 const TABS: TabDef[] = [
   { key: 'Home', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
   { key: 'Places', label: 'Places', icon: 'map-marker-outline', activeIcon: 'map-marker' },
-  { key: 'Scanner', label: 'Scan', icon: 'file-document-outline', activeIcon: 'file-document' },
+  { key: 'Scanner', label: 'Scan', icon: 'line-scan', activeIcon: 'line-scan' },
   { key: 'Snaps', label: 'Snaps', icon: 'image-outline', activeIcon: 'image' },
-  { key: 'PdfReader', label: 'PDFs', icon: 'file-pdf-box', activeIcon: 'file-pdf-box' },
+  { key: 'PdfReader', label: 'PDFs', icon: 'file-document-outline', activeIcon: 'file-document' },
 ];
 
 type FloatingTabBarProps = {
