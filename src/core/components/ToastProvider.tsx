@@ -11,6 +11,7 @@ import {
 import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useChromeVisibility } from '../navigation/ChromeVisibilityContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { radius, spacing } from '../theme';
 import { AppText } from './ui';
@@ -34,6 +35,8 @@ const ToastContext = createContext<ToastContextValue>({
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { colors } = useTheme();
   const { bottom } = useSafeAreaInsets();
+  const { dockVisible } = useChromeVisibility();
+  const dockClearance = dockVisible ? 72 : 0;
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(16)).current;
@@ -96,7 +99,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toast ? (
         <View
           pointerEvents="none"
-          style={[styles.host, { bottom: Math.max(bottom, spacing.md) + 12 }]}
+          style={[
+            styles.host,
+            { bottom: Math.max(bottom, spacing.md) + 12 + dockClearance },
+          ]}
         >
           <Animated.View
             style={[

@@ -42,7 +42,7 @@ export default function SnapDetailScreen() {
         <AppText bold size={16} color={colors.primaryDark}>
           Screenshot not found
         </AppText>
-        <AppButton label="Back to Snap Vault" onPress={() => navigation.goBack()} />
+        <AppButton label="Back to Snap Vault" onPress={() => navigation.popTo('SnapsGrid')} />
       </View>
     );
   }
@@ -102,7 +102,7 @@ export default function SnapDetailScreen() {
     setConfirmDeleteOpen(false);
     dispatch(deleteSnap(snap.id));
     showToast(`Deleted “${snap.title}”`, 'info');
-    navigation.goBack();
+    navigation.popTo('SnapsGrid');
   };
 
   return (
@@ -117,7 +117,7 @@ export default function SnapDetailScreen() {
         onOpen={setLightboxZoom}
         style={styles.photoStage}
       >
-        <Image source={{ uri: snap.imageUri }} resizeMode="contain" resizeMethod="scale" style={styles.photo} />
+        <Image source={{ uri: snap.imageUri }} resizeMode="contain" resizeMethod="resize" style={styles.photo} />
       </ZoomablePreview>
 
       <Card style={styles.headerCard}>
@@ -138,7 +138,12 @@ export default function SnapDetailScreen() {
               </AppText>
             </View>
           </View>
-          <Pressable accessibilityRole="button" onPress={handleToggleFavorite} hitSlop={10}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={snap.isFavorite ? 'Remove favorite' : 'Add favorite'}
+            onPress={handleToggleFavorite}
+            hitSlop={10}
+          >
             <MaterialCommunityIcons
               name={snap.isFavorite ? 'star' : 'star-outline'}
               size={28}
@@ -207,6 +212,8 @@ export default function SnapDetailScreen() {
             </View>
             <View style={styles.metaRow}>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Copy extracted text"
                 onPress={() => void handleCopyOcr()}
                 style={[styles.copyPill, { backgroundColor: colors.primaryBg }]}
               >
@@ -216,6 +223,8 @@ export default function SnapDetailScreen() {
                 </AppText>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Share extracted text"
                 onPress={() => void handleShareOcr()}
                 style={[styles.copyPill, { backgroundColor: colors.surface }]}
               >
@@ -302,5 +311,4 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   ocrBox: { padding: 12, borderRadius: radius.sm, maxHeight: 180 },
-  actionStack: { gap: spacing.sm },
 });

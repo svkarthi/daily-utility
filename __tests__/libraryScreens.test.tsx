@@ -14,14 +14,15 @@ import ScanEditorScreen from '../src/features/scanner/screens/ScanEditorScreen';
 import PlacesListScreen from '../src/features/places/screens/PlacesListScreen';
 import ScannerListScreen from '../src/features/scanner/screens/ScannerListScreen';
 import SnapsGridScreen from '../src/features/snaps/screens/SnapsGridScreen';
-import places, { addPlace } from '../src/features/places/store/placesSlice';
-import snaps, { addSnap } from '../src/features/snaps/store/snapsSlice';
+import places, { addPlace, hydratePlaces } from '../src/features/places/store/placesSlice';
+import snaps, { addSnap, hydrateSnaps } from '../src/features/snaps/store/snapsSlice';
 import settings from '../src/core/store/settingsSlice';
-import pdfFiles, { addPdfFile } from '../src/features/pdfreader/store/pdfFilesSlice';
-import documents, { addDocument } from '../src/features/scanner/store/documentsSlice';
+import pdfFiles, { addPdfFile, hydratePdfFiles } from '../src/features/pdfreader/store/pdfFilesSlice';
+import documents, { addDocument, hydrateDocuments } from '../src/features/scanner/store/documentsSlice';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
+const mockPopTo = jest.fn();
 let mockRouteParams: Record<string, unknown> = {};
 const mockPickPhoto = jest.fn();
 const mockPickSnaps = jest.fn();
@@ -47,7 +48,12 @@ const mockScanExport = jest.fn();
 const mockScreenshotsPermission = jest.fn();
 
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: mockNavigate, goBack: mockGoBack, getParent: () => ({ navigate: mockParentNavigate }) }),
+  useNavigation: () => ({
+    navigate: mockNavigate,
+    goBack: mockGoBack,
+    popTo: mockPopTo,
+    getParent: () => ({ navigate: mockParentNavigate }),
+  }),
   useRoute: () => ({ params: mockRouteParams }),
 }));
 jest.mock('@core/components/ToastProvider', () => ({ useToast: () => ({ showToast: mockToast }) }));
@@ -187,7 +193,15 @@ const first = {
 const second = {
   ...first, id: 'second', title: 'Invoice', fileName: 'invoice.pdf', fileUri: 'file:///invoice.pdf',
 };
-const storeForLibrary = () => configureStore({ reducer: { pdfFiles, documents, places, snaps, settings } });
+const storeForLibrary = () => {
+  const store = configureStore({ reducer: { pdfFiles, documents, places, snaps, settings } });
+  // Simulate completed cold-start hydration so empty states render instead of skeletons.
+  store.dispatch(hydratePdfFiles({ items: [], engine: 'sqlite' }));
+  store.dispatch(hydrateDocuments({ items: [], engine: 'sqlite' }));
+  store.dispatch(hydratePlaces({ items: [], engine: 'sqlite' }));
+  store.dispatch(hydrateSnaps({ items: [], engine: 'sqlite' }));
+  return store;
+};
 
 async function showLibrary(store: ReturnType<typeof storeForLibrary>) {
   return render(<Provider store={store}><PdfLibraryScreen /></Provider>);
@@ -327,6 +341,7 @@ it('filters saved snaps by tag and deletes a snap after confirmation', async () 
   expect(screen.queryByText('Store receipt')).toBeNull();
   await fireEvent.press(screen.getByText('Rail ticket'));
   expect(mockNavigate).toHaveBeenCalledWith('SnapDetail', { snapId: 'ticket' });
+  await fireEvent.press(screen.getByLabelText('Switch to list view'));
   await fireEvent.press(screen.getByLabelText('Delete Rail ticket'));
   await fireEvent.press(screen.getByText('Delete'));
   expect(store.getState().snaps.items.map((s) => s.id)).toEqual(['other']);
@@ -350,7 +365,7 @@ it('captures GPS for a new place and saves the named location with its chosen ph
     name: 'Library', latitude: 13.123456, longitude: 80.123456,
     address: 'Main Street', photoUri: 'file:///place-photos/gate.jpg',
   }]);
-  expect(mockGoBack).toHaveBeenCalled();
+  expect(mockPopTo).toHaveBeenCalledWith('PlacesList');
 });
 
 it('stores extracted screenshot text and copies the selected image into Snap Vault', async () => {
@@ -369,7 +384,7 @@ it('stores extracted screenshot text and copies the selected image into Snap Vau
   expect(store.getState().snaps.items).toMatchObject([{
     title: 'Rail booking', imageUri: 'file:///snap-vault/saved-ticket.jpg', ocrText: 'Booking ABC123',
   }]);
-  expect(mockGoBack).toHaveBeenCalled();
+  expect(mockPopTo).toHaveBeenCalledWith('SnapsGrid');
 });
 
 it('imports scan pages and saves an ID card with the selected layout', async () => {
@@ -502,7 +517,7 @@ it('edits scan page order, rotation, filters and redaction, and retries an expor
   await fireEvent.press(screen.getByText('B&W'));
   await fireEvent.press(screen.getByText('Apply to all pages'));
   await fireEvent.press(screen.getByText('Rotate'));
-  await fireEvent.press(screen.getByText('Sign/Redact'));
+  await fireEvent.press(screen.getByText('Markup'));
   await fireEvent.press(screen.getByText('Apply test redaction'));
   await fireEvent.press(screen.getByText('arrow-right'));
   await fireEvent.press(screen.getByText('3'));
@@ -516,10 +531,10 @@ it('edits scan page order, rotation, filters and redaction, and retries an expor
   }]);
   await fireEvent.press(screen.getByText('Confirm scan export'));
   expect(mockToast).toHaveBeenLastCalledWith('Export unavailable', 'error');
-  expect(mockGoBack).not.toHaveBeenCalled();
+  expect(mockPopTo).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText('Confirm scan export'));
   expect(mockToast).toHaveBeenLastCalledWith('Saved & exported PDF', 'success');
-  expect(mockGoBack).toHaveBeenCalled();
+  expect(mockPopTo).toHaveBeenCalledWith('ScannerList');
 });
 
 it('updates PDF metadata, shows share and print failures, and deletes the selected PDFs', async () => {
@@ -584,5 +599,5 @@ it('keeps existing OCR text through recognition failure and updates it on a retr
   await fireEvent.press(screen.getByText('Delete'));
   await fireEvent.press(within(screen.getByTestId('Delete scanned document?')).getByText('Delete'));
   expect(store.getState().documents.items).toEqual([]);
-  expect(mockGoBack).toHaveBeenCalledTimes(1);
+  expect(mockPopTo).toHaveBeenCalledWith('ScannerList');
 });

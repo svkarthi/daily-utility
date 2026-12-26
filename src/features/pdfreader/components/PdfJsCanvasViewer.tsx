@@ -47,6 +47,13 @@ type PdfJsCanvasViewerProps = {
   onError?: (message: string) => void;
 };
 
+/**
+ * Large PDFs are streamed into the WebView as base64 chunks instead of one
+ * huge injected script string, avoiding bridge/evaluateJavascript size limits
+ * and lowering peak memory on Android devices.
+ */
+const LOAD_CHUNK_SIZE = 256 * 1024;
+
 const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
   function PdfJsCanvasViewer(
     {
@@ -84,6 +91,18 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
       }
     };
 
+    const sendLoad = (b64: string, page: number, password?: string) => {
+      if (b64.length <= LOAD_CHUNK_SIZE) {
+        sendCommand({ type: 'load', base64: b64, initialPage: page, password });
+        return;
+      }
+      sendCommand({ type: 'loadBegin', totalLength: b64.length, initialPage: page });
+      for (let offset = 0; offset < b64.length; offset += LOAD_CHUNK_SIZE) {
+        sendCommand({ type: 'loadChunk', chunk: b64.slice(offset, offset + LOAD_CHUNK_SIZE) });
+      }
+      sendCommand({ type: 'loadEnd', initialPage: page, password });
+    };
+
     const handleIncomingMessage = (raw: string) => {
       try {
         const msg = JSON.parse(raw);
@@ -95,7 +114,7 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
             sendCommand({ type: 'viewMode', mode: viewMode });
             if (base64) {
               loadedDocRef.current = base64.slice(0, 64);
-              sendCommand({ type: 'load', base64, initialPage });
+              sendLoad(base64, initialPage);
             }
             break;
           case 'loaded':
@@ -153,7 +172,7 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
       const sig = base64.slice(0, 64);
       if (loadedDocRef.current !== sig) {
         loadedDocRef.current = sig;
-        sendCommand({ type: 'load', base64, initialPage });
+        sendLoad(base64, initialPage);
       }
     }, [base64, initialPage]);
 
@@ -208,11 +227,13 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
             webViewRef.current = node;
           }}
           originWhitelist={['*']}
-          source={{ html, baseUrl: 'https://cdnjs.cloudflare.com/' }}
+          source={{ html, baseUrl: 'https://dailyutility.local/' }}
           setBuiltInZoomControls={false}
           javaScriptEnabled
           domStorageEnabled
-          allowFileAccess
+          onShouldStartLoadWithRequest={(req) =>
+            req.url === 'about:blank' || req.url.startsWith('https://dailyutility.local')
+          }
           onMessage={(e: WebViewMessageEvent) => handleIncomingMessage(e.nativeEvent.data)}
           style={styles.fill}
         />

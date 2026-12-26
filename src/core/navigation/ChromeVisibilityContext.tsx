@@ -18,6 +18,9 @@ type ChromeVisibilityContextValue = {
   visible: boolean;
   anim: Animated.Value;
   setChromeVisible: (next: boolean) => void;
+  /** True when the floating tab dock is mounted on a top-level route. */
+  dockVisible: boolean;
+  setDockVisible: (next: boolean) => void;
 };
 
 const defaultAnim = new Animated.Value(1);
@@ -25,6 +28,8 @@ const ChromeVisibilityContext = createContext<ChromeVisibilityContextValue>({
   visible: true,
   anim: defaultAnim,
   setChromeVisible: () => {},
+  dockVisible: false,
+  setDockVisible: () => {},
 });
 
 /**
@@ -33,6 +38,7 @@ const ChromeVisibilityContext = createContext<ChromeVisibilityContextValue>({
  */
 export function ChromeVisibilityProvider({ children }: { children: ReactNode }) {
   const [visible, setVisible] = useState(true);
+  const [dockVisible, setDockVisible] = useState(false);
   const visibleRef = useRef(true);
   const anim = useRef(new Animated.Value(1)).current;
 
@@ -51,8 +57,8 @@ export function ChromeVisibilityProvider({ children }: { children: ReactNode }) 
   );
 
   const value = useMemo(
-    () => ({ visible, anim, setChromeVisible }),
-    [visible, anim, setChromeVisible],
+    () => ({ visible, anim, setChromeVisible, dockVisible, setDockVisible }),
+    [visible, anim, setChromeVisible, dockVisible],
   );
 
   return (

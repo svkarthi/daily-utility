@@ -182,13 +182,13 @@ export default function SaveSnapScreen() {
       showToast(`Saved “${baseTitle}”`, 'success');
     }
 
-    navigation.goBack();
+    navigation.popTo('SnapsGrid');
   };
 
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: colors.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         style={styles.flex}
@@ -229,7 +229,7 @@ export default function SaveSnapScreen() {
                 onOpen={(zoom) => setPhotoZoomSelection({ index: 0, zoom })}
                 style={styles.heroFrame}
               >
-                <Image source={{ uri: imageUris[0] }} resizeMode="contain" resizeMethod="scale" style={styles.heroImg} />
+                <Image source={{ uri: imageUris[0] }} resizeMode="contain" resizeMethod="resize" style={styles.heroImg} />
               </ZoomablePreview>
               <Pressable
                 accessibilityRole="button"
@@ -274,7 +274,7 @@ export default function SaveSnapScreen() {
                     onOpen={(zoom) => setPhotoZoomSelection({ index: idx, zoom })}
                     compact
                   >
-                    <Image source={{ uri }} resizeMethod="scale" style={styles.multiThumb} />
+                    <Image source={{ uri }} resizeMethod="resize" style={styles.multiThumb} />
                   </ZoomablePreview>
                 ))}
               </ScrollView>
@@ -527,7 +527,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: 14,
-    height: 46,
+    paddingVertical: 9,
+    minHeight: 46,
   },
   titleInput: { flex: 1, fontSize: 15, fontWeight: '600' },
   studioStage: {

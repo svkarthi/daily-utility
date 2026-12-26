@@ -1,8 +1,11 @@
+import { PDFJS_LIB_SOURCE, PDFJS_WORKER_SOURCE } from './pdfJsRuntimeSources';
+
 /**
  * Self-contained HTML5 + Mozilla PDF.js viewer template.
  * Runs identically inside React Native WebView (Android/iOS) and iframe (Web).
  *
  * Features:
+ * - Offline bundled PDF.js engine + worker (no CDN or network dependency)
  * - Lazy IntersectionObserver HiDPI canvas rendering (smooth even on 200+ page books)
  * - Continuous scroll & Single-page view modes
  * - Pinch, double-tap, and (on web) Ctrl/trackpad-wheel zoom
@@ -117,18 +120,10 @@ export function buildPdfViewerHtml(): string {
 </div>
 <div id="viewer"></div>
 
+<script>${PDFJS_LIB_SOURCE}</script>
 <script>
 (function() {
-  const CDN_SOURCES = [
-    {
-      lib: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-      worker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
-    },
-    {
-      lib: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
-      worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
-    }
-  ];
+  window.__PDFJS_WORKER_SOURCE__ = ${JSON.stringify(PDFJS_WORKER_SOURCE)};
 
   let pdfDoc = null;
   let totalPages = 0;
@@ -144,6 +139,7 @@ export function buildPdfViewerHtml(): string {
   let pendingLoad = null;
   let engineReady = false;
   let activeBase64 = null;
+  let chunkedLoad = null;
 
   function post(payload) {
     const msg = JSON.stringify(payload);
@@ -166,34 +162,29 @@ export function buildPdfViewerHtml(): string {
     document.getElementById('status').style.display = 'none';
   }
 
-  function loadScript(idx) {
-    if (idx >= CDN_SOURCES.length) {
-      setStatus('Could not load PDF engine. Connect to the internet once to cache it.', false);
-      post({ type: 'error', message: 'PDF.js engine failed to load.' });
+  function bootEngine() {
+    if (!window.pdfjsLib) {
+      setStatus('PDF engine unavailable on this device.', false);
+      post({ type: 'error', message: 'PDF.js engine failed to start.' });
       return;
     }
-    const src = CDN_SOURCES[idx];
-    const s = document.createElement('script');
-    s.src = src.lib;
-    s.async = true;
-    s.onload = function() {
-      if (window.pdfjsLib) {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = src.worker;
-        engineReady = true;
-        post({ type: 'engineReady' });
-        if (pendingLoad) {
-          const req = pendingLoad;
-          pendingLoad = null;
-          loadPdf(req.base64, req.initialPage, req.password);
-        }
-      } else {
-        loadScript(idx + 1);
-      }
-    };
-    s.onerror = function() {
-      loadScript(idx + 1);
-    };
-    document.head.appendChild(s);
+    try {
+      const workerBlob = new Blob([window.__PDFJS_WORKER_SOURCE__ || ''], {
+        type: 'application/javascript'
+      });
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(workerBlob);
+    } catch (_) {
+      setStatus('PDF engine could not start its renderer.', false);
+      post({ type: 'error', message: 'PDF.js engine failed to start.' });
+      return;
+    }
+    engineReady = true;
+    post({ type: 'engineReady' });
+    if (pendingLoad) {
+      const req = pendingLoad;
+      pendingLoad = null;
+      loadPdf(req.base64, req.initialPage, req.password);
+    }
   }
 
   function base64ToUint8Array(b64) {
@@ -710,6 +701,32 @@ export function buildPdfViewerHtml(): string {
       case 'load':
         await loadPdf(cmd.base64, cmd.initialPage || 1, cmd.password);
         break;
+      case 'loadBegin':
+        chunkedLoad = {
+          parts: [],
+          totalLength: Number(cmd.totalLength) || 0,
+          initialPage: cmd.initialPage || 1
+        };
+        break;
+      case 'loadChunk':
+        if (chunkedLoad && typeof cmd.chunk === 'string') {
+          chunkedLoad.parts.push(cmd.chunk);
+        }
+        break;
+      case 'loadEnd': {
+        const transfer = chunkedLoad;
+        chunkedLoad = null;
+        if (transfer) {
+          const fullBase64 = transfer.parts.join('');
+          transfer.parts.length = 0;
+          await loadPdf(
+            fullBase64,
+            cmd.initialPage || transfer.initialPage || 1,
+            cmd.password
+          );
+        }
+        break;
+      }
       case 'password':
         if (activeBase64) {
           await loadPdf(activeBase64, cmd.initialPage || 1, cmd.password);
@@ -763,7 +780,11 @@ export function buildPdfViewerHtml(): string {
     } catch (_) {}
   });
 
-  loadScript(0);
+  if (document.readyState === 'complete') {
+    bootEngine();
+  } else {
+    window.addEventListener('load', bootEngine, { once: true });
+  }
 })();
 </script>
 </body>

@@ -97,7 +97,7 @@ export function BottomSheetModal({
                 hitSlop={10}
                 style={[styles.closeBtn, { backgroundColor: colors.surface }]}
               >
-                <MaterialCommunityIcons name="close" size={18} color={colors.muted} />
+                <MaterialCommunityIcons name="close" size={20} color={colors.muted} />
               </Pressable>
             </View>
             <ScrollView
@@ -188,9 +188,9 @@ const styles = StyleSheet.create({
   },
   subtitle: { marginTop: 2 },
   closeBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },

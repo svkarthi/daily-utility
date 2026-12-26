@@ -54,7 +54,7 @@ export default function DocumentDetailScreen() {
         <AppText bold size={16} color={colors.primaryDark}>
           Document not found
         </AppText>
-        <AppButton label="Back to Doc Scanner" onPress={() => navigation.goBack()} />
+        <AppButton label="Back to Doc Scanner" onPress={() => navigation.popTo('ScannerList')} />
       </View>
     );
   }
@@ -179,7 +179,7 @@ export default function DocumentDetailScreen() {
     setConfirmDeleteOpen(false);
     dispatch(deleteDocument(doc.id));
     showToast(`Deleted “${doc.title}”`, 'info');
-    navigation.goBack();
+    navigation.popTo('ScannerList');
   };
 
   return (
@@ -215,7 +215,12 @@ export default function DocumentDetailScreen() {
               </AppText>
             </View>
           </View>
-          <Pressable accessibilityRole="button" onPress={handleToggleFavorite} hitSlop={10}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={doc.isFavorite ? 'Remove favorite' : 'Add favorite'}
+            onPress={handleToggleFavorite}
+            hitSlop={10}
+          >
             <MaterialCommunityIcons
               name={doc.isFavorite ? 'star' : 'star-outline'}
               size={28}
@@ -284,6 +289,8 @@ export default function DocumentDetailScreen() {
             </View>
             <View style={styles.chipRow}>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Copy extracted text"
                 onPress={() => void handleCopyOcrText()}
                 style={[styles.copyPill, { backgroundColor: colors.primaryBg }]}
               >
@@ -293,6 +300,8 @@ export default function DocumentDetailScreen() {
                 </AppText>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Share extracted text"
                 onPress={() => void handleShareOcrText()}
                 style={[styles.copyPill, { backgroundColor: colors.surface }]}
               >
@@ -545,6 +554,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: 'rgba(255,255,255,0.1)',
   },
-  actionStack: { gap: spacing.sm },
   pressed: { opacity: 0.78 },
 });

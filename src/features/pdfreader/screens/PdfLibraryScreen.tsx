@@ -4,6 +4,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FlatList,
   Platform,
   Pressable,
   ScrollView,
@@ -15,6 +16,7 @@ import {
 import { BottomSheetModal, ConfirmSheet } from '@core/components/BottomSheetModal';
 import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { FloatingActionButton } from '@core/components/FloatingActionButton';
+import { ListLoadingState } from '@core/components/ListLoadingState';
 import { useToast } from '@core/components/ToastProvider';
 import {
   AppButton,
@@ -68,7 +70,10 @@ export default function PdfLibraryScreen() {
   const hideOnScroll = useHideOnScroll();
 
   const pdfs = useAppSelector((s) => s.pdfFiles.items);
+  const pdfsHydrated = useAppSelector((s) => s.pdfFiles.hydrated);
   const scannedDocs = useAppSelector((s) => s.documents.items);
+  const docsHydrated = useAppSelector((s) => s.documents.hydrated);
+  const hydrated = pdfsHydrated && docsHydrated;
   const [openingScanId, setOpeningScanId] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
@@ -287,18 +292,285 @@ export default function PdfLibraryScreen() {
     setSelecting(false);
   };
 
-  return (
-    <View style={[styles.flex, { backgroundColor: colors.bg }]}>
-      <ScrollView
-        {...hideOnScroll}
-        contentContainerStyle={[
-          styles.container,
-          { backgroundColor: colors.bg, paddingBottom: bottomInset + 84 },
+  const renderPdfItem = ({ item: pdf }: { item: SavedPdf }) => {
+    const cat = getPdfCategoryMeta(pdf.category);
+    const catBg = isDark ? cat.darkTintBg : cat.tintBg;
+    const progress = getReadingProgress(pdf);
+    const isSelected = selectedIds.includes(pdf.id);
+
+    if (viewMode === 'grid') {
+      return (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${pdf.title}`}
+          onPress={() => {
+            if (selecting) {
+              toggleSelectId(pdf.id);
+            } else {
+              navigation.navigate('PdfViewer', { pdfId: pdf.id });
+            }
+          }}
+          onLongPress={() => {
+            if (!selecting) {
+              setSelecting(true);
+              setSelectedIds([pdf.id]);
+            }
+          }}
+          style={({ pressed }) => [styles.pdfGridCell, pressed && styles.pressed]}
+        >
+          <Card
+            style={[
+              styles.pdfGridCard,
+              isSelected && { borderColor: colors.primary, borderWidth: 2 },
+            ]}
+          >
+            <View
+              style={[
+                styles.pdfGridCover,
+                { backgroundColor: isDark ? '#3B0F19' : '#FEF2F2' },
+              ]}
+            >
+              <MaterialCommunityIcons name="file-pdf-box" size={44} color="#DC2626" />
+              {selecting ? (
+                <View style={styles.pdfGridTopLeft}>
+                  <MaterialCommunityIcons
+                    name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                    size={20}
+                    color={isSelected ? colors.primary : colors.muted}
+                  />
+                </View>
+              ) : (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      pdf.isFavorite ? `Remove ${pdf.title} from favorites` : `Favorite ${pdf.title}`
+                    }
+                    hitSlop={8}
+                    onPress={() => {
+                      if (Platform.OS !== 'web') void Haptics.selectionAsync();
+                      dispatch(togglePdfFavorite(pdf.id));
+                    }}
+                    style={styles.pdfGridTopRight}
+                  >
+                    <MaterialCommunityIcons
+                      name={pdf.isFavorite ? 'star' : 'star-outline'}
+                      size={18}
+                      color={pdf.isFavorite ? '#F59E0B' : colors.muted}
+                    />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${pdf.title}`}
+                    hitSlop={8}
+                    onPress={() => setDeleteTarget(pdf)}
+                    style={styles.pdfGridTopLeft}
+                  >
+                    <MaterialCommunityIcons
+                      name="trash-can-outline"
+                      size={17}
+                      color={colors.danger}
+                    />
+                  </Pressable>
+                </>
+              )}
+            </View>
+            <View style={styles.pdfGridBody}>
+              <AppText bold size={14} color={colors.primaryDark} numberOfLines={2}>
+                {pdf.title}
+              </AppText>
+              <View style={styles.metaRow}>
+                <View style={[styles.catBadge, { backgroundColor: catBg }]}>
+                  <AppText size={10} bold color={cat.tint} numberOfLines={1}>
+                    {cat.label}
+                  </AppText>
+                </View>
+              </View>
+              {pdf.pageCount > 0 ? (
+                <View style={styles.progressWrap}>
+                  <View style={[styles.progressTrack, { backgroundColor: colors.surface }]}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        {
+                          width: `${progress}%`,
+                          backgroundColor: progress >= 100 ? '#10B981' : '#DC2626',
+                        },
+                      ]}
+                    />
+                  </View>
+                  <AppText size={10} semibold color={colors.muted}>
+                    p.{pdf.lastPage}/{pdf.pageCount}
+                  </AppText>
+                </View>
+              ) : null}
+            </View>
+          </Card>
+        </Pressable>
+      );
+    }
+
+    return (
+      <Card
+        style={[
+          styles.pdfCard,
+          styles.pdfListItem,
+          isSelected && { borderColor: colors.primary, borderWidth: 2 },
         ]}
-        keyboardShouldPersistTaps="handled"
       >
-      {pdfs.length > 0 ? (
-        <>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${pdf.title}`}
+          onPress={() => {
+            if (selecting) {
+              toggleSelectId(pdf.id);
+            } else {
+              navigation.navigate('PdfViewer', { pdfId: pdf.id });
+            }
+          }}
+          onLongPress={() => {
+            if (!selecting) {
+              setSelecting(true);
+              setSelectedIds([pdf.id]);
+            }
+          }}
+          style={styles.pdfRow}
+        >
+          {selecting ? (
+            <MaterialCommunityIcons
+              name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+              size={24}
+              color={isSelected ? colors.primary : colors.muted}
+            />
+          ) : null}
+          <IconBadge
+            icon="file-pdf-box"
+            color="#DC2626"
+            bg={isDark ? '#450A0A' : '#FEE2E2'}
+            size={44}
+          />
+          <View style={styles.flex}>
+            <View style={styles.titleRow}>
+              <AppText
+                bold
+                size={15}
+                color={colors.primaryDark}
+                numberOfLines={1}
+                style={styles.flex}
+              >
+                {pdf.title}
+              </AppText>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  pdf.isFavorite ? `Remove ${pdf.title} from favorites` : `Favorite ${pdf.title}`
+                }
+                hitSlop={10}
+                onPress={() => {
+                  if (Platform.OS !== 'web') void Haptics.selectionAsync();
+                  dispatch(togglePdfFavorite(pdf.id));
+                }}
+              >
+                <MaterialCommunityIcons
+                  name={pdf.isFavorite ? 'star' : 'star-outline'}
+                  size={20}
+                  color={pdf.isFavorite ? '#F59E0B' : colors.muted}
+                />
+              </Pressable>
+            </View>
+
+            <View style={styles.metaRow}>
+              <View style={[styles.catBadge, { backgroundColor: catBg }]}>
+                <AppText size={10} bold color={cat.tint}>
+                  {cat.label}
+                </AppText>
+              </View>
+              <AppText size={11} color={colors.muted}>
+                {formatFileSize(pdf.fileSizeBytes)} · {formatSavedDate(pdf.lastOpenedAt)}
+              </AppText>
+            </View>
+
+            {pdf.pageCount > 0 ? (
+              <View style={styles.progressWrap}>
+                <View style={[styles.progressTrack, { backgroundColor: colors.surface }]}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: `${progress}%`,
+                        backgroundColor: progress >= 100 ? '#10B981' : '#DC2626',
+                      },
+                    ]}
+                  />
+                </View>
+                <AppText size={10} semibold color={colors.muted}>
+                  p.{pdf.lastPage}/{pdf.pageCount}
+                </AppText>
+              </View>
+            ) : null}
+          </View>
+        </Pressable>
+
+        <View style={[styles.cardFooter, { borderTopColor: colors.border }]}>
+          <View style={styles.badgeGroup}>
+            {pdf.bookmarks.length > 0 ? (
+              <View style={[styles.miniPill, { backgroundColor: colors.surface }]}>
+                <MaterialCommunityIcons name="bookmark" size={12} color="#F59E0B" />
+                <AppText size={11} color={colors.muted}>
+                  {pdf.bookmarks.length}
+                </AppText>
+              </View>
+            ) : null}
+            {pdf.annotations.length > 0 ? (
+              <View style={[styles.miniPill, { backgroundColor: colors.surface }]}>
+                <MaterialCommunityIcons name="note-text-outline" size={12} color={colors.primary} />
+                <AppText size={11} color={colors.muted}>
+                  {pdf.annotations.length}
+                </AppText>
+              </View>
+            ) : null}
+          </View>
+          <View style={styles.iconActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Share ${pdf.title}`}
+              hitSlop={8}
+              onPress={() => void handleShare(pdf)}
+            >
+              <MaterialCommunityIcons name="share-variant-outline" size={18} color={colors.muted} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Print ${pdf.title}`}
+              hitSlop={8}
+              onPress={() => void handlePrint(pdf)}
+            >
+              <MaterialCommunityIcons name="printer-outline" size={18} color={colors.muted} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Edit ${pdf.title}`}
+              hitSlop={8}
+              onPress={() => openEditSheet(pdf)}
+            >
+              <MaterialCommunityIcons name="pencil-outline" size={18} color={colors.muted} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${pdf.title}`}
+              hitSlop={8}
+              onPress={() => setDeleteTarget(pdf)}
+            >
+              <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.danger} />
+            </Pressable>
+          </View>
+        </View>
+      </Card>
+    );
+  };
+
+  const listHeader = pdfs.length > 0 ? (
+    <View style={styles.headerBlock}>
           {/* Search Bar + Merge Action */}
           <View style={styles.topSearchRow}>
             <View
@@ -317,7 +589,12 @@ export default function PdfLibraryScreen() {
                 style={[styles.searchInput, { color: colors.text }]}
               />
               {query ? (
-                <Pressable onPress={() => setQuery('')} hitSlop={8}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear search"
+                  onPress={() => setQuery('')}
+                  hitSlop={8}
+                >
                   <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
                 </Pressable>
               ) : null}
@@ -437,312 +714,114 @@ export default function PdfLibraryScreen() {
               setSelectedIds([]);
             }}
           />
-        </>
-      ) : null}
+    </View>
+  ) : null;
 
-      {/* Empty State */}
-      {filteredPdfs.length === 0 && scannedDocs.length === 0 ? (
-        <Card style={styles.emptyCard}>
-          <MaterialCommunityIcons name="file-pdf-box" size={44} color="#DC2626" />
-          <AppText bold size={16} color={colors.primaryDark}>
-            {pdfs.length === 0 ? 'No PDFs yet' : 'No matching PDFs'}
-          </AppText>
-        </Card>
-      ) : filteredPdfs.length > 0 ? (
-        viewMode === 'grid' ? (
-          <View style={styles.pdfGrid}>
-            {filteredPdfs.map((pdf) => {
-              const cat = getPdfCategoryMeta(pdf.category);
-              const catBg = isDark ? cat.darkTintBg : cat.tintBg;
-              const progress = getReadingProgress(pdf);
-              const isSelected = selectedIds.includes(pdf.id);
-
-              return (
-                <Pressable
-                  key={pdf.id}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    if (selecting) {
-                      toggleSelectId(pdf.id);
-                    } else {
-                      navigation.navigate('PdfViewer', { pdfId: pdf.id });
-                    }
-                  }}
-                  onLongPress={() => {
-                    if (!selecting) {
-                      setSelecting(true);
-                      setSelectedIds([pdf.id]);
-                    }
-                  }}
-                  style={({ pressed }) => [styles.pdfGridCell, pressed && styles.pressed]}
-                >
-                  <Card
-                    style={[
-                      styles.pdfGridCard,
-                      isSelected && { borderColor: colors.primary, borderWidth: 2 },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.pdfGridCover,
-                        { backgroundColor: isDark ? '#3B0F19' : '#FEF2F2' },
-                      ]}
+  return (
+    <View style={[styles.flex, { backgroundColor: colors.bg }]}>
+      <FlatList
+        {...hideOnScroll}
+        key={`pdfs-${viewMode}`}
+        data={filteredPdfs}
+        keyExtractor={(item) => item.id}
+        renderItem={renderPdfItem}
+        numColumns={viewMode === 'grid' ? 2 : 1}
+        columnWrapperStyle={viewMode === 'grid' ? styles.pdfGridRow : undefined}
+        contentContainerStyle={[
+          styles.container,
+          { backgroundColor: colors.bg, paddingBottom: bottomInset + 84 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={listHeader ?? undefined}
+        ListFooterComponent={
+          hydrated && scannedDocs.length > 0 && !selecting ? (
+          <View style={styles.scansSection}>
+            <AppText size={12} bold color={colors.muted}>
+              FROM DOC SCANNER ({scannedDocs.length})
+            </AppText>
+            <View style={styles.listStack}>
+              {scannedDocs.map((doc) => {
+                const busy = openingScanId === doc.id;
+                return (
+                  <Card key={doc.id} style={styles.pdfCard}>
+                    <Pressable
+                      disabled={busy}
+                      onPress={() => void handleOpenScannedDoc(doc)}
+                      style={styles.pdfRow}
                     >
-                      <MaterialCommunityIcons name="file-pdf-box" size={44} color="#DC2626" />
-                      {selecting ? (
-                        <View style={styles.pdfGridTopLeft}>
-                          <MaterialCommunityIcons
-                            name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
-                            size={20}
-                            color={isSelected ? colors.primary : colors.muted}
-                          />
-                        </View>
-                      ) : (
-                        <>
-                          <Pressable
-                            hitSlop={8}
-                            onPress={() => {
-                              if (Platform.OS !== 'web') void Haptics.selectionAsync();
-                              dispatch(togglePdfFavorite(pdf.id));
-                            }}
-                            style={styles.pdfGridTopRight}
-                          >
-                            <MaterialCommunityIcons
-                              name={pdf.isFavorite ? 'star' : 'star-outline'}
-                              size={18}
-                              color={pdf.isFavorite ? '#F59E0B' : colors.muted}
-                            />
-                          </Pressable>
-                          <Pressable
-                            accessibilityLabel={`Delete ${pdf.title}`}
-                            hitSlop={8}
-                            onPress={() => setDeleteTarget(pdf)}
-                            style={styles.pdfGridTopLeft}
-                          >
-                            <MaterialCommunityIcons
-                              name="trash-can-outline"
-                              size={17}
-                              color={colors.danger}
-                            />
-                          </Pressable>
-                        </>
-                      )}
-                    </View>
-                    <View style={styles.pdfGridBody}>
-                      <AppText bold size={14} color={colors.primaryDark} numberOfLines={2}>
-                        {pdf.title}
-                      </AppText>
-                      <View style={styles.metaRow}>
-                        <View style={[styles.catBadge, { backgroundColor: catBg }]}>
-                          <AppText size={10} bold color={cat.tint} numberOfLines={1}>
-                            {cat.label}
-                          </AppText>
-                        </View>
+                      <IconBadge
+                        icon="file-document-outline"
+                        color="#0F766E"
+                        bg={isDark ? '#123A38' : '#CCFBF1'}
+                        size={40}
+                      />
+                      <View style={styles.flex}>
+                        <AppText bold size={14} color={colors.primaryDark} numberOfLines={1}>
+                          {doc.title}
+                        </AppText>
+                        <AppText size={11} color={colors.muted}>
+                          {busy
+                            ? 'Opening as PDF...'
+                            : `${doc.pages.length} ${doc.pages.length === 1 ? 'page' : 'pages'} · Doc Scanner`}
+                        </AppText>
                       </View>
-                      {pdf.pageCount > 0 ? (
-                        <View style={styles.progressWrap}>
-                          <View style={[styles.progressTrack, { backgroundColor: colors.surface }]}>
-                            <View
-                              style={[
-                                styles.progressFill,
-                                {
-                                  width: `${progress}%`,
-                                  backgroundColor: progress >= 100 ? '#10B981' : '#DC2626',
-                                },
-                              ]}
-                            />
-                          </View>
-                          <AppText size={10} semibold color={colors.muted}>
-                            p.{pdf.lastPage}/{pdf.pageCount}
-                          </AppText>
-                        </View>
-                      ) : null}
-                    </View>
+                      <MaterialCommunityIcons
+                        name="chevron-right"
+                        size={20}
+                        color={colors.muted}
+                      />
+                    </Pressable>
                   </Card>
-                </Pressable>
-              );
-            })}
+                );
+              })}
+            </View>
           </View>
-        ) : (
-        <View style={styles.listStack}>
-          {filteredPdfs.map((pdf) => {
-            const cat = getPdfCategoryMeta(pdf.category);
-            const catBg = isDark ? cat.darkTintBg : cat.tintBg;
-            const progress = getReadingProgress(pdf);
-
-            const isSelected = selectedIds.includes(pdf.id);
-
-            return (
-              <Card
-                key={pdf.id}
-                style={[
-                  styles.pdfCard,
-                  isSelected && { borderColor: colors.primary, borderWidth: 2 },
-                ]}
-              >
+          ) : undefined
+        }
+        ListEmptyComponent={
+          !hydrated ? (
+            <ListLoadingState />
+          ) : filteredPdfs.length === 0 && scannedDocs.length === 0 ? (
+            <Card style={styles.emptyCard}>
+              <IconBadge
+                icon={pdfs.length === 0 ? 'file-pdf-box' : 'file-search-outline'}
+                color="#DC2626"
+                bg={isDark ? '#450A0A' : '#FEE2E2'}
+                size={58}
+              />
+              <AppText bold size={17} color={colors.primaryDark} style={styles.centered}>
+                {pdfs.length === 0 ? 'No PDFs yet' : 'No matching PDFs'}
+              </AppText>
+              <AppText size={13} color={colors.muted} style={styles.centered}>
+                {pdfs.length === 0
+                  ? 'Import PDFs from your device to read, search, annotate and sign them offline.'
+                  : 'Try another title, category or filter.'}
+              </AppText>
+              {pdfs.length === 0 ? (
                 <Pressable
-                  onPress={() => {
-                    if (selecting) {
-                      toggleSelectId(pdf.id);
-                    } else {
-                      navigation.navigate('PdfViewer', { pdfId: pdf.id });
-                    }
-                  }}
-                  onLongPress={() => {
-                    if (!selecting) {
-                      setSelecting(true);
-                      setSelectedIds([pdf.id]);
-                    }
-                  }}
-                  style={styles.pdfRow}
+                  accessibilityRole="button"
+                  disabled={importing}
+                  onPress={() => void handleImport()}
+                  style={({ pressed }) => [
+                    styles.emptyCta,
+                    { backgroundColor: colors.primaryBg },
+                    pressed && styles.pressed,
+                  ]}
                 >
-                  {selecting ? (
-                    <MaterialCommunityIcons
-                      name={isSelected ? 'checkbox-marked' : 'checkbox-blank-outline'}
-                      size={24}
-                      color={isSelected ? colors.primary : colors.muted}
-                    />
-                  ) : null}
-                  <IconBadge icon="file-pdf-box" color="#DC2626" bg={isDark ? '#450A0A' : '#FEE2E2'} size={44} />
-                  <View style={styles.flex}>
-                    <View style={styles.titleRow}>
-                      <AppText bold size={15} color={colors.primaryDark} numberOfLines={1} style={styles.flex}>
-                        {pdf.title}
-                      </AppText>
-                      <Pressable
-                        hitSlop={10}
-                        onPress={() => {
-                          if (Platform.OS !== 'web') void Haptics.selectionAsync();
-                          dispatch(togglePdfFavorite(pdf.id));
-                        }}
-                      >
-                        <MaterialCommunityIcons
-                          name={pdf.isFavorite ? 'star' : 'star-outline'}
-                          size={20}
-                          color={pdf.isFavorite ? '#F59E0B' : colors.muted}
-                        />
-                      </Pressable>
-                    </View>
-
-                    <View style={styles.metaRow}>
-                      <View style={[styles.catBadge, { backgroundColor: catBg }]}>
-                        <AppText size={10} bold color={cat.tint}>
-                          {cat.label}
-                        </AppText>
-                      </View>
-                      <AppText size={11} color={colors.muted}>
-                        {formatFileSize(pdf.fileSizeBytes)} · {formatSavedDate(pdf.lastOpenedAt)}
-                      </AppText>
-                    </View>
-
-                    {/* Reading Progress Bar */}
-                    {pdf.pageCount > 0 ? (
-                      <View style={styles.progressWrap}>
-                        <View style={[styles.progressTrack, { backgroundColor: colors.surface }]}>
-                          <View
-                            style={[
-                              styles.progressFill,
-                              {
-                                width: `${progress}%`,
-                                backgroundColor: progress >= 100 ? '#10B981' : '#DC2626',
-                              },
-                            ]}
-                          />
-                        </View>
-                        <AppText size={10} semibold color={colors.muted}>
-                          p.{pdf.lastPage}/{pdf.pageCount}
-                        </AppText>
-                      </View>
-                    ) : null}
-                  </View>
+                  <MaterialCommunityIcons
+                    name="file-pdf-box"
+                    size={16}
+                    color={colors.primary}
+                  />
+                  <AppText size={13} bold color={colors.primary}>
+                    {importing ? 'Importing...' : 'Import PDF'}
+                  </AppText>
                 </Pressable>
-
-                {/* Card Quick Actions */}
-                <View style={[styles.cardFooter, { borderTopColor: colors.border }]}>
-                  <View style={styles.badgeGroup}>
-                    {pdf.bookmarks.length > 0 ? (
-                      <View style={[styles.miniPill, { backgroundColor: colors.surface }]}>
-                        <MaterialCommunityIcons name="bookmark" size={12} color="#F59E0B" />
-                        <AppText size={11} color={colors.muted}>
-                          {pdf.bookmarks.length}
-                        </AppText>
-                      </View>
-                    ) : null}
-                    {pdf.annotations.length > 0 ? (
-                      <View style={[styles.miniPill, { backgroundColor: colors.surface }]}>
-                        <MaterialCommunityIcons name="note-text-outline" size={12} color={colors.primary} />
-                        <AppText size={11} color={colors.muted}>
-                          {pdf.annotations.length}
-                        </AppText>
-                      </View>
-                    ) : null}
-                  </View>
-                  <View style={styles.iconActions}>
-                    <Pressable hitSlop={8} onPress={() => void handleShare(pdf)}>
-                      <MaterialCommunityIcons name="share-variant-outline" size={18} color={colors.muted} />
-                    </Pressable>
-                    <Pressable hitSlop={8} onPress={() => void handlePrint(pdf)}>
-                      <MaterialCommunityIcons name="printer-outline" size={18} color={colors.muted} />
-                    </Pressable>
-                    <Pressable hitSlop={8} onPress={() => openEditSheet(pdf)}>
-                      <MaterialCommunityIcons name="pencil-outline" size={18} color={colors.muted} />
-                    </Pressable>
-                    <Pressable hitSlop={8} onPress={() => setDeleteTarget(pdf)}>
-                      <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.danger} />
-                    </Pressable>
-                  </View>
-                </View>
-              </Card>
-            );
-          })}
-        </View>
-        )
-      ) : null}
-
-      {/* Direct access to saved Doc Scanner scans */}
-      {scannedDocs.length > 0 && !selecting ? (
-        <View style={styles.scansSection}>
-          <AppText size={12} bold color={colors.muted}>
-            FROM DOC SCANNER ({scannedDocs.length})
-          </AppText>
-          <View style={styles.listStack}>
-            {scannedDocs.map((doc) => {
-              const busy = openingScanId === doc.id;
-              return (
-                <Card key={doc.id} style={styles.pdfCard}>
-                  <Pressable
-                    disabled={busy}
-                    onPress={() => void handleOpenScannedDoc(doc)}
-                    style={styles.pdfRow}
-                  >
-                    <IconBadge
-                      icon="file-document-outline"
-                      color="#0F766E"
-                      bg={isDark ? '#123A38' : '#CCFBF1'}
-                      size={40}
-                    />
-                    <View style={styles.flex}>
-                      <AppText bold size={14} color={colors.primaryDark} numberOfLines={1}>
-                        {doc.title}
-                      </AppText>
-                      <AppText size={11} color={colors.muted}>
-                        {busy
-                          ? 'Opening as PDF...'
-                          : `${doc.pages.length} ${doc.pages.length === 1 ? 'page' : 'pages'} · Doc Scanner`}
-                      </AppText>
-                    </View>
-                    <MaterialCommunityIcons
-                      name="chevron-right"
-                      size={20}
-                      color={colors.muted}
-                    />
-                  </Pressable>
-                </Card>
-              );
-            })}
-          </View>
-        </View>
-      ) : null}
+              ) : null}
+            </Card>
+          ) : undefined
+        }
+      />
 
       {/* Merge PDFs Sheet */}
       <BottomSheetModal
@@ -876,7 +955,6 @@ export default function PdfLibraryScreen() {
         onCancel={() => setBulkDeleteIds(null)}
         onConfirm={handleConfirmBulkDelete}
       />
-      </ScrollView>
 
       {!selecting ? (
         <FloatingActionButton
@@ -892,20 +970,19 @@ export default function PdfLibraryScreen() {
 
 const styles = StyleSheet.create({
   viewToggleBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pdfGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginHorizontal: -spacing.xs,
+  pdfGridRow: {
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
   },
   pdfGridCell: {
-    width: '50%',
-    padding: spacing.xs,
+    flex: 1,
+    maxWidth: '50%',
   },
   pdfGridCard: {
     flex: 1,
@@ -935,7 +1012,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   pressed: { opacity: 0.85 },
-  container: { padding: spacing.md, gap: spacing.md, flexGrow: 1 },
+  container: { padding: spacing.md, flexGrow: 1 },
+  headerBlock: { gap: spacing.sm + 2, marginBottom: spacing.md },
   flex: { flex: 1 },
   hero: {
     borderRadius: radius.lg,
@@ -965,7 +1043,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: 12,
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 4,
   },
   searchInput: { flex: 1, fontSize: 14 },
   chipStrip: { gap: spacing.xs + 2, paddingVertical: 2 },
@@ -985,11 +1064,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm + 2,
     paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.md,
   },
-  centered: { textAlign: 'center' },
+  centered: { textAlign: 'center', maxWidth: 320, lineHeight: 20 },
+  emptyCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radius.pill,
+    marginTop: 4,
+  },
   listStack: { gap: spacing.sm + 2 },
-  scansSection: { gap: spacing.sm, marginTop: spacing.xs },
+  scansSection: { gap: spacing.sm, marginTop: spacing.md },
   pdfCard: { padding: spacing.sm + 4, gap: spacing.xs + 4 },
+  pdfListItem: { marginBottom: spacing.sm + 2 },
   pdfRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm + 2 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   metaRow: {

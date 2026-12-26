@@ -90,7 +90,7 @@ export default function PagePreviewImage({
         <Image
           source={{ uri }}
           resizeMode="contain"
-          resizeMethod="scale"
+          resizeMethod="resize"
           style={[
             styles.image,
             unrotatedBox,

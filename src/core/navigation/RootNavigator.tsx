@@ -9,7 +9,7 @@ import {
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Linking from 'expo-linking';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import PdfReaderNavigator from '../../features/pdfreader/navigation/PdfReaderNavigator';
@@ -17,6 +17,7 @@ import PlacesNavigator from '../../features/places/navigation/PlacesNavigator';
 import ScannerNavigator from '../../features/scanner/navigation/ScannerNavigator';
 import SnapsNavigator from '../../features/snaps/navigation/SnapsNavigator';
 import { FloatingTabBar, type FloatingTabKey } from '../components/FloatingTabBar';
+import { ToastProvider } from '../components/ToastProvider';
 import HomeScreen from '../screens/HomeScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import { useTheme } from '../theme';
@@ -78,7 +79,7 @@ const linking: LinkingOptions<RootStackParamList> = {
 /** Add a new sub-app by registering its navigator here and its plugin in `src/features/registry.ts`. */
 function RootNavigatorInner() {
   const { colors, isDark } = useTheme();
-  const { setChromeVisible } = useChromeVisibility();
+  const { setChromeVisible, setDockVisible } = useChromeVisibility();
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
   const [activeLeafRoute, setActiveLeafRoute] = useState<string>('Home');
 
@@ -91,6 +92,11 @@ function RootNavigatorInner() {
   }, [navigationRef, setChromeVisible]);
 
   const activeTab = LEAF_ROUTE_TO_TAB[activeLeafRoute] ?? null;
+
+  useEffect(() => {
+    setDockVisible(Boolean(activeTab));
+    return () => setDockVisible(false);
+  }, [activeTab, setDockVisible]);
 
   const handleSelectTab = useCallback(
     (tab: FloatingTabKey) => {
@@ -196,7 +202,9 @@ function RootNavigatorInner() {
 export default function RootNavigator() {
   return (
     <ChromeVisibilityProvider>
-      <RootNavigatorInner />
+      <ToastProvider>
+        <RootNavigatorInner />
+      </ToastProvider>
     </ChromeVisibilityProvider>
   );
 }

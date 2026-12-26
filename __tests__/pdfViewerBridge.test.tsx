@@ -113,3 +113,32 @@ it('includes pinch, double-tap, and desktop wheel zoom handlers in the viewer HT
   expect(html).toContain("post({ type: 'zoomChanged', scale: zoomScale })");
   expect(html).toContain('event.ctrlKey');
 });
+
+it('streams large PDFs to the viewer in chunks instead of one giant injected script', async () => {
+  const chunkSize = 256 * 1024;
+  const large = 'a'.repeat(chunkSize * 2 + 7);
+  await render(
+    <PdfJsCanvasViewer base64={large} initialPage={2} theme="light" viewMode="continuous" zoom={1} />,
+  );
+  await receive({ type: 'engineReady' });
+  const commands = sentCommands();
+  expect(commands.slice(0, 3)).toEqual([
+    { type: 'theme', theme: 'light' },
+    { type: 'viewMode', mode: 'continuous' },
+    { type: 'loadBegin', totalLength: large.length, initialPage: 2 },
+  ]);
+  const chunkCommands = commands.filter((cmd) => cmd.type === 'loadChunk');
+  expect(chunkCommands.length).toBe(3);
+  expect(chunkCommands.map((cmd) => cmd.chunk).join('')).toBe(large);
+  expect(commands.at(-1)).toEqual({ type: 'loadEnd', initialPage: 2 });
+});
+
+it('bundles the PDF.js engine and worker inline with no CDN dependency', () => {
+  const html = buildPdfViewerHtml();
+  expect(html).not.toContain('cdnjs.cloudflare.com');
+  expect(html).not.toContain('cdn.jsdelivr.net');
+  expect(html).toContain('window.pdfjsLib');
+  expect(html).toContain('window.__PDFJS_WORKER_SOURCE__');
+  expect(html).toContain('function bootEngine');
+  expect(html).toContain("case 'loadChunk'");
+});

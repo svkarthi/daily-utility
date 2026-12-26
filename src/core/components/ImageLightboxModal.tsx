@@ -118,7 +118,7 @@ export function ImageLightboxModal({
         <Image
           source={{ uri: item.uri }}
           resizeMode="contain"
-          resizeMethod="scale"
+          resizeMethod="resize"
           style={[
             box,
             rotation ? { transform: [{ rotate: `${rotation}deg` }] } : undefined,

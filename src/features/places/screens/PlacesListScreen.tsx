@@ -17,6 +17,7 @@ import {
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { FloatingActionButton } from '@core/components/FloatingActionButton';
+import { ListLoadingState } from '@core/components/ListLoadingState';
 import { useToast } from '@core/components/ToastProvider';
 import { AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useHideOnScroll } from '@core/navigation/ChromeVisibilityContext';
@@ -59,6 +60,7 @@ export default function PlacesListScreen() {
   const hideOnScroll = useHideOnScroll();
 
   const places = useAppSelector((s) => s.places.items);
+  const hydrated = useAppSelector((s) => s.places.hydrated);
   const mapApp = useAppSelector((s) => s.settings.mapApp);
 
   const [search, setSearch] = useState('');
@@ -316,7 +318,12 @@ export default function PlacesListScreen() {
                     returnKeyType="search"
                   />
                   {search.length > 0 ? (
-                    <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Clear search"
+                      onPress={() => setSearch('')}
+                      hitSlop={8}
+                    >
                       <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
                     </Pressable>
                   ) : null}
@@ -407,17 +414,42 @@ export default function PlacesListScreen() {
           ) : undefined
         }
         ListEmptyComponent={
-          <Card style={styles.emptyCard}>
-            <IconBadge
-              icon={places.length === 0 ? 'map-marker-plus-outline' : 'map-search-outline'}
-              color={colors.primary}
-              bg={colors.primaryBg}
-              size={58}
-            />
-            <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
-              {places.length === 0 ? 'No saved places yet' : 'No matching places'}
-            </AppText>
-          </Card>
+          !hydrated ? (
+            <ListLoadingState />
+          ) : (
+            <Card style={styles.emptyCard}>
+              <IconBadge
+                icon={places.length === 0 ? 'map-marker-plus-outline' : 'map-search-outline'}
+                color={colors.primary}
+                bg={colors.primaryBg}
+                size={58}
+              />
+              <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
+                {places.length === 0 ? 'No saved places yet' : 'No matching places'}
+              </AppText>
+              <AppText size={13} color={colors.muted} style={styles.centerText}>
+                {places.length === 0
+                  ? 'Pin gates, parking spots and addresses. Saved places stay on this device.'
+                  : 'Try a different name, address or category.'}
+              </AppText>
+              {places.length === 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => navigation.navigate('SavePlace', {})}
+                  style={({ pressed }) => [
+                    styles.emptyCta,
+                    { backgroundColor: colors.primaryBg },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons name="crosshairs-gps" size={16} color={colors.primary} />
+                  <AppText size={13} bold color={colors.primary}>
+                    Pin your first place
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </Card>
+          )
         }
       />
 
@@ -457,7 +489,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: 12,
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 4,
   },
   searchInput: {
     flex: 1,
@@ -522,6 +555,15 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   centerText: { textAlign: 'center', maxWidth: 320, lineHeight: 20 },
+  emptyCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radius.pill,
+    marginTop: 4,
+  },
   emptyBtn: { marginTop: spacing.sm },
   pressed: { opacity: 0.85 },
 });

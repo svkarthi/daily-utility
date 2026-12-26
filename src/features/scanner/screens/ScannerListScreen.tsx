@@ -17,6 +17,7 @@ import {
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { FloatingActionButton } from '@core/components/FloatingActionButton';
+import { ListLoadingState } from '@core/components/ListLoadingState';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useHideOnScroll } from '@core/navigation/ChromeVisibilityContext';
@@ -46,6 +47,7 @@ export default function ScannerListScreen() {
   const hideOnScroll = useHideOnScroll();
 
   const docs = useAppSelector((s) => s.documents.items);
+  const hydrated = useAppSelector((s) => s.documents.hydrated);
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -173,31 +175,17 @@ export default function ScannerListScreen() {
                     color={isSelected ? '#A78BFA' : '#FFFFFF'}
                   />
                 </View>
-              ) : (
-                <>
-                  <Pressable
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() => handleToggleFavorite(item)}
-                    style={styles.gridTopRightBadge}
-                  >
-                    <MaterialCommunityIcons
-                      name={item.isFavorite ? 'star' : 'star-outline'}
-                      size={17}
-                      color={item.isFavorite ? '#FBBF24' : '#FFFFFF'}
-                    />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete ${item.title}`}
-                    hitSlop={8}
-                    onPress={() => setConfirmDeleteIds([item.id])}
-                    style={styles.gridTopLeftBadge}
-                  >
-                    <MaterialCommunityIcons name="trash-can-outline" size={15} color="#FFFFFF" />
-                  </Pressable>
-                </>
-              )}
+              ) : item.isFavorite ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${item.title} from favorites`}
+                  hitSlop={7}
+                  onPress={() => handleToggleFavorite(item)}
+                  style={styles.gridTopRightBadge}
+                >
+                  <MaterialCommunityIcons name="star" size={17} color="#FBBF24" />
+                </Pressable>
+              ) : null}
             </View>
             <View style={styles.gridBody}>
               <AppText bold size={14} color={colors.primaryDark} numberOfLines={1}>
@@ -372,7 +360,12 @@ export default function ScannerListScreen() {
                       returnKeyType="search"
                     />
                     {search.length > 0 ? (
-                      <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Clear search"
+                        onPress={() => setSearch('')}
+                        hitSlop={8}
+                      >
                         <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
                       </Pressable>
                     ) : null}
@@ -463,17 +456,50 @@ export default function ScannerListScreen() {
           </View>
         }
         ListEmptyComponent={
-          <Card style={styles.emptyCard}>
-            <IconBadge
-              icon={docs.length === 0 ? 'file-document-plus-outline' : 'file-search-outline'}
-              color="#0F766E"
-              bg={isDark ? '#123A38' : '#CCFBF1'}
-              size={58}
-            />
-            <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
-              {docs.length === 0 ? 'No scans yet' : 'No matching scans'}
-            </AppText>
-          </Card>
+          !hydrated ? (
+            <ListLoadingState />
+          ) : (
+            <Card style={styles.emptyCard}>
+              <IconBadge
+                icon={docs.length === 0 ? 'file-document-plus-outline' : 'file-search-outline'}
+                color="#0F766E"
+                bg={isDark ? '#123A38' : '#CCFBF1'}
+                size={58}
+              />
+              <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
+                {docs.length === 0 ? 'No scans yet' : 'No matching scans'}
+              </AppText>
+              <AppText size={13} color={colors.muted} style={styles.centerText}>
+                {docs.length === 0
+                  ? 'Scan a paper with the camera or import pages from Gallery, then export as PDF.'
+                  : 'Try a different title or category filter.'}
+              </AppText>
+              {docs.length === 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    navigation.navigate('ScanEditor', {
+                      initialSource: Platform.OS === 'web' ? 'library' : 'camera',
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.emptyCta,
+                    { backgroundColor: colors.primaryBg },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={Platform.OS === 'web' ? 'file-image-plus-outline' : 'camera-document'}
+                    size={16}
+                    color={colors.primary}
+                  />
+                  <AppText size={13} bold color={colors.primary}>
+                    {Platform.OS === 'web' ? 'Import pages' : 'Scan a document'}
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </Card>
+          )
         }
       />
 
@@ -549,9 +575,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   viewToggleBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -591,9 +617,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 8,
     right: 8,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: 'rgba(15, 23, 42, 0.6)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -673,6 +699,15 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   centerText: { textAlign: 'center', maxWidth: 320, lineHeight: 20 },
+  emptyCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radius.pill,
+    marginTop: 4,
+  },
   emptyBtn: { marginTop: spacing.sm },
   pressed: { opacity: 0.85 },
 });

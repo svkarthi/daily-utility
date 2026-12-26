@@ -18,6 +18,7 @@ import {
 import { ConfirmSheet } from '@core/components/BottomSheetModal';
 import { BulkSelectBar } from '@core/components/BulkSelectBar';
 import { FloatingActionButton } from '@core/components/FloatingActionButton';
+import { ListLoadingState } from '@core/components/ListLoadingState';
 import { useToast } from '@core/components/ToastProvider';
 import { AppText, Card, Chip, IconBadge, useBottomInset } from '@core/components/ui';
 import { useHideOnScroll } from '@core/navigation/ChromeVisibilityContext';
@@ -45,6 +46,7 @@ export default function SnapsGridScreen() {
 
   const numColumns = width >= 960 ? 4 : width >= 640 ? 3 : 2;
   const snaps = useAppSelector((s) => s.snaps.items);
+  const hydrated = useAppSelector((s) => s.snaps.hydrated);
 
   const [search, setSearch] = useState('');
   const [collectionFilter, setCollectionFilter] = useState<string>('all');
@@ -262,31 +264,17 @@ export default function SnapsGridScreen() {
                   color={isSelected ? '#A78BFA' : '#FFFFFF'}
                 />
               </View>
-            ) : (
-              <>
-                <Pressable
-                  accessibilityRole="button"
-                  hitSlop={8}
-                  onPress={() => handleToggleFavorite(item)}
-                  style={styles.favBadge}
-                >
-                  <MaterialCommunityIcons
-                    name={item.isFavorite ? 'star' : 'star-outline'}
-                    size={18}
-                    color={item.isFavorite ? '#FBBF24' : '#FFFFFF'}
-                  />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${item.title}`}
-                  hitSlop={8}
-                  onPress={() => setConfirmDeleteIds([item.id])}
-                  style={styles.deleteBadge}
-                >
-                  <MaterialCommunityIcons name="trash-can-outline" size={14} color="#FCA5A5" />
-                </Pressable>
-              </>
-            )}
+            ) : item.isFavorite ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${item.title} from favorites`}
+                hitSlop={7}
+                onPress={() => handleToggleFavorite(item)}
+                style={styles.favBadge}
+              >
+                <MaterialCommunityIcons name="star" size={17} color="#FBBF24" />
+              </Pressable>
+            ) : null}
 
             {item.ocrText ? (
               <View style={styles.ocrPill}>
@@ -412,7 +400,12 @@ export default function SnapsGridScreen() {
                       returnKeyType="search"
                     />
                     {search.length > 0 ? (
-                      <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Clear search"
+                        onPress={() => setSearch('')}
+                        hitSlop={8}
+                      >
                         <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
                       </Pressable>
                     ) : null}
@@ -519,33 +512,50 @@ export default function SnapsGridScreen() {
           </View>
         }
         ListEmptyComponent={
-          <Card style={styles.emptyCard}>
-            <IconBadge
-              icon={snaps.length === 0 ? 'image-multiple-outline' : 'image-search-outline'}
-              color="#7C3AED"
-              bg={isDark ? '#322059' : '#EDE9FE'}
-              size={58}
-            />
-            <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
-              {snaps.length === 0 ? 'No snaps yet' : 'No matching snaps'}
-            </AppText>
-            {snaps.length === 0 && Platform.OS !== 'web' ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => navigation.navigate('SaveSnap', { initialSource: 'camera' })}
-                style={({ pressed }) => [
-                  styles.emptyCameraPill,
-                  { backgroundColor: colors.primaryBg },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <MaterialCommunityIcons name="camera-outline" size={16} color={colors.primary} />
-                <AppText size={13} bold color={colors.primary}>
-                  Camera
-                </AppText>
-              </Pressable>
-            ) : null}
-          </Card>
+          !hydrated ? (
+            <ListLoadingState />
+          ) : (
+            <Card style={styles.emptyCard}>
+              <IconBadge
+                icon={snaps.length === 0 ? 'image-multiple-outline' : 'image-search-outline'}
+                color="#7C3AED"
+                bg={isDark ? '#322059' : '#EDE9FE'}
+                size={58}
+              />
+              <AppText bold size={17} color={colors.primaryDark} style={styles.centerText}>
+                {snaps.length === 0 ? 'No snaps yet' : 'No matching snaps'}
+              </AppText>
+              <AppText size={13} color={colors.muted} style={styles.centerText}>
+                {snaps.length === 0
+                  ? 'Save screenshots and photos with searchable text, tags and collections.'
+                  : 'Try a different title, collection or tag.'}
+              </AppText>
+              {snaps.length === 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    navigation.navigate('SaveSnap', {
+                      initialSource: Platform.OS === 'web' ? 'library' : 'camera',
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.emptyCameraPill,
+                    { backgroundColor: colors.primaryBg },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={Platform.OS === 'web' ? 'image-plus-outline' : 'camera-outline'}
+                    size={16}
+                    color={colors.primary}
+                  />
+                  <AppText size={13} bold color={colors.primary}>
+                    {Platform.OS === 'web' ? 'Add photos' : 'Camera'}
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </Card>
+          )
         }
       />
 
@@ -576,9 +586,9 @@ export default function SnapsGridScreen() {
 
 const styles = StyleSheet.create({
   viewToggleBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -632,7 +642,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: 12,
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 4,
   },
   searchInput: { flex: 1, fontSize: 14 },
   filterRow: { flexDirection: 'row', gap: spacing.xs + 2, paddingVertical: 2 },
@@ -652,20 +663,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 8,
     right: 8,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(15, 23, 42, 0.58)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deleteBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: 'rgba(15, 23, 42, 0.58)',
     alignItems: 'center',
     justifyContent: 'center',

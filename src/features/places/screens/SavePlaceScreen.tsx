@@ -179,13 +179,13 @@ export default function SavePlaceScreen() {
       showToast(`Saved “${name.trim()}”`, 'success');
     }
 
-    navigation.goBack();
+    navigation.popTo('PlacesList');
   };
 
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: colors.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         style={styles.flex}
@@ -367,7 +367,7 @@ export default function SavePlaceScreen() {
         {photoUri ? (
           <View style={styles.photoStage}>
             <ZoomablePreview label="Open landmark photo to zoom" onOpen={setPhotoZoom}>
-              <Image source={{ uri: photoUri }} resizeMethod="scale" style={styles.photoPreview} />
+              <Image source={{ uri: photoUri }} resizeMethod="resize" style={styles.photoPreview} />
             </ZoomablePreview>
             <Pressable
               accessibilityRole="button"
@@ -564,7 +564,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     paddingHorizontal: 14,
-    height: 46,
+    paddingVertical: 9,
+    minHeight: 46,
   },
   titleInput: { flex: 1, fontSize: 15, fontWeight: '600' },
   gpsCard: { gap: spacing.sm },

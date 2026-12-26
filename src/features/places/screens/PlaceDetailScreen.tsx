@@ -45,7 +45,7 @@ export default function PlaceDetailScreen() {
         <AppText bold size={16} color={colors.primaryDark}>
           Place not found
         </AppText>
-        <AppButton label="Back to Saved Places" onPress={() => navigation.goBack()} />
+        <AppButton label="Back to Saved Places" onPress={() => navigation.popTo('PlacesList')} />
       </View>
     );
   }
@@ -76,7 +76,7 @@ export default function PlaceDetailScreen() {
     setConfirmDeleteOpen(false);
     dispatch(deletePlace(place.id));
     showToast(`Deleted “${place.name}”`, 'info');
-    navigation.goBack();
+    navigation.popTo('PlacesList');
   };
 
   return (
@@ -88,7 +88,7 @@ export default function PlaceDetailScreen() {
     >
       {place.photoUri ? (
         <ZoomablePreview label="Open landmark photo to zoom" onOpen={setLightboxZoom}>
-          <Image source={{ uri: place.photoUri }} resizeMethod="scale" style={styles.heroPhoto} />
+          <Image source={{ uri: place.photoUri }} resizeMethod="resize" style={styles.heroPhoto} />
         </ZoomablePreview>
       ) : null}
 
@@ -298,7 +298,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: radius.sm,
   },
-  actionStack: { gap: spacing.sm },
   shareRow: { flexDirection: 'row', gap: spacing.sm },
   pressed: { opacity: 0.75 },
 });

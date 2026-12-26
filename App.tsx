@@ -11,7 +11,6 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 import { PersistGate } from 'redux-persist/integration/react';
 
-import { ToastProvider } from './src/core/components/ToastProvider';
 import { ErrorBoundary } from './src/core/monitoring/ErrorBoundary';
 import { initMonitoring } from './src/core/monitoring/sentry';
 import RootNavigator from './src/core/navigation/RootNavigator';
@@ -69,12 +68,10 @@ function AppShell() {
         }
       >
         <SafeAreaProvider>
-          <ToastProvider>
-            <AppLockGate>
-              <RootNavigator />
-            </AppLockGate>
-            <StatusBar style="light" />
-          </ToastProvider>
+          <AppLockGate>
+            <RootNavigator />
+          </AppLockGate>
+          <StatusBar style="light" />
         </SafeAreaProvider>
       </View>
     </GestureHandlerRootView>

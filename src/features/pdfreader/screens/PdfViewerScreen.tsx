@@ -393,7 +393,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
         <AppText size={13} color={colors.muted} style={styles.centered}>
           {loadError}
         </AppText>
-        <AppButton label="Back to PDF Library" onPress={() => navigation.goBack()} />
+        <AppButton label="Back to PDF Library" onPress={() => navigation.popTo('PdfLibrary')} />
       </View>
     );
   }

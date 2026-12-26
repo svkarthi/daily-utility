@@ -20,6 +20,7 @@ import {
   runUniversalSearch,
   SUB_APPS,
 } from '../../features/registry';
+import { ListLoadingState } from '../components/ListLoadingState';
 import {
   AppText,
   Card,
@@ -104,6 +105,8 @@ export default function HomeScreen() {
   const snaps = useAppSelector((s) => s.snaps);
   const pdfFiles = useAppSelector((s) => s.pdfFiles);
   const settings = useAppSelector((s) => s.settings);
+  const hydrated =
+    places.hydrated && documents.hydrated && snaps.hydrated && pdfFiles.hydrated;
   const rootState = useMemo(
     () => ({ settings, places, documents, snaps, pdfFiles }),
     [settings, places, documents, snaps, pdfFiles],
@@ -170,7 +173,12 @@ export default function HomeScreen() {
             returnKeyType="search"
           />
           {isSearching ? (
-            <Pressable onPress={() => setQuery('')} hitSlop={8}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              onPress={() => setQuery('')}
+              hitSlop={8}
+            >
               <MaterialCommunityIcons name="close-circle" size={18} color={colors.muted} />
             </Pressable>
           ) : null}
@@ -352,6 +360,8 @@ export default function HomeScreen() {
                     );
                   })}
                 </Card>
+              ) : !hydrated ? (
+                <ListLoadingState rows={2} />
               ) : (
                 <Card style={styles.emptyRecent}>
                   <IconBadge

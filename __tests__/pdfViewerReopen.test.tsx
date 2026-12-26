@@ -19,7 +19,7 @@ const mockSavedPdf = {
 } as unknown as SavedPdf;
 const mockState = { pdfFiles: { items: [mockSavedPdf] }, settings: { savedSignatureSvg: null as string | null } };
 let mockParams: PdfReaderStackParamList['PdfViewer'];
-const mockNavigation = { setOptions: jest.fn(), replace: jest.fn(), goBack: jest.fn() };
+const mockNavigation = { setOptions: jest.fn(), replace: jest.fn(), goBack: jest.fn(), popTo: jest.fn() };
 const mockGoto = jest.fn();
 const mockSearch = jest.fn();
 const mockPassword = jest.fn();
@@ -210,7 +210,7 @@ it('shows an error instead of spinning on an empty PDF', async () => {
   await render(<PdfViewerScreen />);
   expect(await screen.findByText('This PDF file is empty.')).toBeTruthy();
   await fireEvent.press(screen.getByText('Back to PDF Library'));
-  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  expect(mockNavigation.popTo).toHaveBeenCalledWith('PdfLibrary');
 });
 
 it('navigates via the outline and uses extracted page text for copying and highlighting', async () => {

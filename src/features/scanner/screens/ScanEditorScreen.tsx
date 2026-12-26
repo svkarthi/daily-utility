@@ -260,7 +260,7 @@ export default function ScanEditorScreen() {
     }
     const saved = persistCurrentDocument();
     showToast(existing ? 'Document updated' : `Saved “${saved.title}”`, 'success');
-    navigation.goBack();
+    navigation.popTo('ScannerList');
   };
 
   const handleSaveAndOpenExport = () => {
@@ -283,7 +283,7 @@ export default function ScanEditorScreen() {
       await exportDocumentAsPdf(exportSheetDoc, { quality, layout: chosenLayout, ...extra });
       setExportSheetDoc(null);
       showToast('Saved & exported PDF', 'success');
-      navigation.goBack();
+      navigation.popTo('ScannerList');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'PDF export failed', 'error');
     } finally {
@@ -296,7 +296,7 @@ export default function ScanEditorScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: colors.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         contentContainerStyle={[
@@ -493,19 +493,32 @@ export default function ScanEditorScreen() {
             <View style={styles.dockRow}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={
+                  activeMarkupCount > 0
+                    ? `Sign or redact, ${activeMarkupCount} markup added`
+                    : 'Sign or redact'
+                }
                 onPress={() => setMarkupOpen(true)}
                 style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
               >
                 <View style={[styles.dockIconWrap, { backgroundColor: colors.primaryBg }]}>
                   <MaterialCommunityIcons name="draw-pen" size={20} color={colors.primary} />
+                  {activeMarkupCount > 0 ? (
+                    <View style={[styles.dockCountBadge, { backgroundColor: colors.primary }]}>
+                      <AppText size={9} bold color="#FFFFFF">
+                        {activeMarkupCount}
+                      </AppText>
+                    </View>
+                  ) : null}
                 </View>
                 <AppText size={11} semibold color={colors.text} numberOfLines={1}>
-                  Sign/Redact{activeMarkupCount > 0 ? ` (${activeMarkupCount})` : ''}
+                  Markup
                 </AppText>
               </Pressable>
 
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Rotate page"
                 onPress={() => void handleRotate()}
                 style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
               >
@@ -519,6 +532,7 @@ export default function ScanEditorScreen() {
 
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Extract text with OCR"
                 disabled={ocrRunning}
                 onPress={() => void handleRunOcr()}
                 style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
@@ -539,6 +553,7 @@ export default function ScanEditorScreen() {
                 <>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="Move page left"
                     disabled={selectedIdx === 0}
                     onPress={() => handleMove('left')}
                     style={({ pressed }) => [
@@ -557,6 +572,7 @@ export default function ScanEditorScreen() {
 
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="Move page right"
                     disabled={selectedIdx >= pages.length - 1}
                     onPress={() => handleMove('right')}
                     style={({ pressed }) => [
@@ -708,7 +724,7 @@ export default function ScanEditorScreen() {
         busy={busy}
         onClose={() => {
           setExportSheetDoc(null);
-          navigation.goBack();
+          navigation.popTo('ScannerList');
         }}
         onExport={(quality, chosenLayout, extra) =>
           void handleExportConfirm(quality, chosenLayout, extra)
@@ -857,6 +873,18 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  dockCountBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    paddingHorizontal: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
