@@ -1,7 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
-  Animated,
   Image,
   Modal,
   Platform,
@@ -9,17 +8,14 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
-  type GestureResponderEvent,
 } from 'react-native';
 import {
   GestureHandlerRootView,
-  LegacyScrollView as ScrollView,
-  PinchGestureHandler,
-  State,
 } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { radius, spacing } from '../theme';
+import { MAX_ZOOM, ZoomSurface } from './ZoomSurface';
 import { AppText } from './ui';
 import type { PreviewZoom } from './ZoomablePreview';
 
@@ -40,7 +36,7 @@ type ImageLightboxModalProps = {
 };
 
 const ZOOM_STEPS = [1, 2, 3] as const;
-const MAX_ZOOM = 5;
+
 
 export function ImageLightboxModal({
   visible,
@@ -56,98 +52,28 @@ export function ImageLightboxModal({
   const { width, height } = useWindowDimensions();
 
   const [selectedIndex, setIndex] = useState(initialIndex);
-  const [camera, setCamera] = useState({ scale: 1, x: 0, y: 0 });
-  const zoom = camera.scale;
+  const [zoom, setZoom] = useState(initialZoom?.scale ?? 1);
+  const [request, setRequest] = useState<{ scale: number } | null>(null);
   const [viewport, setViewport] = useState<{ width: number; height: number }>();
-  const offset = useRef({ x: 0, y: 0 });
-  const pinchStart = useRef<{
-    scale: number;
-    x: number;
-    y: number;
-    focalX: number;
-    focalY: number;
-  } | null>(null);
-  const pinchLast = useRef<{ scale: number; focalX: number; focalY: number } | null>(null);
-  const pinchScaleAnim = useRef(new Animated.Value(1)).current;
-  const pinchTxAnim = useRef(new Animated.Value(0)).current;
-  const pinchTyAnim = useRef(new Animated.Value(0)).current;
-  const pinchRef = useRef<PinchGestureHandler>(null);
-  const horizontalScroll = useRef<ScrollView>(null);
-  const verticalScroll = useRef<ScrollView>(null);
-  const lastTapRef = useRef<number>(0);
 
   useEffect(() => {
-    if (visible) {
-      lastTapRef.current = 0;
-      setIndex(initialIndex);
-      const scale = initialZoom?.scale ?? 1;
-      setCamera({
-        scale,
-        x: (initialZoom?.x ?? 0.5) * scale - 0.5,
-        y: (initialZoom?.y ?? 0.5) * scale - 0.5,
-      });
-    }
-  }, [visible, initialIndex, initialZoom, images.length]);
+    setIndex(initialIndex);
+    setZoom(initialZoom?.scale ?? 1);
+    setRequest(null);
+  }, [visible, initialIndex, initialZoom]);
 
-  useLayoutEffect(() => {
-    if (!visible || !viewport) return;
-    const scroll = {
-      x: Math.max(0, Math.min(camera.x * viewport.width, viewport.width * (zoom - 1))),
-      y: Math.max(0, Math.min(camera.y * viewport.height, viewport.height * (zoom - 1))),
-    };
-    const frame = requestAnimationFrame(() => {
-      offset.current = scroll;
-      horizontalScroll.current?.scrollTo({ x: scroll.x, animated: false });
-      verticalScroll.current?.scrollTo({ y: scroll.y, animated: false });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [camera, viewport, visible, zoom]);
-
-  if (images.length === 0) return null;
+  if (!visible || !images.length) return null;
   const index = Math.max(0, Math.min(selectedIndex, images.length - 1));
   const current = images[index];
-
-  const imageSize = {
-    width: (viewport?.width ?? width) * zoom,
-    height: Math.max(1, viewport?.height ?? height - 180) * zoom,
-  };
-  const zoomAt = (
-    scale: number,
-    x: number,
-    y: number,
-    startScale = zoom,
-    sourceX = x + offset.current.x,
-    sourceY = y + offset.current.y,
-  ) => {
-    const nextScale = Math.max(1, Math.min(MAX_ZOOM, scale));
-    const baseWidth = viewport?.width ?? width;
-    const baseHeight = Math.max(1, viewport?.height ?? height - 180);
-    const zoomRatio = nextScale / startScale;
-    setCamera({
-      scale: nextScale,
-      x: (sourceX * zoomRatio - x) / baseWidth,
-      y: (sourceY * zoomRatio - y) / baseHeight,
-    });
-  };
-
-  const zoomFromCenter = (scale: number) => {
-    zoomAt(scale, (viewport?.width ?? width) / 2, (viewport?.height ?? height - 180) / 2);
-  };
-
-  const handleImagePress = (event: GestureResponderEvent) => {
-    const now = Date.now();
-    if (now - lastTapRef.current < 300) {
-      const { locationX, locationY } = event.nativeEvent;
-      zoomAt(zoom > 1 ? 1 : 2, locationX - offset.current.x, locationY - offset.current.y);
-      lastTapRef.current = 0;
-    } else {
-      lastTapRef.current = now;
-    }
+  const imageSize = viewport ?? { width, height: Math.max(1, height - 180) };
+  const zoomFromCenter = (target: number) => {
+    const scale = Math.max(1, Math.min(MAX_ZOOM, target));
+    setRequest({ scale });
+    setZoom(scale);
   };
 
   const changeImage = (next: number) => {
     setIndex(next);
-    lastTapRef.current = 0;
     if (!keepZoomBetweenImages) zoomFromCenter(1);
   };
 
@@ -224,103 +150,25 @@ export function ImageLightboxModal({
           </Pressable>
         </View>
 
-        <PinchGestureHandler
-          ref={pinchRef}
-          enabled={Platform.OS !== 'web'}
-          simultaneousHandlers={[horizontalScroll, verticalScroll]}
-          onHandlerStateChange={({ nativeEvent }) => {
-            if (nativeEvent.state === State.BEGAN || nativeEvent.state === State.ACTIVE) {
-              lastTapRef.current = 0;
-              pinchStart.current = null;
-              pinchLast.current = null;
-            } else if (
-              nativeEvent.state === State.END ||
-              nativeEvent.state === State.CANCELLED ||
-              nativeEvent.state === State.FAILED
-            ) {
-              const start = pinchStart.current;
-              const last = pinchLast.current;
-              pinchStart.current = null;
-              pinchLast.current = null;
-              pinchScaleAnim.setValue(1);
-              pinchTxAnim.setValue(0);
-              pinchTyAnim.setValue(0);
-              if (nativeEvent.state === State.END && start && last) {
-                zoomAt(last.scale, last.focalX, last.focalY, start.scale, start.x, start.y);
-              }
-            }
-          }}
-          onGestureEvent={({ nativeEvent }) => {
-            const { focalX, focalY, scale } = nativeEvent;
-            const start = pinchStart.current ?? {
-              scale: zoom,
-              x: offset.current.x + focalX,
-              y: offset.current.y + focalY,
-              focalX,
-              focalY,
-            };
-            pinchStart.current = start;
-            const nextScale = Math.max(1, Math.min(MAX_ZOOM, start.scale * scale));
-            pinchLast.current = { scale: nextScale, focalX, focalY };
-
-            // Drive live pinch purely via GPU Animated transform (no React re-render
-            // or ScrollView reflow per frame) so two-finger zoom is smooth & gradual.
-            const rel = nextScale / start.scale;
-            const cx = imageSize.width / 2 - offset.current.x;
-            const cy = imageSize.height / 2 - offset.current.y;
-            const tx = focalX - start.focalX + (1 - rel) * (start.focalX - cx);
-            const ty = focalY - start.focalY + (1 - rel) * (start.focalY - cy);
-            pinchScaleAnim.setValue(rel);
-            pinchTxAnim.setValue(tx);
-            pinchTyAnim.setValue(ty);
+        <View
+          style={styles.flex}
+          onLayout={({ nativeEvent }) => {
+            const { width, height } = nativeEvent.layout;
+            if (width > 0 && height > 0) setViewport({ width, height });
           }}
         >
-          <View
-            style={styles.flex}
-            collapsable={false}
-            onLayout={({ nativeEvent }) => {
-              const { width, height } = nativeEvent.layout;
-              if (width > 0 && height > 0) setViewport({ width, height });
-            }}
+          <ZoomSurface
+            uri={current.uri}
+            {...imageSize}
+            initialZoom={initialZoom}
+            request={request}
+            onZoom={setZoom}
           >
-            <ScrollView
-              ref={horizontalScroll}
-              horizontal
-              onScroll={({ nativeEvent }) => { offset.current.x = nativeEvent.contentOffset.x; }}
-              scrollEventThrottle={16}
-              scrollEnabled={zoom > 1}
-              showsHorizontalScrollIndicator={zoom > 1}
-              simultaneousHandlers={pinchRef}
-              style={styles.flex}
-            >
-              <ScrollView
-                ref={verticalScroll}
-                onScroll={({ nativeEvent }) => { offset.current.y = nativeEvent.contentOffset.y; }}
-                scrollEventThrottle={16}
-                nestedScrollEnabled
-                scrollEnabled={zoom > 1}
-                showsVerticalScrollIndicator={zoom > 1}
-                simultaneousHandlers={pinchRef}
-              >
-                <Animated.View
-                  style={{
-                    transform: [
-                      { translateX: pinchTxAnim },
-                      { translateY: pinchTyAnim },
-                      { scale: pinchScaleAnim },
-                    ],
-                  }}
-                >
-                  <Pressable onPress={handleImagePress}>
-                    {renderImage ? renderImage(index, imageSize) : (
-                      <Image source={{ uri: current.uri }} resizeMode="contain" style={imageSize} />
-                    )}
-                  </Pressable>
-                </Animated.View>
-              </ScrollView>
-            </ScrollView>
-          </View>
-        </PinchGestureHandler>
+            {renderImage ? renderImage(index, imageSize) : (
+              <Image source={{ uri: current.uri }} resizeMode="contain" style={imageSize} />
+            )}
+          </ZoomSurface>
+        </View>
 
         {/* Multi-page Footer Navigation */}
         {images.length > 1 ? (

@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useRef, type ReactNode } from 'react';
+import { Animated, Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { PinchGestureHandler, State } from 'react-native-gesture-handler';
 
 import { radius } from '../theme';
@@ -28,7 +28,12 @@ export function ZoomablePreview({
   compact?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const [pinch, setPinch] = useState<PreviewZoom>(FIT);
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const translate = useRef(new Animated.ValueXY()).current;
+  const reset = () => {
+    scaleAnim.setValue(1);
+    translate.setValue({ x: 0, y: 0 });
+  };
   const dimensions = useRef({ width: 0, height: 0 });
   const anchor = useRef(FIT);
   const skipTapUntil = useRef(0);
@@ -43,9 +48,9 @@ export function ZoomablePreview({
           const scale = Math.min(5, nativeEvent.scale);
           skipTapUntil.current = Date.now() + 300;
           if (scale > 1.08) onOpen({ ...anchor.current, scale });
-          setPinch(FIT);
+          reset();
         } else if (nativeEvent.state === State.CANCELLED || nativeEvent.state === State.FAILED) {
-          setPinch(FIT);
+          reset();
         }
       }}
       onGestureEvent={({ nativeEvent }) => {
@@ -58,7 +63,17 @@ export function ZoomablePreview({
             y: clampFraction(nativeEvent.focalY / height),
           };
         }
-        setPinch({ ...anchor.current, scale: Math.max(1, Math.min(5, nativeEvent.scale)) });
+        const scale = Math.max(1, Math.min(5, nativeEvent.scale));
+        const shift = (size: number, fraction: number, focal: number) => {
+          const limit = size * (scale - 1) / 2;
+          const value = focal - size / 2 - (fraction - 0.5) * size * scale;
+          return Math.max(-limit, Math.min(limit, value));
+        };
+        scaleAnim.setValue(scale);
+        translate.setValue({
+          x: shift(width, anchor.current.x, nativeEvent.focalX),
+          y: shift(height, anchor.current.y, nativeEvent.focalY),
+        });
       }}
     >
       <Pressable
@@ -73,12 +88,11 @@ export function ZoomablePreview({
         }}
         style={[style, styles.preview]}
       >
-        <View style={[styles.content, pinch.scale > 1 ? {
-          transform: [{ scale: pinch.scale }],
-          transformOrigin: [`${pinch.x * 100}%`, `${pinch.y * 100}%`, 0],
-        } : undefined]}>
+        <Animated.View style={[styles.content, {
+          transform: [...translate.getTranslateTransform(), { scale: scaleAnim }],
+        }]}>
           {children}
-        </View>
+        </Animated.View>
         <View pointerEvents="none" style={styles.badge}>
           <MaterialCommunityIcons name="magnify-plus-outline" size={14} color="#FFFFFF" />
           {!compact && <AppText size={11} semibold color="#FFFFFF">{native ? 'Tap or pinch to zoom' : 'Tap to zoom'}</AppText>}

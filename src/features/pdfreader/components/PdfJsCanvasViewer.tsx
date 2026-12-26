@@ -108,7 +108,7 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
             });
             break;
           case 'zoomChanged':
-            if (Number.isFinite(msg.scale) && msg.scale >= 0.6 && msg.scale <= 3) {
+            if (Number.isFinite(msg.scale) && msg.scale >= 0.6 && msg.scale <= 5) {
               onZoomChanged?.(msg.scale);
             }
             break;
@@ -209,6 +209,7 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
           }}
           originWhitelist={['*']}
           source={{ html, baseUrl: 'https://cdnjs.cloudflare.com/' }}
+          setBuiltInZoomControls={false}
           javaScriptEnabled
           domStorageEnabled
           allowFileAccess

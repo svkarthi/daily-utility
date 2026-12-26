@@ -1,11 +1,17 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Animated, Platform, Text } from 'react-native';
+import { Animated, Image, Platform, Text } from 'react-native';
 
 import { FloatingTabBar } from '../src/core/components/FloatingTabBar';
 import { ImageLightboxModal } from '../src/core/components/ImageLightboxModal';
+import { anchoredOffset } from '../src/core/components/ZoomSurface';
 import { ZoomablePreview } from '../src/core/components/ZoomablePreview';
 import { ToastProvider, useToast } from '../src/core/components/ToastProvider';
 import MapPinPreview from '../src/features/places/components/MapPinPreview';
+
+beforeEach(() => {
+  jest.spyOn(Image, 'getSize').mockImplementation((_uri, success) => { success(1080, 1920); });
+});
+afterEach(() => { jest.restoreAllMocks(); });
 
 const mockHaptic = jest.fn();
 const mockWebView = jest.fn();
@@ -20,11 +26,33 @@ jest.mock('@expo/vector-icons', () => ({
   MaterialCommunityIcons: ({ name }: { name: string }) =>
     require('react').createElement(require('react-native').Text, null, name),
 }));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: Function, ...args: unknown[]) => fn(...args),
+}));
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: require('react-native').View, createAnimatedComponent: (view: unknown) => view },
+  useSharedValue: (value: unknown) => require('react').useRef({ value }).current,
+  useAnimatedStyle: (getStyle: Function) => ({ get transform() { return getStyle().transform; } }),
+  withTiming: (value: number) => value,
+  cancelAnimation: jest.fn(),
+}));
 jest.mock('react-native-gesture-handler', () => {
-  const { ScrollView, View } = require('react-native');
+  const { View } = require('react-native');
+  const createGesture = () => ({
+    onStart: jest.fn().mockReturnThis(),
+    onBegin: jest.fn().mockReturnThis(),
+    onEnd: jest.fn().mockReturnThis(),
+    onUpdate: jest.fn().mockReturnThis(),
+    onFinalize: jest.fn().mockReturnThis(),
+    averageTouches: jest.fn().mockReturnThis(),
+    numberOfTaps: jest.fn().mockReturnThis(),
+    maxDelay: jest.fn().mockReturnThis(),
+  });
   return {
     GestureHandlerRootView: View,
-    LegacyScrollView: ScrollView,
+    Gesture: { Pan: createGesture, Pinch: createGesture, Tap: createGesture, Simultaneous: (...gestures: unknown[]) => gestures },
+    GestureDetector: View,
     PinchGestureHandler: ({ children, ...props }: { children: React.ReactNode }) =>
       require('react').createElement(View, { ...props, testID: 'native-pinch' }, children),
     State: { BEGAN: 2, ACTIVE: 4, END: 5, CANCELLED: 3, FAILED: 1 },
@@ -70,16 +98,16 @@ it('clamps the initial lightbox page, resets zoom when changing pages, and close
   expect(screen.getByText('Back')).toBeTruthy();
   await fireEvent.press(screen.getByText('Next'));
   expect(screen.getByText('2 / 2')).toBeTruthy();
-  const zoomWidth = view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width;
+  const zoomScale = () => screen.getByTestId('zoom-content').props.style[1].transform[2].scale;
   await fireEvent.press(screen.getByRole('button', { name: 'Zoom in' }));
-  expect(view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width).toBe(zoomWidth * 1.5);
+  expect(zoomScale()).toBe(1.5);
   await fireEvent.press(screen.getByRole('button', { name: 'Zoom out' }));
-  expect(view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width).toBe(zoomWidth);
+  expect(zoomScale()).toBe(1);
   await fireEvent.press(screen.getByText('3×'));
-  expect(view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width).toBe(zoomWidth * 3);
+  expect(zoomScale()).toBe(3);
   await fireEvent.press(screen.getByText('Previous'));
   expect(screen.getByText('Front')).toBeTruthy();
-  expect(view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width).toBe(zoomWidth);
+  expect(zoomScale()).toBe(1);
   await fireEvent.press(screen.getByLabelText('Close full-screen viewer'));
   expect(onClose).toHaveBeenCalledTimes(1);
   await view.rerender(<ImageLightboxModal visible images={[]} onClose={onClose} />);
@@ -102,7 +130,7 @@ it('opens a preview at the pinch scale without a separate tap', async () => {
 
 it('keeps the initial pinch zoom when switching scanned pages', async () => {
   const images = [{ uri: 'file:///front.jpg' }, { uri: 'file:///back.jpg' }];
-  const view = await render(
+  await render(
     <ImageLightboxModal
       visible
       images={images}
@@ -111,13 +139,21 @@ it('keeps the initial pinch zoom when switching scanned pages', async () => {
       onClose={jest.fn()}
     />,
   );
-  const previewWidth = () => view.container.queryAll((node) => node.props.resizeMode === 'contain')[0].props.style.width;
-  const zoomedWidth = previewWidth();
+  const previewScale = () => screen.getByTestId('zoom-content').props.style[1].transform[2].scale;
+  const zoomedScale = previewScale();
+  expect(zoomedScale).toBe(2.5);
   await fireEvent.press(screen.getByText('Next'));
   expect(screen.getByText('2 / 2')).toBeTruthy();
-  expect(previewWidth()).toBe(zoomedWidth);
+  expect(previewScale()).toBe(zoomedScale);
   await fireEvent.press(screen.getByRole('button', { name: 'Reset zoom to fit' }));
-  expect(previewWidth()).toBe(zoomedWidth / 2.5);
+  expect(previewScale()).toBe(zoomedScale / 2.5);
+});
+
+it('keeps a moving pinch anchored through successive zooms and clamps at fit', () => {
+  const first = anchoredOffset(0, 120, 150, 400, 1, 2);
+  expect(first).toBe(110);
+  expect(anchoredOffset(first, 150, 150, 400, 2, 4)).toBe(270);
+  expect(anchoredOffset(270, 150, 120, 400, 4, 1)).toBe(0);
 });
 
 function ToastActions() {

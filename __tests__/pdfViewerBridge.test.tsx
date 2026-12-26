@@ -86,7 +86,7 @@ it('exposes page, zoom, search, password, and error messages from the renderer',
   const outline = [{ title: 'Start', page: 2, depth: 0 }];
   await receive({ type: 'loaded', totalPages: 10, page: 2, outline, extractedPreview: 'Preview' });
   await receive({ type: 'pageChanged', page: 4, totalPages: 10 });
-  await receive({ type: 'zoomChanged', scale: 1.75 });
+  await receive({ type: 'zoomChanged', scale: 4.75 });
   await receive({ type: 'zoomChanged', scale: 99 });
   await receive({ type: 'searchResult', totalMatches: 2, currentIndex: 1, pages: [3, 6] });
   await receive({ type: 'pageText', page: 3, text: 'Booking reference' });
@@ -95,7 +95,7 @@ it('exposes page, zoom, search, password, and error messages from the renderer',
   expect(onLoaded).toHaveBeenCalledWith({ totalPages: 10, page: 2, outline, extractedPreview: 'Preview' });
   expect(onPageChanged).toHaveBeenCalledWith(4, 10);
   expect(onZoomChanged).toHaveBeenCalledTimes(1);
-  expect(onZoomChanged).toHaveBeenCalledWith(1.75);
+  expect(onZoomChanged).toHaveBeenCalledWith(4.75);
   expect(onSearchResult).toHaveBeenCalledWith({ totalMatches: 2, currentIndex: 1, pages: [3, 6] });
   expect(onPageText).toHaveBeenCalledWith(3, 'Booking reference');
   expect(onPasswordRequired).toHaveBeenCalledWith(true);

@@ -289,7 +289,7 @@ export default function SavePlaceScreen() {
                   hitSlop={8}
                 >
                   <AppText size={11} bold color={colors.primary}>
-                    {showManualCoords ? 'Done' : 'Edit Coords'}
+                    {showManualCoords ? 'Done' : 'Edit'}
                   </AppText>
                 </Pressable>
               </View>

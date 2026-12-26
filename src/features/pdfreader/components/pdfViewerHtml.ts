@@ -16,7 +16,7 @@ export function buildPdfViewerHtml(): string {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=4.0, user-scalable=yes" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Daily Utility PDF Reader</title>
 <style>
   :root {
@@ -264,8 +264,11 @@ export function buildPdfViewerHtml(): string {
       const containerWidth = Math.max(280, window.innerWidth - 24);
       const baseVp = page.getViewport({ scale: 1 });
       const fitScale = containerWidth / baseVp.width;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
       const viewport = page.getViewport({ scale: fitScale * scale });
+
+      // Bound the backing store on high-density phones at large magnifications.
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5,
+        Math.sqrt(6000000 / (viewport.width * viewport.height)));
 
       // Keep the previous canvas visible until the sharper render is ready.
       const canvas = document.createElement('canvas');
@@ -524,6 +527,7 @@ export function buildPdfViewerHtml(): string {
 
   const viewer = document.getElementById('viewer');
   let pinch = null;
+  let drag = null;
 
   function clampZoom(scale) {
     return Math.round(Math.max(0.6, Math.min(5, scale)) * 100) / 100;
@@ -543,16 +547,18 @@ export function buildPdfViewerHtml(): string {
 
   function applyZoom(scale, anchor, x, y) {
     const nextScale = clampZoom(scale);
-    if (nextScale === zoomScale) return;
     const ratio = nextScale / zoomScale;
     zoomScale = nextScale;
-    renderedPages.clear();
+
 
     // Resize placeholders as well as rendered pages so the reading position
     // stays stable in long documents and when the viewer renders nearby pages.
-    for (const wrap of pageWraps) {
-      wrap.style.width = (parseFloat(wrap.style.width) * ratio) + 'px';
-      wrap.style.height = (parseFloat(wrap.style.height) * ratio) + 'px';
+    if (ratio !== 1) {
+      renderedPages.clear();
+      for (const wrap of pageWraps) {
+        wrap.style.width = (parseFloat(wrap.style.width) * ratio) + 'px';
+        wrap.style.height = (parseFloat(wrap.style.height) * ratio) + 'px';
+      }
     }
     if (anchor) {
       const rect = anchor.wrap.getBoundingClientRect();
@@ -583,6 +589,7 @@ export function buildPdfViewerHtml(): string {
 
   viewer.addEventListener('touchstart', function(event) {
     if (event.touches.length !== 2 || !pdfDoc || pinch) return;
+    drag = null;
     const point = pinchPoint(event.touches);
     const anchor = anchorAt(point.x, point.y);
     if (!anchor || point.distance === 0) return;
@@ -593,6 +600,13 @@ export function buildPdfViewerHtml(): string {
   }, { passive: false });
 
   viewer.addEventListener('touchmove', function(event) {
+    if (drag && event.touches.length === 1) {
+      event.preventDefault();
+      const finger = event.touches[0];
+      window.scrollBy(drag.x - finger.clientX, drag.y - finger.clientY);
+      drag = { x: finger.clientX, y: finger.clientY };
+      return;
+    }
     if (!pinch || event.touches.length !== 2) return;
     event.preventDefault();
     const point = pinchPoint(event.touches);
@@ -605,6 +619,7 @@ export function buildPdfViewerHtml(): string {
   }, { passive: false });
 
   function finishPinch(event) {
+    drag = null;
     if (!pinch || (event.type !== 'touchcancel' && event.touches.length >= 2)) return;
     const gesture = pinch;
     pinch = null;
@@ -612,6 +627,10 @@ export function buildPdfViewerHtml(): string {
     viewer.style.transformOrigin = '';
     if (event.type === 'touchcancel') return;
     event.preventDefault();
+    if (event.touches.length === 1) {
+      const finger = event.touches[0];
+      drag = { x: finger.clientX, y: finger.clientY };
+    }
     applyZoom(gesture.scale, gesture.anchor, gesture.point.x, gesture.point.y);
     post({ type: 'zoomChanged', scale: zoomScale });
   }
@@ -636,7 +655,7 @@ export function buildPdfViewerHtml(): string {
       case 'zoom': {
         const x = window.innerWidth / 2;
         const y = window.innerHeight / 2;
-        if (Number.isFinite(cmd.scale)) applyZoom(cmd.scale, anchorAt(x, y), x, y);
+        if (!pinch && Number.isFinite(cmd.scale) && cmd.scale !== zoomScale) applyZoom(cmd.scale, anchorAt(x, y), x, y);
         break;
       }
       case 'theme':
