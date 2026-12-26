@@ -2,15 +2,15 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AppState,
   Image,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
-  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -36,25 +36,24 @@ import { radius, spacing, useTheme } from '../theme';
 const RECENT_PREVIEW_COUNT = 4;
 const RECENT_FETCH_LIMIT = 12;
 
-function formatGreeting(date: Date) {
-  const hour = date.getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+const TOOL_UNITS: Record<string, { one: string; many: string }> = {
+  places: { one: 'place', many: 'places' },
+  scanner: { one: 'doc', many: 'docs' },
+  snaps: { one: 'snap', many: 'snaps' },
+  pdfreader: { one: 'PDF', many: 'PDFs' },
+};
+
+function formatToolStatus(appId: string, count: number) {
+  const unit = TOOL_UNITS[appId];
+  if (!unit) return `${count}`;
+  if (count === 0) return `No ${unit.many}`;
+  return `${count} ${count === 1 ? unit.one : unit.many}`;
 }
 
-function formatHeroDate(date: Date) {
-  return date.toLocaleDateString(undefined, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
-}
-
-function formatRelativeTime(timestamp: string) {
+function formatRelativeTime(timestamp: string, nowMs: number) {
   const then = new Date(timestamp).getTime();
   if (Number.isNaN(then)) return '';
-  const diff = Date.now() - then;
+  const diff = Math.max(0, nowMs - then);
   if (diff < 60_000) return 'Just now';
   const minutes = Math.floor(diff / 60_000);
   if (minutes < 60) return `${minutes}m ago`;
@@ -78,6 +77,10 @@ type ActivityArtworkProps = {
 function ActivityArtwork({ uri, icon, tint, tintBg, size = 44 }: ActivityArtworkProps) {
   const [failed, setFailed] = useState(false);
 
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
+
   if (uri && !failed) {
     return (
       <Image
@@ -100,8 +103,6 @@ export default function HomeScreen() {
   const { colors, isDark } = useTheme();
   const bottomInset = useBottomInset(88);
   const hideOnScroll = useHideOnScroll();
-  const { width } = useWindowDimensions();
-  const tileWidth = width >= 760 ? '25%' : '50%';
 
   const places = useAppSelector((s) => s.places);
   const documents = useAppSelector((s) => s.documents);
@@ -114,10 +115,18 @@ export default function HomeScreen() {
   );
   const [query, setQuery] = useState('');
   const [recentExpanded, setRecentExpanded] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const now = useMemo(() => new Date(), []);
-  const greeting = useMemo(() => formatGreeting(now), [now]);
-  const heroDate = useMemo(() => formatHeroDate(now), [now]);
+  useEffect(() => {
+    const unsubFocus = navigation.addListener?.('focus', () => setNowMs(Date.now()));
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNowMs(Date.now());
+    });
+    return () => {
+      unsubFocus?.();
+      sub.remove();
+    };
+  }, [navigation]);
 
   const allRecent = useMemo(() => collectRecentActivity(rootState, RECENT_FETCH_LIMIT), [rootState]);
   const recentActivity = recentExpanded ? allRecent : allRecent.slice(0, RECENT_PREVIEW_COUNT);
@@ -149,15 +158,6 @@ export default function HomeScreen() {
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.container}>
-        <View style={styles.heroRow}>
-          <AppText size={24} bold color={colors.text} style={styles.greeting}>
-            {greeting}
-          </AppText>
-          <AppText size={12.5} medium color={colors.muted}>
-            {heroDate}
-          </AppText>
-        </View>
-
         {/* Calm, flat search field */}
         <View
           style={[
@@ -238,17 +238,17 @@ export default function HomeScreen() {
           </View>
         ) : (
           <>
-            {/* Sub-app launcher tiles */}
+            {/* Sub-app launcher dock */}
             <View style={styles.sectionBlock}>
               <View style={styles.sectionHeader}>
                 <AppText size={10.5} semibold color={colors.muted} style={styles.sectionLabel}>
                   QUICK ACCESS
                 </AppText>
               </View>
-              <View style={styles.grid}>
+              <Card style={styles.toolDock}>
                 {SUB_APPS.map((app) => {
                   const tileBg = isDark ? app.darkTintBg : app.tintBg;
-                  const summary = app.getSummaryBadge?.(rootState) ?? app.description;
+                  const count = app.getCount?.(rootState) ?? 0;
 
                   return (
                     <Pressable
@@ -261,63 +261,58 @@ export default function HomeScreen() {
                         if (app.route) navigation.navigate(app.route);
                       }}
                       style={({ pressed }) => [
-                        styles.cell,
-                        { width: tileWidth },
-                        pressed && styles.pressedTile,
+                        styles.toolItem,
+                        pressed && styles.pressedTool,
                       ]}
                     >
-                      <Card style={styles.tile}>
-                        <View style={styles.tileTop}>
-                          <IconBadge icon={app.icon} color={app.tint} bg={tileBg} size={46} />
-                          <MaterialCommunityIcons
-                            name="arrow-top-right"
-                            size={17}
-                            color={colors.muted}
-                          />
-                        </View>
-                        <View style={styles.tileTextGroup}>
-                          <AppText bold size={15} color={colors.text} numberOfLines={1}>
-                            {app.title}
-                          </AppText>
-                          <AppText
-                            size={11.5}
-                            color={colors.muted}
-                            numberOfLines={1}
-                            style={styles.tileMeta}
-                          >
-                            {summary}
-                          </AppText>
-                        </View>
-                      </Card>
+                      <IconBadge icon={app.icon} color={app.tint} bg={tileBg} size={46} />
+                      <AppText
+                        semibold
+                        size={11.5}
+                        color={colors.text}
+                        numberOfLines={1}
+                        style={styles.toolLabel}
+                      >
+                        {app.title}
+                      </AppText>
+                      <AppText
+                        medium
+                        size={10}
+                        color={colors.muted}
+                        numberOfLines={1}
+                        style={styles.toolStatus}
+                      >
+                        {formatToolStatus(app.id, count)}
+                      </AppText>
                     </Pressable>
                   );
                 })}
-              </View>
+              </Card>
             </View>
 
-            {/* Recent Activity (only shown once user has saved items) */}
-            {recentActivity.length > 0 ? (
-              <View style={styles.sectionBlock}>
-                <View style={styles.sectionHeader}>
-                  <AppText size={10.5} semibold color={colors.muted} style={styles.sectionLabel}>
-                    RECENT
-                  </AppText>
-                  {hasMoreRecent ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => setRecentExpanded((prev) => !prev)}
-                      hitSlop={8}
-                      style={({ pressed }) => pressed && styles.pressedRow}
-                    >
-                      <AppText size={12} semibold color={colors.primary}>
-                        {recentExpanded ? 'Show less' : 'See all'}
-                      </AppText>
-                    </Pressable>
-                  ) : null}
-                </View>
+            {/* Recent Activity */}
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionHeader}>
+                <AppText size={10.5} semibold color={colors.muted} style={styles.sectionLabel}>
+                  RECENT
+                </AppText>
+                {hasMoreRecent ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setRecentExpanded((prev) => !prev)}
+                    hitSlop={8}
+                    style={({ pressed }) => pressed && styles.pressedRow}
+                  >
+                    <AppText size={12} semibold color={colors.primary}>
+                      {recentExpanded ? 'Show less' : 'See all'}
+                    </AppText>
+                  </Pressable>
+                ) : null}
+              </View>
+              {recentActivity.length > 0 ? (
                 <Card style={styles.listCard}>
                   {recentActivity.map((item, idx) => {
-                    const relativeTime = formatRelativeTime(item.timestamp);
+                    const relativeTime = formatRelativeTime(item.timestamp, nowMs);
                     const meta = [item.subtitle, relativeTime].filter(Boolean).join(' · ');
                     return (
                       <View key={item.id}>
@@ -360,8 +355,25 @@ export default function HomeScreen() {
                     );
                   })}
                 </Card>
-              </View>
-            ) : null}
+              ) : (
+                <Card style={styles.emptyRecent}>
+                  <IconBadge
+                    icon="clock-outline"
+                    color={colors.muted}
+                    bg={isDark ? '#262238' : '#F2F0F7'}
+                    size={40}
+                  />
+                  <View style={styles.flex}>
+                    <AppText semibold size={13.5} color={colors.text}>
+                      No recent items yet
+                    </AppText>
+                    <AppText size={12} color={colors.muted} style={styles.activityMeta}>
+                      Your saved places, scans, snaps, and PDFs will appear here.
+                    </AppText>
+                  </View>
+                </Card>
+              )}
+            </View>
           </>
         )}
       </View>
@@ -374,18 +386,14 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   container: {
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    gap: 18,
+    paddingTop: 14,
+    gap: spacing.md,
   },
   flex: { flex: 1 },
-  heroRow: {
-    paddingHorizontal: 2,
-    gap: 2,
-  },
-  greeting: {
-    letterSpacing: -0.4,
-  },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -411,30 +419,26 @@ const styles = StyleSheet.create({
   sectionLabel: {
     letterSpacing: 0.8,
   },
-  grid: {
+  toolDock: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginHorizontal: -spacing.xs,
-  },
-  cell: { padding: spacing.xs },
-  tile: {
-    justifyContent: 'space-between',
-    gap: 14,
-    minHeight: 124,
+    alignItems: 'stretch',
     paddingVertical: 14,
-    paddingHorizontal: 14,
-    borderRadius: 18,
+    paddingHorizontal: 4,
+    borderRadius: 20,
   },
-  tileTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
+  toolItem: {
+    flex: 1,
+    alignItems: 'center',
+    minWidth: 0,
+    paddingHorizontal: 2,
+    borderRadius: 14,
   },
-  tileTextGroup: {
-    gap: 2,
+  toolLabel: {
+    marginTop: 8,
+    letterSpacing: -0.15,
   },
-  tileMeta: {
-    lineHeight: 15,
+  toolStatus: {
+    marginTop: 2,
   },
   listCard: {
     paddingVertical: 2,
@@ -464,6 +468,14 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg,
     borderRadius: 18,
   },
+  emptyRecent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+  },
   pressedRow: { opacity: 0.7 },
-  pressedTile: { opacity: 0.9, transform: [{ scale: 0.985 }] },
+  pressedTool: { opacity: 0.7 },
 });

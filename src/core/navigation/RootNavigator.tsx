@@ -212,6 +212,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    marginRight: 10,
   },
   headerAction: {
     width: 34,
