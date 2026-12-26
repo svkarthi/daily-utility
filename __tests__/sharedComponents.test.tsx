@@ -3,7 +3,9 @@ import { Animated, Image, Platform, Text } from 'react-native';
 
 import { FloatingTabBar } from '../src/core/components/FloatingTabBar';
 import { ImageLightboxModal } from '../src/core/components/ImageLightboxModal';
-import { anchoredOffset } from '../src/core/components/ZoomSurface';
+import {
+  anchoredOffset, elasticOffset, fitContent, resolveSwipe, rubberBand,
+} from '../src/core/components/ZoomSurface';
 import { ZoomablePreview } from '../src/core/components/ZoomablePreview';
 import { ToastProvider, useToast } from '../src/core/components/ToastProvider';
 import MapPinPreview from '../src/features/places/components/MapPinPreview';
@@ -35,29 +37,52 @@ jest.mock('react-native-reanimated', () => ({
   useSharedValue: (value: unknown) => require('react').useRef({ value }).current,
   useAnimatedStyle: (getStyle: Function) => ({ get transform() { return getStyle().transform; } }),
   withTiming: (value: number) => value,
+  withSpring: (value: number) => value,
+  withDecay: (value: number) => value,
   cancelAnimation: jest.fn(),
 }));
 jest.mock('react-native-gesture-handler', () => {
   const { View } = require('react-native');
-  const createGesture = () => ({
-    onStart: jest.fn().mockReturnThis(),
-    onBegin: jest.fn().mockReturnThis(),
-    onEnd: jest.fn().mockReturnThis(),
-    onUpdate: jest.fn().mockReturnThis(),
-    onFinalize: jest.fn().mockReturnThis(),
-    averageTouches: jest.fn().mockReturnThis(),
-    numberOfTaps: jest.fn().mockReturnThis(),
-    maxDelay: jest.fn().mockReturnThis(),
-  });
+  const registry: Record<string, Array<{ __handlers: Record<string, (...args: unknown[]) => unknown> }>> = {};
+  const createGesture = (kind: string) => {
+    const handlers: Record<string, (...args: unknown[]) => unknown> = {};
+    const gesture: Record<string, unknown> = { __handlers: handlers };
+    const chain = (name: string) => (fn: (...args: unknown[]) => unknown) => { handlers[name] = fn; return gesture; };
+    const noop = () => gesture;
+    gesture.onStart = chain('start');
+    gesture.onBegin = chain('begin');
+    gesture.onEnd = chain('end');
+    gesture.onUpdate = chain('update');
+    gesture.onFinalize = chain('finalize');
+    gesture.averageTouches = noop;
+    gesture.numberOfTaps = noop;
+    gesture.maxDelay = noop;
+    gesture.enabled = noop;
+    gesture.simultaneousWithExternalGesture = noop;
+    (registry[kind] ||= []).push(gesture as { __handlers: Record<string, (...args: unknown[]) => unknown> });
+    return gesture;
+  };
   return {
+    __getGestures: (kind: string) => registry[kind] ?? [],
+    __clearGestures: () => { for (const key of Object.keys(registry)) delete registry[key]; },
     GestureHandlerRootView: View,
-    Gesture: { Pan: createGesture, Pinch: createGesture, Tap: createGesture, Simultaneous: (...gestures: unknown[]) => gestures },
+    Gesture: {
+      Pan: () => createGesture('pan'),
+      Pinch: () => createGesture('pinch'),
+      Tap: () => createGesture('tap'),
+      Simultaneous: (...gestures: unknown[]) => gestures,
+    },
     GestureDetector: View,
     PinchGestureHandler: ({ children, ...props }: { children: React.ReactNode }) =>
       require('react').createElement(View, { ...props, testID: 'native-pinch' }, children),
     State: { BEGAN: 2, ACTIVE: 4, END: 5, CANCELLED: 3, FAILED: 1 },
   };
 });
+
+const gestureMock = jest.requireMock('react-native-gesture-handler') as {
+  __getGestures: (kind: string) => Array<{ __handlers: Record<string, (...args: unknown[]) => unknown> }>;
+  __clearGestures: () => void;
+};
 jest.mock('expo-haptics', () => ({ selectionAsync: () => mockHaptic() }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 12, bottom: 16, left: 0, right: 0 }),
@@ -73,6 +98,7 @@ jest.mock('react-native-webview', () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  gestureMock.__clearGestures();
   mockDarkMode = false;
 });
 afterEach(() => {
@@ -114,18 +140,84 @@ it('clamps the initial lightbox page, resets zoom when changing pages, and close
   expect(screen.queryByText('Front')).toBeNull();
 });
 
-it('opens a preview at the pinch scale without a separate tap', async () => {
+it('zooms the preview live and opens the viewer at the pinched scale and focal point', async () => {
   const onOpen = jest.fn();
   await render(<ZoomablePreview label="Zoom preview" onOpen={onOpen}><Text>Preview</Text></ZoomablePreview>);
   await fireEvent(screen.getByRole('button', { name: 'Zoom preview' }), 'layout', {
     nativeEvent: { layout: { width: 200, height: 100 } },
   });
-  const gesture = screen.getByTestId('native-pinch');
-  await fireEvent(gesture, 'handlerStateChange', { nativeEvent: { state: 2 } });
-  await fireEvent(gesture, 'gestureEvent', { nativeEvent: { scale: 1.8, focalX: 70, focalY: 40 } });
+  const pinch = gestureMock.__getGestures('pinch').at(-1)!;
+  const liveScale = () => screen.getByTestId('zoom-preview-content').props.style[1].transform[2].scale;
+  await act(async () => {
+    pinch.__handlers.start?.({ focalX: 70, focalY: 40 });
+    pinch.__handlers.update?.({ scale: 1.8, focalX: 70, focalY: 40 });
+  });
+  expect(liveScale()).toBe(1.8);
   expect(onOpen).not.toHaveBeenCalled();
-  await fireEvent(gesture, 'handlerStateChange', { nativeEvent: { state: 5, scale: 1.8 } });
+  await act(async () => { pinch.__handlers.finalize?.({}, true); });
   expect(onOpen).toHaveBeenCalledWith({ scale: 1.8, x: 0.35, y: 0.4 });
+  expect(liveScale()).toBe(1);
+});
+
+it('double-tap zooms the lightbox, keeps panning while zoomed, and swipes only at fit scale', async () => {
+  const images = [
+    { uri: 'file:///one.jpg', label: 'Front' },
+    { uri: 'file:///two.jpg', label: 'Back' },
+  ];
+  await render(<ImageLightboxModal visible images={images} onClose={jest.fn()} />);
+  const transform = () => screen.getByTestId('zoom-content').props.style[1].transform;
+
+  let tap = gestureMock.__getGestures('tap').at(-1)!;
+  await act(async () => { tap.__handlers.end?.({ x: 100, y: 100 }, true); });
+  expect(transform()[2].scale).toBe(2);
+  expect(transform()[0].translateX).not.toBe(0);
+
+  let pan = gestureMock.__getGestures('pan').at(-1)!;
+  await act(async () => {
+    pan.__handlers.begin?.();
+    pan.__handlers.update?.({ translationX: -200, translationY: 0, numberOfPointers: 1 });
+    pan.__handlers.end?.({ translationX: -200, velocityX: -1200, numberOfPointers: 1 });
+  });
+  expect(screen.getByText('1 / 2')).toBeTruthy();
+  expect(screen.getByText('Front')).toBeTruthy();
+
+  tap = gestureMock.__getGestures('tap').at(-1)!;
+  await act(async () => { tap.__handlers.end?.({ x: 100, y: 100 }, true); });
+  expect(transform()[2].scale).toBe(1);
+
+  pan = gestureMock.__getGestures('pan').at(-1)!;
+  await act(async () => {
+    pan.__handlers.begin?.();
+    pan.__handlers.update?.({ translationX: -80, translationY: 4, numberOfPointers: 1 });
+    pan.__handlers.update?.({ translationX: -130, translationY: 4, numberOfPointers: 1 });
+    pan.__handlers.end?.({ translationX: -130, velocityX: -200, numberOfPointers: 1 });
+  });
+  expect(screen.getByText('2 / 2')).toBeTruthy();
+  expect(screen.getByText('Back')).toBeTruthy();
+});
+
+it('fits rotated pages and models elastic bounds plus swipe decisions', () => {
+  const rotated = fitContent(400, 800, 1080 / 1920, 90);
+  expect(rotated.width).toBe(400);
+  expect(rotated.height).toBeCloseTo(225);
+  const upright = fitContent(400, 800, 1080 / 1920, 0);
+  expect(upright.width).toBe(400);
+  expect(upright.height).toBeCloseTo(711.11, 1);
+  expect(fitContent(400, 800, undefined, 0)).toEqual({ width: 400, height: 800 });
+
+  expect(resolveSwipe(-120, 0, 400, true, true)).toBe(1);
+  expect(resolveSwipe(120, 0, 400, true, true)).toBe(-1);
+  expect(resolveSwipe(-120, 0, 400, true, false)).toBe(0);
+  expect(resolveSwipe(0, -900, 400, true, true)).toBe(1);
+
+  expect(rubberBand(100, 400)).toBeGreaterThan(0);
+  expect(rubberBand(100, 400)).toBeLessThan(100);
+  expect(rubberBand(-100, 400)).toBeLessThan(0);
+  const limit = (400 * 2 - 400) / 2;
+  const stretched = elasticOffset(limit + 40, 400, 2);
+  expect(stretched).toBeGreaterThan(limit);
+  expect(stretched).toBeLessThan(limit + 40);
+  expect(elasticOffset(60, 400, 2)).toBe(60);
 });
 
 it('keeps the initial pinch zoom when switching scanned pages', async () => {

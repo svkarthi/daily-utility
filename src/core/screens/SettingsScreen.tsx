@@ -296,7 +296,7 @@ export default function SettingsScreen() {
           </View>
         </View>
         <AppButton
-          label="Enable Lock"
+          label="Enable"
           icon="shield-check-outline"
           disabled={pinDraft.length !== 4}
           onPress={() => void handleEnableLock()}
@@ -383,7 +383,7 @@ export default function SettingsScreen() {
           ) : null}
         </View>
         <AppButton
-          label="Disable Lock"
+          label="Disable"
           icon="shield-off-outline"
           variant="danger"
           disabled={disablePin.length !== 4}

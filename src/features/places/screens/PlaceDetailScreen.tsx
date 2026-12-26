@@ -88,7 +88,7 @@ export default function PlaceDetailScreen() {
     >
       {place.photoUri ? (
         <ZoomablePreview label="Open landmark photo to zoom" onOpen={setLightboxZoom}>
-          <Image source={{ uri: place.photoUri }} style={styles.heroPhoto} />
+          <Image source={{ uri: place.photoUri }} resizeMethod="scale" style={styles.heroPhoto} />
         </ZoomablePreview>
       ) : null}
 
@@ -128,7 +128,7 @@ export default function PlaceDetailScreen() {
         <MapPinPreview latitude={place.latitude} longitude={place.longitude} height={190} />
 
         <AppButton
-          label="Navigate in Maps"
+          label="Navigate"
           icon="navigation-variant-outline"
           onPress={handleNavigate}
         />

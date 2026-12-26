@@ -62,6 +62,7 @@ export function BulkSelectBar({
     >
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={allSelected ? 'Deselect all' : 'Select all'}
         onPress={onToggleSelectAll}
         style={[styles.pill, { backgroundColor: colors.card }]}
       >
@@ -71,7 +72,7 @@ export function BulkSelectBar({
           color={colors.primary}
         />
         <AppText size={12} bold color={colors.primaryDark}>
-          {allSelected ? 'Deselect All' : 'Select All'}
+          {allSelected ? 'None' : 'All'}
         </AppText>
       </Pressable>
 

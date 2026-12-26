@@ -25,7 +25,7 @@ export default function ScannerNavigator() {
         name="ScanEditor"
         component={ScanEditorScreen}
         options={({ route }) => ({
-          title: route.params?.documentId ? 'Edit Scan' : 'New Document Scan',
+          title: route.params?.documentId ? 'Edit' : 'Scan',
         })}
       />
       <Stack.Screen

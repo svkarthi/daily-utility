@@ -847,7 +847,7 @@ export default function PdfLibraryScreen() {
             ))}
           </View>
         </View>
-        <AppButton label="Save Changes" icon="check" onPress={handleSaveEdit} />
+        <AppButton label="Save" icon="check" onPress={handleSaveEdit} />
       </BottomSheetModal>
 
       {/* Delete Confirm */}
@@ -880,7 +880,7 @@ export default function PdfLibraryScreen() {
 
       {!selecting ? (
         <FloatingActionButton
-          label={importing ? 'Opening...' : 'Open PDF'}
+          label={importing ? 'Opening...' : 'Open'}
           icon="file-plus-outline"
           disabled={importing}
           onPress={() => void handleImport()}

@@ -25,13 +25,13 @@ export default function PlacesNavigator() {
         name="SavePlace"
         component={SavePlaceScreen}
         options={({ route }) => ({
-          title: route.params?.placeId ? 'Edit Place' : 'Save Current Location',
+          title: route.params?.placeId ? 'Edit' : 'Pin',
         })}
       />
       <Stack.Screen
         name="PlaceDetail"
         component={PlaceDetailScreen}
-        options={{ title: 'Place Details' }}
+        options={{ title: 'Place' }}
       />
     </Stack.Navigator>
   );

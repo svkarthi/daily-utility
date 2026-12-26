@@ -148,7 +148,7 @@ it('restores reading progress, jumps within the page range, zooms, and saves not
   }));
   await fireEvent.press(screen.getByText('3 / 4'));
   await fireEvent.changeText(screen.getByPlaceholderText(/Enter page number/), '90');
-  await fireEvent.press(screen.getByText('Jump to Page'));
+  await fireEvent.press(screen.getByText('Jump'));
   expect(mockGoto).toHaveBeenCalledWith(4);
   await fireEvent.press(screen.getByText('magnify-plus-outline'));
   expect(screen.getByText('120%')).toBeTruthy();
@@ -156,7 +156,7 @@ it('restores reading progress, jumps within the page range, zooms, and saves not
   expect(screen.getByText('100%')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Notes and highlights'));
   await fireEvent.changeText(screen.getByPlaceholderText('Note'), 'Review this page');
-  await fireEvent.press(screen.getByText('Save Note on Page 4'));
+  await fireEvent.press(screen.getByText('Save'));
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
     type: 'pdfFiles/addPdfAnnotation',
     payload: expect.objectContaining({ id: mockSavedPdf.id, page: 4, text: 'Review this page' }),
@@ -168,7 +168,7 @@ it('submits a document password, sends search to the renderer, and saves a bookm
   await render(<ViewerWithHeader />);
   await fireEvent.press(await screen.findByText('Renderer needs password'));
   await fireEvent.changeText(screen.getByDisplayValue(''), 'test-password');
-  await fireEvent.press(screen.getByText('Unlock PDF'));
+  await fireEvent.press(screen.getByText('Unlock'));
   expect(mockPassword).toHaveBeenCalledWith('test-password');
 
   await fireEvent.press(screen.getByLabelText('Search inside PDF'));
@@ -179,7 +179,7 @@ it('submits a document password, sends search to the renderer, and saves a bookm
   expect(screen.getByText('1/2')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Bookmark page'));
   await fireEvent.changeText(screen.getByPlaceholderText('Bookmark label'), 'Total');
-  await fireEvent.press(screen.getByText('Save Bookmark'));
+  await fireEvent.press(screen.getByText('Save'));
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
     type: 'pdfFiles/addPdfBookmark', payload: { id: mockSavedPdf.id, page: 3, label: 'Total' },
   }));
@@ -193,10 +193,10 @@ it('extracts a valid range to a separate library file and opens it', async () =>
   await render(<ViewerWithHeader />);
   await screen.findByText('PDF viewer on page 3');
   await fireEvent.press(screen.getByLabelText('Reading settings and PDF tools'));
-  await fireEvent.press(screen.getByText('Extract / Split Page Range'));
+  await fireEvent.press(screen.getByText('Split'));
   await fireEvent.changeText(screen.getByPlaceholderText(/Page range/), '2-3, 99');
   await fireEvent.changeText(screen.getByPlaceholderText('New PDF title (optional)'), 'Extract');
-  await fireEvent.press(screen.getByText('Create Extracted PDF'));
+  await fireEvent.press(screen.getByText('Extract'));
   expect(mockSplit).toHaveBeenCalledWith(mockSavedPdf, [2, 3], 'Extract');
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
     type: 'pdfFiles/addPdfFile', payload: expect.objectContaining({ title: 'Extract', pageCount: 2 }),
@@ -230,10 +230,10 @@ it('navigates via the outline and uses extracted page text for copying and highl
   await fireEvent.press(screen.getByText('Renderer page text'));
   expect(mockCopy).toHaveBeenCalledWith('Grand total');
   await fireEvent.press(screen.getByLabelText('Notes and highlights'));
-  await fireEvent.press(screen.getByText('Grab Page Text'));
+  await fireEvent.press(screen.getByText('Extract'));
   await fireEvent.press(screen.getByText('Renderer page text'));
   expect(screen.getByDisplayValue('Grand total')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Save Highlight on Page 2'));
+  await fireEvent.press(screen.getByText('Save'));
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
     type: 'pdfFiles/addPdfAnnotation',
     payload: expect.objectContaining({ kind: 'highlight', text: 'Grand total', page: 2 }),
@@ -251,7 +251,7 @@ it('reports viewer, share, print, and signing failures and lets the user retry s
   await fireEvent.press(await screen.findByText('Renderer error'));
   expect(mockToast).toHaveBeenLastCalledWith('Malformed PDF', 'error');
 
-  for (const [label, message] of [['Share PDF', 'Share unavailable'], ['Print', 'Print unavailable']]) {
+  for (const [label, message] of [['Share', 'Share unavailable'], ['Print', 'Print unavailable']]) {
     await fireEvent.press(screen.getByLabelText('Reading settings and PDF tools'));
     await fireEvent.press(screen.getByText(label));
     expect(mockToast).toHaveBeenLastCalledWith(message, 'error');

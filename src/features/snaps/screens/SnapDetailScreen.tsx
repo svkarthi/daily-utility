@@ -117,7 +117,7 @@ export default function SnapDetailScreen() {
         onOpen={setLightboxZoom}
         style={styles.photoStage}
       >
-        <Image source={{ uri: snap.imageUri }} resizeMode="contain" style={styles.photo} />
+        <Image source={{ uri: snap.imageUri }} resizeMode="contain" resizeMethod="scale" style={styles.photo} />
       </ZoomablePreview>
 
       <Card style={styles.headerCard}>
@@ -173,7 +173,7 @@ export default function SnapDetailScreen() {
             },
             {
               id: 'ocr',
-              label: ocrBusy ? 'Reading...' : 'Extract Text',
+              label: ocrBusy ? 'Reading...' : 'Extract',
               icon: 'text-recognition',
               disabled: ocrBusy,
               onPress: () => void handleRunOcr(),

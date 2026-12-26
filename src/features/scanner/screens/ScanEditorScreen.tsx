@@ -680,7 +680,7 @@ export default function ScanEditorScreen() {
           keepZoomBetweenImages
           visible
           title="Scanned pages"
-          images={pages.map((page) => ({ uri: page.uri }))}
+          images={pages.map((page) => ({ uri: page.uri, rotation: page.rotation }))}
           initialIndex={selectedIdx}
           renderImage={(pageIndex, size) => (
             <PagePreviewImage {...pages[pageIndex]} height={size.height} frameWidth={size.width} />

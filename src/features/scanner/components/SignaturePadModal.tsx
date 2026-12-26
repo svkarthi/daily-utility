@@ -21,7 +21,7 @@ type Stroke = SignatureStroke;
 
 const INK_COLORS = [
   { id: 'black', label: 'Black', hex: '#0F172A' },
-  { id: 'blue', label: 'Blue Ink', hex: '#1D4ED8' },
+  { id: 'blue', label: 'Blue', hex: '#1D4ED8' },
   { id: 'navy', label: 'Navy', hex: '#1E3A5F' },
 ];
 
@@ -168,7 +168,7 @@ export default function SignaturePadModal({
       </View>
 
       <AppButton
-        label="Save & Use Signature"
+        label="Save"
         icon="check"
         disabled={strokes.length === 0}
         onPress={handleSave}

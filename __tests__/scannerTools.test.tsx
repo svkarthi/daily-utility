@@ -42,6 +42,19 @@ const scan: ScannedDocument = {
 
 const touch = (locationX: number, locationY: number) =>
   ({ nativeEvent: { locationX, locationY } }) as GestureResponderEvent;
+const pinchTouch = (
+  a: [number, number],
+  b: [number, number],
+) => ({
+  nativeEvent: {
+    locationX: (a[0] + b[0]) / 2,
+    locationY: (a[1] + b[1]) / 2,
+    touches: [
+      { locationX: a[0], locationY: a[1] },
+      { locationX: b[0], locationY: b[1] },
+    ],
+  },
+}) as unknown as GestureResponderEvent;
 const gestureState = {} as PanResponderGestureState;
 
 beforeEach(() => jest.clearAllMocks());
@@ -55,11 +68,11 @@ it('passes layout, page numbering, a custom stamp, and a password to PDF export'
   await fireEvent.press(screen.getByText('Page #'));
   await fireEvent.press(screen.getByText('Custom'));
   await fireEvent.changeText(screen.getByPlaceholderText('Stamp text'), ' Internal ');
-  await fireEvent.press(screen.getByText('Lock PDF'));
-  await fireEvent.press(screen.getByText('Generate & Share PDF'));
+  await fireEvent.press(screen.getByText('Lock'));
+  await fireEvent.press(screen.getByText('Export'));
   expect(onExport).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByPlaceholderText('PDF password'), ' test-password ');
-  await fireEvent.press(screen.getByText('Generate Password-Protected PDF'));
+  await fireEvent.press(screen.getByText('Export'));
   expect(onExport).toHaveBeenCalledWith('medium', 'idCard', {
     pageSize: 'letter', showPageNumbers: true, watermarkText: 'Internal', password: 'test-password',
   });
@@ -71,12 +84,12 @@ it('shares the selected scan page, saves all pages, and offers a Word export', a
   await render(<ExportPdfSheet visible doc={scan} onClose={onClose} onExport={jest.fn()} />);
   await fireEvent.press(screen.getByText('PNG'));
   await fireEvent.press(screen.getByText('Page 2'));
-  await fireEvent.press(screen.getByText('Share Page 2 as PNG'));
+  await fireEvent.press(screen.getByText('Share'));
   expect(mockShareImage).toHaveBeenCalledWith(scan.title, scan.pages[1], 1, { format: 'png', quality: 'medium' });
-  await fireEvent.press(screen.getByText('Save All 2 Pages to Gallery (PNG)'));
+  await fireEvent.press(screen.getByText('Gallery'));
   expect(mockSaveImages).toHaveBeenCalledWith(scan, { format: 'png', quality: 'medium', pageIndex: undefined });
-  await fireEvent.press(screen.getByText('Word (.docx)'));
-  await fireEvent.press(screen.getByText('Generate & Share Word (.docx)'));
+  await fireEvent.press(screen.getByText('Word'));
+  await fireEvent.press(screen.getByText('Export'));
   expect(mockWord).toHaveBeenCalledWith(scan);
   expect(onClose).toHaveBeenCalledTimes(3);
 });
@@ -85,11 +98,11 @@ it('reports a failed export and lets the user retry', async () => {
   const onClose = jest.fn();
   mockWord.mockRejectedValueOnce(new Error('Share unavailable')).mockResolvedValueOnce(undefined);
   await render(<ExportPdfSheet visible doc={scan} onClose={onClose} onExport={jest.fn()} />);
-  await fireEvent.press(screen.getByText('Word (.docx)'));
-  await fireEvent.press(screen.getByText('Generate & Share Word (.docx)'));
+  await fireEvent.press(screen.getByText('Word'));
+  await fireEvent.press(screen.getByText('Export'));
   expect(mockToast).toHaveBeenCalledWith('Share unavailable', 'error');
   expect(onClose).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByText('Generate & Share Word (.docx)'));
+  await fireEvent.press(screen.getByText('Export'));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
@@ -104,10 +117,11 @@ it('stores a normalized redaction rectangle and clamps a signature stamp inside 
   await act(async () => { canvas.onPanResponderGrant?.(touch(30, 36), gestureState); });
   await act(async () => { canvas.onPanResponderMove?.(touch(90, 108), gestureState); });
   await act(async () => { canvas.onPanResponderRelease?.(touch(90, 108), gestureState); });
-  await fireEvent.press(screen.getByText('Stamp Signature'));
+  await fireEvent.press(screen.getByText('Sign'));
   await fireEvent.press(screen.getByText('Small'));
   await act(async () => { canvas.onPanResponderGrant?.(touch(305, 365), gestureState); });
-  await fireEvent.press(screen.getByText('Apply Markup (2)'));
+  await act(async () => { canvas.onPanResponderRelease?.(touch(305, 365), gestureState); });
+  await fireEvent.press(screen.getByText('Apply (2)'));
   const [redaction, stamp] = onApplyAnnotations.mock.calls[0][0];
   expect(redaction).toMatchObject({ type: 'redact', x: 0.1, y: 0.1 });
   expect(redaction.width).toBeCloseTo(0.2);
@@ -116,17 +130,56 @@ it('stores a normalized redaction rectangle and clamps a signature stamp inside 
   expect(onClose).toHaveBeenCalled();
 });
 
+it('pinch-zooms and two-finger pans the markup canvas without stamping, mapping redactions back to page coordinates', async () => {
+  const responders = jest.spyOn(PanResponder, 'create');
+  const onApplyAnnotations = jest.fn();
+  const signature = '<svg viewBox="0 0 320 170"><path d="M 10 10 L 20 30" stroke="#123456"/></svg>';
+  await render(<PageMarkupModal visible page={page} savedSignatureSvg={signature}
+    onSaveSignatureTemplate={jest.fn()} onClose={jest.fn()} onApplyAnnotations={onApplyAnnotations} />);
+  const canvas = responders.mock.calls[0][0];
+  await fireEvent.press(screen.getByText('Sign'));
+
+  // Pinch out from 100px to 200px separation => 2x zoom around canvas centre.
+  await act(async () => {
+    canvas.onPanResponderGrant?.(pinchTouch([100, 180], [200, 180]), gestureState);
+    canvas.onPanResponderMove?.(pinchTouch([50, 180], [250, 180]), gestureState);
+    canvas.onPanResponderRelease?.(pinchTouch([50, 180], [250, 180]), gestureState);
+  });
+  expect(screen.getByText('200%')).toBeTruthy();
+  expect(screen.getByText('Apply (0)')).toBeTruthy();
+
+  // Two-finger drag of the same span pans the zoomed canvas 30px right.
+  await act(async () => {
+    canvas.onPanResponderGrant?.(pinchTouch([50, 180], [250, 180]), gestureState);
+    canvas.onPanResponderMove?.(pinchTouch([80, 180], [280, 180]), gestureState);
+    canvas.onPanResponderRelease?.(pinchTouch([80, 180], [280, 180]), gestureState);
+  });
+  expect(screen.getByText('Apply (0)')).toBeTruthy();
+
+  await fireEvent.press(screen.getByText('Redact'));
+  await act(async () => {
+    canvas.onPanResponderGrant?.(touch(180, 180), gestureState);
+    canvas.onPanResponderMove?.(touch(240, 216), gestureState);
+    canvas.onPanResponderRelease?.(touch(240, 216), gestureState);
+  });
+  await fireEvent.press(screen.getByText('Apply (1)'));
+  const [redaction] = onApplyAnnotations.mock.calls[0][0];
+  expect(redaction).toMatchObject({ type: 'redact', x: 0.5, y: 0.5 });
+  expect(redaction.width).toBeCloseTo(0.1);
+  expect(redaction.height).toBeCloseTo(0.05);
+});
+
 it('exports a drawn signature as SVG and clears the signature pad after saving', async () => {
   const responders = jest.spyOn(PanResponder, 'create');
   const save = jest.fn();
   await render(<SignaturePadModal visible onClose={jest.fn()} onSaveSignature={save} />);
-  await fireEvent.press(screen.getByText('Save & Use Signature'));
+  await fireEvent.press(screen.getByText('Save'));
   expect(save).not.toHaveBeenCalled();
   const pad = responders.mock.calls[0][0];
   await fireEvent.press(screen.getByText('Navy'));
   await act(async () => { pad.onPanResponderGrant?.(touch(10, 10), gestureState); });
   await act(async () => { pad.onPanResponderMove?.(touch(45, 38), gestureState); });
-  await fireEvent.press(screen.getByText('Save & Use Signature'));
+  await fireEvent.press(screen.getByText('Save'));
   expect(save).toHaveBeenCalledWith(expect.stringMatching(/viewBox="0 0 320 170".*stroke="#1E3A5F"/s));
   expect(screen.getByText('Sign here with your finger or mouse')).toBeTruthy();
 });

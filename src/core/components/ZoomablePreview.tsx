@@ -1,9 +1,14 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRef, type ReactNode } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { PinchGestureHandler, State } from 'react-native-gesture-handler';
+import type { ReactNode } from 'react';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation, useAnimatedStyle, useSharedValue, withSpring,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { radius } from '../theme';
+import { MAX_ZOOM, anchoredOffset } from './ZoomSurface';
 import { AppText } from './ui';
 
 export type PreviewZoom = {
@@ -13,7 +18,7 @@ export type PreviewZoom = {
 };
 
 const FIT: PreviewZoom = { scale: 1, x: 0.5, y: 0.5 };
-const clampFraction = (value: number) => Math.max(0, Math.min(1, value));
+const SPRING_BACK = { damping: 18, stiffness: 220, mass: 0.6 };
 
 export function ZoomablePreview({
   children,
@@ -28,77 +33,104 @@ export function ZoomablePreview({
   compact?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-  const translate = useRef(new Animated.ValueXY()).current;
-  const reset = () => {
-    scaleAnim.setValue(1);
-    translate.setValue({ x: 0, y: 0 });
-  };
-  const dimensions = useRef({ width: 0, height: 0 });
-  const anchor = useRef(FIT);
-  const skipTapUntil = useRef(0);
-  const native = Platform.OS !== 'web';
+  const scale = useSharedValue(1);
+  const x = useSharedValue(0);
+  const y = useSharedValue(0);
+  const width = useSharedValue(0);
+  const height = useSharedValue(0);
+  const start = useSharedValue({ scale: 1, x: 0, y: 0, focalX: 0, focalY: 0 });
+  const lastFocal = useSharedValue({ x: 0, y: 0 });
+  const pinchActive = useSharedValue(false);
+  const pinchEndedAt = useSharedValue(0);
+
+  // Live preview: the content follows the fingers while pinching and hands the
+  // final scale / focal point off to the full-screen viewer on release.
+  const pinch = Gesture.Pinch()
+    .onStart((event) => {
+      cancelAnimation(scale);
+      cancelAnimation(x);
+      cancelAnimation(y);
+      pinchActive.value = true;
+      start.value = {
+        scale: scale.value, x: x.value, y: y.value,
+        focalX: event.focalX, focalY: event.focalY,
+      };
+      lastFocal.value = { x: event.focalX, y: event.focalY };
+    })
+    .onUpdate((event) => {
+      const viewW = width.value;
+      const viewH = height.value;
+      if (viewW <= 0 || viewH <= 0) return;
+      const origin = start.value;
+      const next = Math.max(1, Math.min(MAX_ZOOM, origin.scale * event.scale));
+      lastFocal.value = { x: event.focalX, y: event.focalY };
+      x.value = anchoredOffset(origin.x, origin.focalX, event.focalX, viewW, origin.scale, next, viewW);
+      y.value = anchoredOffset(origin.y, origin.focalY, event.focalY, viewH, origin.scale, next, viewH);
+      scale.value = next;
+    })
+    .onFinalize((_event, success) => {
+      if (!pinchActive.value) return;
+      pinchActive.value = false;
+      pinchEndedAt.value = Date.now();
+      const viewW = width.value;
+      const viewH = height.value;
+      const currentScale = scale.value;
+      if (success && viewW > 0 && viewH > 0 && currentScale > 1.08) {
+        const focal = lastFocal.value;
+        const contentX = (focal.x - viewW / 2 - x.value) / currentScale + viewW / 2;
+        const contentY = (focal.y - viewH / 2 - y.value) / currentScale + viewH / 2;
+        const zoom: PreviewZoom = {
+          scale: Math.round(currentScale * 100) / 100,
+          x: Math.max(0, Math.min(1, contentX / viewW)),
+          y: Math.max(0, Math.min(1, contentY / viewH)),
+        };
+        scheduleOnRN(onOpen, zoom);
+        scale.value = 1;
+        x.value = 0;
+        y.value = 0;
+      } else {
+        scale.value = withSpring(1, SPRING_BACK);
+        x.value = withSpring(0, SPRING_BACK);
+        y.value = withSpring(0, SPRING_BACK);
+      }
+    });
+
+  const tap = Gesture.Tap().onEnd((_event, success) => {
+    if (!success) return;
+    if (Date.now() - pinchEndedAt.value < 300) return;
+    scheduleOnRN(onOpen, FIT);
+  });
+
+  const contentStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: x.value },
+      { translateY: y.value },
+      { scale: scale.value },
+    ],
+  }));
 
   return (
-    <PinchGestureHandler
-      enabled={native}
-      onHandlerStateChange={({ nativeEvent }) => {
-        if (nativeEvent.state === State.BEGAN) anchor.current = FIT;
-        if (nativeEvent.state === State.END) {
-          const scale = Math.min(5, nativeEvent.scale);
-          skipTapUntil.current = Date.now() + 300;
-          if (scale > 1.08) onOpen({ ...anchor.current, scale });
-          reset();
-        } else if (nativeEvent.state === State.CANCELLED || nativeEvent.state === State.FAILED) {
-          reset();
-        }
-      }}
-      onGestureEvent={({ nativeEvent }) => {
-        const { width, height } = dimensions.current;
-        if (width <= 0 || height <= 0) return;
-        if (anchor.current === FIT) {
-          anchor.current = {
-            scale: 1,
-            x: clampFraction(nativeEvent.focalX / width),
-            y: clampFraction(nativeEvent.focalY / height),
-          };
-        }
-        const scale = Math.max(1, Math.min(5, nativeEvent.scale));
-        const shift = (size: number, fraction: number, focal: number) => {
-          const limit = size * (scale - 1) / 2;
-          const value = focal - size / 2 - (fraction - 0.5) * size * scale;
-          return Math.max(-limit, Math.min(limit, value));
-        };
-        scaleAnim.setValue(scale);
-        translate.setValue({
-          x: shift(width, anchor.current.x, nativeEvent.focalX),
-          y: shift(height, anchor.current.y, nativeEvent.focalY),
-        });
-      }}
-    >
-      <Pressable
+    <GestureDetector gesture={Gesture.Simultaneous(pinch, tap)}>
+      <View
+        accessible
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityHint={native ? 'You can also spread two fingers over the preview to enlarge it.' : undefined}
-        onPress={() => {
-          if (Date.now() >= skipTapUntil.current) onOpen(FIT);
-        }}
+        accessibilityHint="You can also spread two fingers over the preview to enlarge it."
         onLayout={({ nativeEvent }) => {
-          dimensions.current = nativeEvent.layout;
+          width.value = nativeEvent.layout.width;
+          height.value = nativeEvent.layout.height;
         }}
         style={[style, styles.preview]}
       >
-        <Animated.View style={[styles.content, {
-          transform: [...translate.getTranslateTransform(), { scale: scaleAnim }],
-        }]}>
+        <Animated.View testID="zoom-preview-content" style={[styles.content, contentStyle]}>
           {children}
         </Animated.View>
         <View pointerEvents="none" style={styles.badge}>
           <MaterialCommunityIcons name="magnify-plus-outline" size={14} color="#FFFFFF" />
-          {!compact && <AppText size={11} semibold color="#FFFFFF">{native ? 'Tap or pinch to zoom' : 'Tap to zoom'}</AppText>}
+          {!compact && <AppText size={11} semibold color="#FFFFFF">Tap or pinch to zoom</AppText>}
         </View>
-      </Pressable>
-    </PinchGestureHandler>
+      </View>
+    </GestureDetector>
   );
 }
 

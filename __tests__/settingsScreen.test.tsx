@@ -79,16 +79,16 @@ it('stores appearance and maps preferences and requires the current PIN before d
 
   await fireEvent(screen.getByRole('switch'), 'valueChange', true);
   await fireEvent.changeText(screen.getByLabelText('4-digit PIN'), '12a34');
-  await fireEvent.press(screen.getByText('Enable Lock'));
+  await fireEvent.press(screen.getByText('Enable'));
   expect(store.getState().settings.security).toEqual({ lockEnabled: true, fallbackPin: '1234' });
 
   await fireEvent(screen.getByRole('switch'), 'valueChange', false);
   await fireEvent.changeText(screen.getByLabelText('Current PIN'), '4321');
-  await fireEvent.press(screen.getByText('Disable Lock'));
+  await fireEvent.press(screen.getByText('Disable'));
   expect(screen.getByText(/Incorrect PIN/)).toBeTruthy();
   expect(store.getState().settings.security.lockEnabled).toBe(true);
   await fireEvent.changeText(screen.getByLabelText('Current PIN'), '1234');
-  await fireEvent.press(screen.getByText('Disable Lock'));
+  await fireEvent.press(screen.getByText('Disable'));
   expect(store.getState().settings.security).toEqual({ lockEnabled: false, fallbackPin: null });
   await fireEvent.press(screen.getByText('Shortcuts & Tips'));
   expect(screen.getByText('Open PDFs Anywhere')).toBeTruthy();

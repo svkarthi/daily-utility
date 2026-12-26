@@ -101,7 +101,7 @@ export const DOC_CATEGORIES: DocCategoryMeta[] = [
 
 export const SCAN_FILTERS: { id: ScanFilter; label: string; icon: IconName }[] = [
   { id: 'original', label: 'Original', icon: 'image-outline' },
-  { id: 'document', label: 'Crisp Doc', icon: 'auto-fix' },
+  { id: 'document', label: 'Enhance', icon: 'auto-fix' },
   { id: 'bw', label: 'B&W', icon: 'contrast-circle' },
 ];
 

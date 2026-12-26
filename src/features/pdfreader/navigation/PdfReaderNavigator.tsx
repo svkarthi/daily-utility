@@ -23,7 +23,7 @@ export default function PdfReaderNavigator() {
       <Stack.Screen
         name="PdfViewer"
         component={PdfViewerScreen}
-        options={{ title: 'Reading PDF' }}
+        options={{ title: 'PDF' }}
       />
     </Stack.Navigator>
   );

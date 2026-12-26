@@ -576,10 +576,10 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           ]}
         />
         <View style={styles.sheetActionStack}>
-          <AppButton label="Save Bookmark" icon="bookmark-check" onPress={handleSaveBookmark} />
+          <AppButton label="Save" icon="bookmark-check" onPress={handleSaveBookmark} />
           {currentBookmark && pdf ? (
             <AppButton
-              label="Remove Bookmark"
+              label="Remove"
               icon="bookmark-remove-outline"
               variant="danger"
               onPress={() => {
@@ -601,19 +601,19 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
       >
         <View style={styles.chipRow}>
           <Chip
-            label="Sticky Note"
+            label="Note"
             icon="note-text-outline"
             active={noteKind === 'note'}
             onPress={() => setNoteKind('note')}
           />
           <Chip
-            label="Highlight Excerpt"
+            label="Highlight"
             icon="marker"
             active={noteKind === 'highlight'}
             onPress={() => setNoteKind('highlight')}
           />
           <Chip
-            label="Grab Page Text"
+            label="Extract"
             icon="text-box-outline"
             onPress={() => {
               pageTextIntentRef.current = 'highlight';
@@ -653,7 +653,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           ]}
         />
         <AppButton
-          label={`Save ${noteKind === 'highlight' ? 'Highlight' : 'Note'} on Page ${currentPage}`}
+          label="Save"
           icon="content-save-outline"
           disabled={!noteText.trim()}
           onPress={handleAddNote}
@@ -717,7 +717,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
             onPress={() => setContentsTab('bookmarks')}
           />
           <Chip
-            label="Go to Page"
+            label="Page"
             icon="page-next-outline"
             active={contentsTab === 'goto'}
             onPress={() => setContentsTab('goto')}
@@ -797,7 +797,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
               ]}
             />
             <AppButton
-              label="Jump to Page"
+              label="Jump"
               icon="arrow-right-circle-outline"
               onPress={() => {
                 const n = parseInt(gotoInput, 10);
@@ -835,7 +835,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
               onPress={() => setReadingTheme('sepia')}
             />
             <Chip
-              label="Night / Dark"
+              label="Dark"
               icon="weather-night"
               active={readingTheme === 'dark'}
               onPress={() => setReadingTheme('dark')}
@@ -849,13 +849,13 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           </AppText>
           <View style={styles.chipRow}>
             <Chip
-              label="Continuous Scroll"
+              label="Scroll"
               icon="view-sequential-outline"
               active={viewMode === 'continuous'}
               onPress={() => setViewMode('continuous')}
             />
             <Chip
-              label="Single Page"
+              label="Single"
               icon="file-outline"
               active={viewMode === 'single'}
               onPress={() => setViewMode('single')}
@@ -879,7 +879,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           />
           {savedSignatureSvg ? (
             <AppButton
-              label="Draw New Signature"
+              label="Redraw"
               icon="pencil-outline"
               variant="secondary"
               disabled={signingBusy}
@@ -900,7 +900,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
             }}
           />
           <AppButton
-            label="Extract / Split Page Range"
+            label="Split"
             icon="content-cut"
             variant="secondary"
             onPress={() => {
@@ -913,7 +913,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           {pdf ? (
             <View style={styles.rowBtns}>
               <AppButton
-                label="Share PDF"
+                label="Share"
                 icon="share-variant-outline"
                 variant="secondary"
                 onPress={() => {
@@ -969,7 +969,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           ]}
         />
         <AppButton
-          label={splitting ? 'Extracting Pages...' : 'Create Extracted PDF'}
+          label={splitting ? 'Extracting...' : 'Extract'}
           icon="content-cut"
           disabled={splitting || !splitRange.trim()}
           onPress={() => void handleSplitPdf()}
@@ -997,7 +997,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           ]}
         />
         <AppButton
-          label="Unlock PDF"
+          label="Unlock"
           icon="lock-open-outline"
           disabled={!passwordInput}
           onPress={() => {

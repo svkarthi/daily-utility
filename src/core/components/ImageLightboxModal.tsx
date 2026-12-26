@@ -12,6 +12,7 @@ import {
 import {
   GestureHandlerRootView,
 } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { radius, spacing } from '../theme';
@@ -22,6 +23,8 @@ import type { PreviewZoom } from './ZoomablePreview';
 export type LightboxImageItem = {
   uri: string;
   label?: string;
+  /** Page rotation in degrees (90/270 swaps the fitted content bounds). */
+  rotation?: number;
 };
 
 type ImageLightboxModalProps = {
@@ -55,17 +58,30 @@ export function ImageLightboxModal({
   const [zoom, setZoom] = useState(initialZoom?.scale ?? 1);
   const [request, setRequest] = useState<{ scale: number } | null>(null);
   const [viewport, setViewport] = useState<{ width: number; height: number }>();
+  const swipeOffset = useSharedValue(0);
 
   useEffect(() => {
     setIndex(initialIndex);
     setZoom(initialZoom?.scale ?? 1);
     setRequest(null);
-  }, [visible, initialIndex, initialZoom]);
+    swipeOffset.value = 0;
+  }, [visible, initialIndex, initialZoom, swipeOffset]);
+
+  const layoutSize = viewport ?? { width, height: Math.max(1, height - 180) };
+  const swipeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: swipeOffset.value }],
+  }));
+  const prevStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: swipeOffset.value - layoutSize.width }],
+  }));
+  const nextStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: swipeOffset.value + layoutSize.width }],
+  }));
 
   if (!visible || !images.length) return null;
   const index = Math.max(0, Math.min(selectedIndex, images.length - 1));
   const current = images[index];
-  const imageSize = viewport ?? { width, height: Math.max(1, height - 180) };
+  const imageSize = layoutSize;
   const zoomFromCenter = (target: number) => {
     const scale = Math.max(1, Math.min(MAX_ZOOM, target));
     setRequest({ scale });
@@ -73,9 +89,45 @@ export function ImageLightboxModal({
   };
 
   const changeImage = (next: number) => {
+    swipeOffset.value = 0;
     setIndex(next);
     if (!keepZoomBetweenImages) zoomFromCenter(1);
   };
+  const handleSwipe = (direction: -1 | 1) => {
+    const next = index + direction;
+    if (next < 0 || next >= images.length) {
+      swipeOffset.value = 0;
+      return;
+    }
+    changeImage(next);
+  };
+
+  const renderSlide = (slideIndex: number, size: { width: number; height: number }) => {
+    const item = images[slideIndex];
+    if (!item) return null;
+    if (renderImage) {
+      return <View style={[styles.slide, size]}>{renderImage(slideIndex, size)}</View>;
+    }
+    const rotation = item.rotation ?? 0;
+    const sideways = Math.abs(rotation % 180) === 90;
+    const box = sideways
+      ? { width: size.height, height: size.width }
+      : { width: size.width, height: size.height };
+    return (
+      <View style={[styles.slide, size]}>
+        <Image
+          source={{ uri: item.uri }}
+          resizeMode="contain"
+          resizeMethod="scale"
+          style={[
+            box,
+            rotation ? { transform: [{ rotate: `${rotation}deg` }] } : undefined,
+          ]}
+        />
+      </View>
+    );
+  };
+  const multiple = images.length > 1;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -94,10 +146,10 @@ export function ImageLightboxModal({
               </AppText>
             ) : null}
             <AppText size={12} color="#94A3B8">
-              {current.label ?? (images.length > 1
+              {current.label ?? (multiple
                 ? `Image ${index + 1} of ${images.length}`
                 : Platform.OS === 'web'
-                  ? 'Double-tap or use zoom controls'
+                  ? 'Double-tap, pinch or use zoom controls'
                   : 'Pinch or double-tap to zoom')}
             </AppText>
           </View>
@@ -153,25 +205,48 @@ export function ImageLightboxModal({
         <View
           style={styles.flex}
           onLayout={({ nativeEvent }) => {
-            const { width, height } = nativeEvent.layout;
-            if (width > 0 && height > 0) setViewport({ width, height });
+            const { width: nextWidth, height: nextHeight } = nativeEvent.layout;
+            if (nextWidth > 0 && nextHeight > 0) {
+              setViewport({ width: nextWidth, height: nextHeight });
+            }
           }}
         >
-          <ZoomSurface
-            uri={current.uri}
-            {...imageSize}
-            initialZoom={initialZoom}
-            request={request}
-            onZoom={setZoom}
-          >
-            {renderImage ? renderImage(index, imageSize) : (
-              <Image source={{ uri: current.uri }} resizeMode="contain" style={imageSize} />
-            )}
-          </ZoomSurface>
+          {multiple && index > 0 ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, prevStyle]}
+            >
+              {renderSlide(index - 1, imageSize)}
+            </Animated.View>
+          ) : null}
+          {multiple && index < images.length - 1 ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, nextStyle]}
+            >
+              {renderSlide(index + 1, imageSize)}
+            </Animated.View>
+          ) : null}
+          <Animated.View style={[StyleSheet.absoluteFill, swipeStyle]}>
+            <ZoomSurface
+              uri={current.uri}
+              {...imageSize}
+              rotation={current.rotation}
+              initialZoom={initialZoom}
+              request={request}
+              onZoom={setZoom}
+              swipeOffset={multiple ? swipeOffset : undefined}
+              canSwipePrev={index > 0}
+              canSwipeNext={index < images.length - 1}
+              onSwipe={multiple ? handleSwipe : undefined}
+            >
+              {renderSlide(index, imageSize)}
+            </ZoomSurface>
+          </Animated.View>
         </View>
 
         {/* Multi-page Footer Navigation */}
-        {images.length > 1 ? (
+        {multiple ? (
           <View style={styles.footerBar}>
             <Pressable
               disabled={index === 0}
@@ -209,6 +284,11 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(5, 9, 18, 0.96)',
+  },
+  slide: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
   flex: { flex: 1 },
   topBar: {

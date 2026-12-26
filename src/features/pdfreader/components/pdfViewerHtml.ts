@@ -5,6 +5,7 @@
  * Features:
  * - Lazy IntersectionObserver HiDPI canvas rendering (smooth even on 200+ page books)
  * - Continuous scroll & Single-page view modes
+ * - Pinch, double-tap, and (on web) Ctrl/trackpad-wheel zoom
  * - Light, Sepia, and Dark/Night reading themes
  * - Full-text search across all pages with match count & Next/Prev jump
  * - Embedded PDF Table of Contents (Outline) extraction
@@ -528,6 +529,9 @@ export function buildPdfViewerHtml(): string {
   const viewer = document.getElementById('viewer');
   let pinch = null;
   let drag = null;
+  let tapStart = null;
+  let lastTap = null;
+  let lastTouchAt = 0;
 
   function clampZoom(scale) {
     return Math.round(Math.max(0.6, Math.min(5, scale)) * 100) / 100;
@@ -588,8 +592,17 @@ export function buildPdfViewerHtml(): string {
   }
 
   viewer.addEventListener('touchstart', function(event) {
+    lastTouchAt = Date.now();
+    if (event.touches.length !== 1) {
+      tapStart = null;
+    } else if (!pinch) {
+      const touch = event.touches[0];
+      tapStart = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+    }
     if (event.touches.length !== 2 || !pdfDoc || pinch) return;
     drag = null;
+    tapStart = null;
+    lastTap = null;
     const point = pinchPoint(event.touches);
     const anchor = anchorAt(point.x, point.y);
     if (!anchor || point.distance === 0) return;
@@ -600,6 +613,12 @@ export function buildPdfViewerHtml(): string {
   }, { passive: false });
 
   viewer.addEventListener('touchmove', function(event) {
+    if (tapStart && event.touches.length === 1) {
+      const touch = event.touches[0];
+      if (Math.hypot(touch.clientX - tapStart.x, touch.clientY - tapStart.y) > 12) {
+        tapStart = null;
+      }
+    }
     if (drag && event.touches.length === 1) {
       event.preventDefault();
       const finger = event.touches[0];
@@ -637,6 +656,53 @@ export function buildPdfViewerHtml(): string {
 
   viewer.addEventListener('touchend', finishPinch, { passive: false });
   viewer.addEventListener('touchcancel', finishPinch);
+
+  function zoomAtPoint(x, y) {
+    if (!pdfDoc) return;
+    const anchor = anchorAt(x, y);
+    const next = zoomScale > 1.05 ? 1 : 2;
+    applyZoom(next, anchor, x, y);
+    post({ type: 'zoomChanged', scale: zoomScale });
+  }
+
+  // Double tap toggles between fit and 2x, centred on the tapped page point.
+  viewer.addEventListener('touchend', function(event) {
+    if (event.touches.length !== 0 || !tapStart || pinch) return;
+    const start = tapStart;
+    tapStart = null;
+    const now = Date.now();
+    if (now - start.time > 320) return;
+    const touch = (event.changedTouches && event.changedTouches[0]) || start;
+    const x = touch.clientX;
+    const y = touch.clientY;
+    if (Math.hypot(x - start.x, y - start.y) > 18) return;
+    if (lastTap && now - lastTap.time <= 320 && Math.hypot(x - lastTap.x, y - lastTap.y) <= 44) {
+      lastTap = null;
+      event.preventDefault();
+      zoomAtPoint(x, y);
+    } else {
+      lastTap = { x: x, y: y, time: now };
+    }
+  }, { passive: false });
+
+  // Desktop / web trackpad pinch (Ctrl+wheel) and mouse double-click zoom.
+  viewer.addEventListener('dblclick', function(event) {
+    if (Date.now() - lastTouchAt < 700) return;
+    event.preventDefault();
+    zoomAtPoint(event.clientX, event.clientY);
+  });
+
+  viewer.addEventListener('wheel', function(event) {
+    if (!pdfDoc || (!event.ctrlKey && !event.metaKey)) return;
+    event.preventDefault();
+    const delta = Math.max(-120, Math.min(120, event.deltaY || 0));
+    const next = clampZoom(zoomScale * Math.exp(-delta * 0.004));
+    if (next === zoomScale) return;
+    const x = event.clientX;
+    const y = event.clientY;
+    applyZoom(next, anchorAt(x, y), x, y);
+    post({ type: 'zoomChanged', scale: zoomScale });
+  }, { passive: false });
 
   async function handleCommand(cmd) {
     if (!cmd || !cmd.type) return;

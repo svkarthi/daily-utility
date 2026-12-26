@@ -423,7 +423,7 @@ export default function PlacesListScreen() {
 
       {!selecting ? (
         <FloatingActionButton
-          label="Pin Spot"
+          label="Pin"
           icon="crosshairs-gps"
           onPress={() => navigation.navigate('SavePlace', {})}
         />

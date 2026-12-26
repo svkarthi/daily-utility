@@ -1,12 +1,5 @@
-import {
-  Image,
-  Platform,
-  StyleSheet,
-  View,
-  type ImageStyle,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
+import { useState } from 'react';
+import { Image, Platform, StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
 import { radius, useTheme } from '@core/theme';
@@ -20,6 +13,7 @@ type PagePreviewImageProps = {
   annotations?: PageAnnotation[];
   height?: number;
   frameWidth?: number;
+  frameStyle?: StyleProp<ViewStyle>;
   style?: StyleProp<ImageStyle>;
 };
 
@@ -56,28 +50,53 @@ export default function PagePreviewImage({
   annotations,
   height = 240,
   frameWidth,
+  frameStyle,
   style,
 }: PagePreviewImageProps) {
   const { colors } = useTheme();
   const filterStyle = getNativeFilterStyle(filter);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const sideways = rotation === 90 || rotation === 270;
+  const width = frameWidth ?? measuredWidth;
 
-  const rotateStyle: ImageStyle | undefined = rotation
-    ? { transform: [{ rotate: `${rotation}deg` }] }
+  // A rotated photo is laid out in its unrotated, swapped box and then turned
+  // around its centre. This keeps contain-fitting identical to the bounds the
+  // zoom surface computes, even before the image's intrinsic size is known.
+  const unrotatedBox: ImageStyle = sideways
+    ? { width: height, height: width || height }
+    : { width: '100%', height: '100%' };
+  const rotateStyle: ImageStyle['transform'] = rotation
+    ? [{ rotate: `${rotation}deg` }]
     : undefined;
 
   return (
     <View
+      onLayout={
+        frameWidth === undefined
+          ? ({ nativeEvent }) => {
+              const nextWidth = nativeEvent.layout.width;
+              if (nextWidth > 0 && nextWidth !== measuredWidth) setMeasuredWidth(nextWidth);
+            }
+          : undefined
+      }
       style={[
         styles.frame,
         frameWidth === undefined ? undefined : { width: frameWidth },
         { height, backgroundColor: colors.surface, borderColor: colors.border },
+        frameStyle,
       ]}
     >
       <View style={[styles.imageWrap, filterStyle]}>
         <Image
           source={{ uri }}
           resizeMode="contain"
-          style={[styles.image, rotateStyle, style]}
+          resizeMethod="scale"
+          style={[
+            styles.image,
+            unrotatedBox,
+            rotateStyle ? { transform: rotateStyle } : undefined,
+            style,
+          ]}
         />
       </View>
 
@@ -121,10 +140,11 @@ const styles = StyleSheet.create({
   imageWrap: {
     width: '100%',
     height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   image: {
-    width: '100%',
-    height: '100%',
+    flexShrink: 0,
   },
   redactBox: {
     backgroundColor: '#000000',

@@ -651,7 +651,7 @@ export default function MapPinPreview({
                 </AppText>
               </View>
               <AppButton
-                label="Confirm Location"
+                label="Confirm"
                 icon="check"
                 onPress={handleConfirmFullScreen}
               />

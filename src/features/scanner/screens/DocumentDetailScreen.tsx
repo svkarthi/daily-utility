@@ -234,7 +234,7 @@ export default function DocumentDetailScreen() {
         ) : null}
 
         <AppButton
-          label="Export & Share"
+          label="Export"
           icon="export-variant"
           onPress={() => setExportSheetOpen(true)}
         />
@@ -250,7 +250,7 @@ export default function DocumentDetailScreen() {
             },
             {
               id: 'ocr',
-              label: ocrBusy ? 'Reading...' : 'OCR Text',
+              label: ocrBusy ? 'Reading...' : 'Extract',
               icon: 'text-recognition',
               disabled: ocrBusy,
               onPress: () => void handleRunOcr(),
@@ -360,7 +360,7 @@ export default function DocumentDetailScreen() {
                 <View style={styles.stageFilterPill}>
                   <AppText size={10} semibold color="#E2E8F0">
                     {page.filter === 'document'
-                      ? 'Crisp Doc'
+                      ? 'Enhance'
                       : page.filter === 'bw'
                         ? 'B&W'
                         : 'Original'}
@@ -372,12 +372,13 @@ export default function DocumentDetailScreen() {
             <View style={styles.pageFooter}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`Share page ${index + 1} as JPG`}
                 onPress={() => void handleQuickSharePageJpg(index)}
                 style={({ pressed }) => [styles.studioActionPill, pressed && styles.pressed]}
               >
                 <MaterialCommunityIcons name="file-jpg-box" size={15} color="#E9D5FF" />
                 <AppText size={12} bold color="#FFFFFF">
-                  Share JPG
+                  Share
                 </AppText>
               </Pressable>
               <Pressable
@@ -387,7 +388,7 @@ export default function DocumentDetailScreen() {
               >
                 <MaterialCommunityIcons name="image-move" size={15} color="#CBD5E1" />
                 <AppText size={12} semibold color="#CBD5E1">
-                  Save to Gallery
+                  Gallery
                 </AppText>
               </Pressable>
             </View>
@@ -412,6 +413,7 @@ export default function DocumentDetailScreen() {
         images={doc.pages.map((p, i) => ({
           uri: p.uri,
           label: `Page ${i + 1} of ${doc.pages.length}`,
+          rotation: p.rotation,
         }))}
         renderImage={(pageIndex, size) => {
           const page = doc.pages[pageIndex];

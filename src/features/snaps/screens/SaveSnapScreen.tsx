@@ -229,7 +229,7 @@ export default function SaveSnapScreen() {
                 onOpen={(zoom) => setPhotoZoomSelection({ index: 0, zoom })}
                 style={styles.heroFrame}
               >
-                <Image source={{ uri: imageUris[0] }} resizeMode="contain" style={styles.heroImg} />
+                <Image source={{ uri: imageUris[0] }} resizeMode="contain" resizeMethod="scale" style={styles.heroImg} />
               </ZoomablePreview>
               <Pressable
                 accessibilityRole="button"
@@ -274,7 +274,7 @@ export default function SaveSnapScreen() {
                     onOpen={(zoom) => setPhotoZoomSelection({ index: idx, zoom })}
                     compact
                   >
-                    <Image source={{ uri }} style={styles.multiThumb} />
+                    <Image source={{ uri }} resizeMethod="scale" style={styles.multiThumb} />
                   </ZoomablePreview>
                 ))}
               </ScrollView>
@@ -507,13 +507,7 @@ export default function SaveSnapScreen() {
         ]}
       >
         <AppButton
-          label={
-            existing
-              ? 'Save Changes'
-              : imageUris.length > 1
-                ? `Save All ${imageUris.length} Snaps`
-                : 'Save to Snap Vault'
-          }
+          label={!existing && imageUris.length > 1 ? `Save (${imageUris.length})` : 'Save'}
           icon="content-save-outline"
           disabled={imageUris.length === 0}
           onPress={() => void handleSave()}

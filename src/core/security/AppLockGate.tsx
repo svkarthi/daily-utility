@@ -215,7 +215,7 @@ export function AppLockGate({ children }: { children: ReactNode }) {
 
       {hasBiometric ? (
         <AppButton
-          label="Unlock with Biometrics"
+          label="Biometrics"
           icon="fingerprint"
           onPress={() => void attemptBiometric()}
           style={styles.bioBtn}

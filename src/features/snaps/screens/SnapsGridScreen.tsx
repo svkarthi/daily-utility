@@ -551,7 +551,7 @@ export default function SnapsGridScreen() {
 
       {!selecting ? (
         <FloatingActionButton
-          label="Add Snap"
+          label="Add"
           icon="image-plus-outline"
           onPress={() => navigation.navigate('SaveSnap', { initialSource: 'library' })}
         />

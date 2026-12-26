@@ -156,7 +156,7 @@ export default function ExportPdfSheet({
             onPress={() => setFormat('pdf')}
           />
           <Chip
-            label="Word (.docx)"
+            label="Word"
             icon="file-word-box"
             active={format === 'docx'}
             onPress={() => setFormat('docx')}
@@ -219,7 +219,7 @@ export default function ExportPdfSheet({
 
       {format === 'docx' ? (
         <AppButton
-          label={isBusy ? 'Generating Word (.docx)...' : 'Generate & Share Word (.docx)'}
+          label={isBusy ? 'Exporting...' : 'Export'}
           icon="file-word-box"
           disabled={isBusy}
           onPress={() => void handleExportDocx()}
@@ -266,7 +266,7 @@ export default function ExportPdfSheet({
                 onPress={() => setShowPageNumbers((v) => !v)}
               />
               <Chip
-                label="Lock PDF"
+                label="Lock"
                 icon="lock-outline"
                 active={lockPdf}
                 onPress={() => setLockPdf((v) => !v)}
@@ -343,13 +343,7 @@ export default function ExportPdfSheet({
           </View>
 
           <AppButton
-            label={
-              isBusy
-                ? 'Generating PDF...'
-                : lockPdf && pdfPassword.trim()
-                  ? 'Generate Password-Protected PDF'
-                  : 'Generate & Share PDF'
-            }
+            label={isBusy ? 'Exporting...' : 'Export'}
             icon={lockPdf && pdfPassword.trim() ? 'lock-check-outline' : 'file-pdf-box'}
             disabled={isBusy || (lockPdf && !pdfPassword.trim())}
             onPress={() => {
@@ -394,23 +388,13 @@ export default function ExportPdfSheet({
 
           <View style={styles.actionStack}>
             <AppButton
-              label={
-                isBusy
-                  ? `Preparing ${formatLabel}...`
-                  : doc.pages.length > 1
-                    ? `Share Page ${safePageIndex + 1} as ${formatLabel}`
-                    : `Share as ${formatLabel}`
-              }
+              label={isBusy ? 'Preparing...' : 'Share'}
               icon="share-variant-outline"
               disabled={isBusy}
               onPress={() => void handleShareImage()}
             />
             <AppButton
-              label={
-                doc.pages.length > 1
-                  ? `Save All ${doc.pages.length} Pages to Gallery (${formatLabel})`
-                  : `Save to Phone Gallery (${formatLabel})`
-              }
+              label="Gallery"
               icon="image-move"
               variant="secondary"
               disabled={isBusy}

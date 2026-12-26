@@ -367,7 +367,7 @@ export default function SavePlaceScreen() {
         {photoUri ? (
           <View style={styles.photoStage}>
             <ZoomablePreview label="Open landmark photo to zoom" onOpen={setPhotoZoom}>
-              <Image source={{ uri: photoUri }} style={styles.photoPreview} />
+              <Image source={{ uri: photoUri }} resizeMethod="scale" style={styles.photoPreview} />
             </ZoomablePreview>
             <Pressable
               accessibilityRole="button"
@@ -531,7 +531,7 @@ export default function SavePlaceScreen() {
         ]}
       >
         <AppButton
-          label={existing ? 'Save Changes' : 'Save Place'}
+          label="Save"
           icon="content-save-outline"
           onPress={handleSave}
           disabled={locating && !hasValidCoords}

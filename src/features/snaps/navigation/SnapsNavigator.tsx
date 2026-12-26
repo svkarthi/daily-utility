@@ -25,13 +25,13 @@ export default function SnapsNavigator() {
         name="SaveSnap"
         component={SaveSnapScreen}
         options={({ route }) => ({
-          title: route.params?.snapId ? 'Edit Screenshot / Photo' : 'Save Screenshot / Photo',
+          title: route.params?.snapId ? 'Edit' : 'Snap',
         })}
       />
       <Stack.Screen
         name="SnapDetail"
         component={SnapDetailScreen}
-        options={{ title: 'Snap Details' }}
+        options={{ title: 'Snap' }}
       />
     </Stack.Navigator>
   );

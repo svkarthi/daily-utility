@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react-native';
 import { createRef } from 'react';
 
 import PdfJsCanvasViewer, { type PdfViewerHandle } from '../src/features/pdfreader/components/PdfJsCanvasViewer';
+import { buildPdfViewerHtml } from '../src/features/pdfreader/components/pdfViewerHtml';
 
 const mockInject = jest.fn();
 let mockReceive: (event: { nativeEvent: { data: string } }) => void;
@@ -100,4 +101,15 @@ it('exposes page, zoom, search, password, and error messages from the renderer',
   expect(onPageText).toHaveBeenCalledWith(3, 'Booking reference');
   expect(onPasswordRequired).toHaveBeenCalledWith(true);
   expect(onError).toHaveBeenCalledWith('Invalid PDF');
+});
+
+it('includes pinch, double-tap, and desktop wheel zoom handlers in the viewer HTML', () => {
+  const html = buildPdfViewerHtml();
+  expect(html).toContain("viewer.addEventListener('touchstart'");
+  expect(html).toContain("viewer.addEventListener('touchend'");
+  expect(html).toContain("viewer.addEventListener('dblclick'");
+  expect(html).toContain("viewer.addEventListener('wheel'");
+  expect(html).toContain('function zoomAtPoint(x, y)');
+  expect(html).toContain("post({ type: 'zoomChanged', scale: zoomScale })");
+  expect(html).toContain('event.ctrlKey');
 });

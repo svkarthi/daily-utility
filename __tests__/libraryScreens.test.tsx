@@ -78,10 +78,44 @@ jest.mock('@core/theme', () => ({
   radius: { sm: 6, md: 10, lg: 16, pill: 30 },
 }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: (text: string) => mockClipboard(text) }));
-jest.mock('react-native-gesture-handler', () => ({
-  PinchGestureHandler: require('react-native').View,
-  State: { BEGAN: 2, ACTIVE: 4, END: 5 },
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
 }));
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: require('react-native').View, createAnimatedComponent: (view: unknown) => view },
+  useSharedValue: (value: unknown) => require('react').useRef({ value }).current,
+  useAnimatedStyle: (getStyle: () => object) => getStyle(),
+  withTiming: (value: number) => value,
+  withSpring: (value: number) => value,
+  withDecay: (value: number) => value,
+  cancelAnimation: jest.fn(),
+}));
+jest.mock('react-native-gesture-handler', () => {
+  const { View } = require('react-native');
+  const createGesture = () => {
+    const gesture: Record<string, unknown> = {};
+    const chain = () => () => gesture;
+    gesture.onStart = chain();
+    gesture.onBegin = chain();
+    gesture.onEnd = chain();
+    gesture.onUpdate = chain();
+    gesture.onFinalize = chain();
+    gesture.averageTouches = chain();
+    gesture.numberOfTaps = chain();
+    gesture.maxDelay = chain();
+    gesture.enabled = chain();
+    gesture.simultaneousWithExternalGesture = chain();
+    return gesture;
+  };
+  return {
+    GestureHandlerRootView: View,
+    Gesture: { Pan: createGesture, Pinch: createGesture, Tap: createGesture, Simultaneous: (...gestures: unknown[]) => gestures },
+    GestureDetector: View,
+    PinchGestureHandler: View,
+    State: { BEGAN: 2, ACTIVE: 4, END: 5 },
+  };
+});
 jest.mock('../src/core/components/ImageLightboxModal', () => ({ ImageLightboxModal: () => null }));
 jest.mock('../src/features/scanner/services/imageExportService', () => ({
   exportPageAsImage: (...args: unknown[]) => mockPageShare(...args),
@@ -172,12 +206,12 @@ it('imports and reopens a PDF without duplicating the library entry', async () =
   mockPick.mockResolvedValue([first]);
   await showLibrary(store);
   expect(screen.getByText('No PDFs yet')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Open PDF'));
+  await fireEvent.press(screen.getByText('Open'));
   expect(await screen.findByText('Guide')).toBeTruthy();
   const stored = store.getState().pdfFiles.items[0];
   expect(mockNavigate).toHaveBeenLastCalledWith('PdfViewer', { pdfId: stored.id });
 
-  await fireEvent.press(screen.getByText('Open PDF'));
+  await fireEvent.press(screen.getByText('Open'));
   expect(store.getState().pdfFiles.items).toHaveLength(1);
   expect(mockNavigate).toHaveBeenLastCalledWith('PdfViewer', { pdfId: stored.id });
   expect(mockToast).toHaveBeenLastCalledWith('Opened existing “Guide”', 'info');
@@ -252,7 +286,7 @@ it('sorts Saved Places using current coordinates, filters them, and deletes a se
   await fireEvent.press(screen.getByLabelText('Mark as favorite'));
   expect(store.getState().places.items.find((p) => p.id === 'clinic')?.isFavorite).toBe(true);
   await fireEvent.press(screen.getByText('Select'));
-  await fireEvent.press(screen.getByText('Select All'));
+  await fireEvent.press(screen.getByLabelText('Select all'));
   await fireEvent.press(screen.getByText('Delete (1)'));
   await fireEvent.press(screen.getByText('Delete'));
   expect(store.getState().places.items.map((p) => p.id)).toEqual(['park']);
@@ -306,12 +340,12 @@ it('captures GPS for a new place and saves the named location with its chosen ph
   mockPickPhoto.mockResolvedValue('file:///place-photos/gate.jpg');
   await render(<Provider store={store}><SavePlaceScreen /></Provider>);
   expect(await screen.findByText('Location Locked')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Save Place'));
+  await fireEvent.press(screen.getByText('Save'));
   expect(mockToast).toHaveBeenLastCalledWith('Enter a recognizable place name first', 'error');
   await fireEvent.changeText(screen.getAllByDisplayValue('')[0], 'Library');
   await fireEvent.press(screen.getByText('Gallery'));
   expect(mockPickPhoto).toHaveBeenCalledWith('library');
-  await fireEvent.press(screen.getByText('Save Place'));
+  await fireEvent.press(screen.getByText('Save'));
   expect(store.getState().places.items).toMatchObject([{
     name: 'Library', latitude: 13.123456, longitude: 80.123456,
     address: 'Main Street', photoUri: 'file:///place-photos/gate.jpg',
@@ -329,7 +363,7 @@ it('stores extracted screenshot text and copies the selected image into Snap Vau
   await fireEvent.changeText(screen.getAllByDisplayValue('')[0], 'Rail booking');
   await fireEvent.press(await screen.findByText('Extract'));
   expect(screen.getByDisplayValue('Booking ABC123')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Save to Snap Vault'));
+  await fireEvent.press(screen.getByText('Save'));
   expect(mockPickSnaps).toHaveBeenCalledWith('library', true);
   expect(mockPersistSnap).toHaveBeenCalledWith('file:///cache/ticket.jpg');
   expect(store.getState().snaps.items).toMatchObject([{
@@ -367,7 +401,7 @@ it('copies saved coordinates and records a visit when navigating to the place', 
   await render(<Provider store={store}><PlaceDetailScreen /></Provider>);
   await fireEvent.press(screen.getByLabelText('Copy coordinates'));
   expect(mockClipboard).toHaveBeenCalledWith(expect.stringMatching(/13\.0+.*80\.0+/));
-  await fireEvent.press(screen.getByText('Navigate in Maps'));
+  await fireEvent.press(screen.getByText('Navigate'));
   expect(store.getState().places.items[0].visitCount).toBe(1);
   expect(mockExternalUrl).toHaveBeenCalledWith(expect.stringMatching(/google.*maps|geo:/));
   await fireEvent.press(screen.getByText('Edit'));
@@ -383,7 +417,7 @@ it('updates OCR text on an existing snap and copies it from the details screen',
     collection: 'tickets', tags: ['trip'], caption: 'Train booking',
   }));
   await render(<Provider store={store}><SnapDetailScreen /></Provider>);
-  await fireEvent.press(screen.getByText('Extract Text'));
+  await fireEvent.press(screen.getByText('Extract'));
   expect(store.getState().snaps.items[0].ocrText).toBe('Confirmation 123');
   await fireEvent.press(screen.getByText('Copy'));
   expect(mockClipboard).toHaveBeenCalledWith('Confirmation 123');
@@ -408,9 +442,9 @@ it('shares a scan page and opens the scan in the PDF Reader', async () => {
   mockExportScan.mockResolvedValue(first);
   mockGallerySave.mockResolvedValue(1);
   await render(<Provider store={store}><DocumentDetailScreen /></Provider>);
-  await fireEvent.press(screen.getByText('Share JPG'));
+  await fireEvent.press(screen.getByLabelText('Share page 1 as JPG'));
   expect(mockPageShare).toHaveBeenCalledWith('Member card', page, 0, { format: 'jpeg', quality: 'high' });
-  await fireEvent.press(screen.getByText('Save to Gallery'));
+  await fireEvent.press(screen.getByText('Gallery'));
   expect(mockGallerySave).toHaveBeenCalledWith(expect.objectContaining({ id: 'scan' }), expect.objectContaining({ pageIndex: 0 }));
   await fireEvent.press(screen.getByText('PDF Reader'));
   expect(mockParentNavigate).toHaveBeenCalledWith('PdfReader', expect.objectContaining({ screen: 'PdfViewer' }));
@@ -502,12 +536,12 @@ it('updates PDF metadata, shows share and print failures, and deletes the select
   await fireEvent.press(screen.getAllByText('pencil-outline')[0]);
   const sheet = within(screen.getByTestId('Edit PDF Details'));
   await fireEvent.changeText(sheet.getByDisplayValue(/Guide|Invoice/), ' Updated PDF ');
-  await fireEvent.press(sheet.getByText('Save Changes'));
+  await fireEvent.press(sheet.getByText('Save'));
   expect(screen.getByText('Updated PDF')).toBeTruthy();
   await fireEvent.press(screen.getByText('Select'));
-  await fireEvent.press(screen.getByText('Select All'));
-  await fireEvent.press(screen.getByText('Deselect All'));
-  await fireEvent.press(screen.getByText('Select All'));
+  await fireEvent.press(screen.getByLabelText('Select all'));
+  await fireEvent.press(screen.getByLabelText('Deselect all'));
+  await fireEvent.press(screen.getByLabelText('Select all'));
   await fireEvent.press(screen.getByText('Delete (2)'));
   await fireEvent.press(within(screen.getByTestId('Delete 2 PDFs?')).getByText('Delete'));
   expect(store.getState().pdfFiles.items).toEqual([]);
@@ -540,10 +574,10 @@ it('keeps existing OCR text through recognition failure and updates it on a retr
   mockExtractPages.mockRejectedValueOnce(new Error('OCR engine unavailable'))
     .mockResolvedValueOnce('Updated member number');
   await render(<Provider store={store}><DocumentDetailScreen /></Provider>);
-  await fireEvent.press(screen.getByText('OCR Text'));
+  await fireEvent.press(screen.getByText('Extract'));
   expect(mockToast).toHaveBeenLastCalledWith('OCR engine unavailable', 'error');
   expect(screen.getByText('Previously saved')).toBeTruthy();
-  await fireEvent.press(screen.getByText('OCR Text'));
+  await fireEvent.press(screen.getByText('Extract'));
   expect(store.getState().documents.items[0].ocrText).toBe('Updated member number');
   await fireEvent.press(screen.getByText('Copy'));
   expect(mockClipboard).toHaveBeenCalledWith('Updated member number');

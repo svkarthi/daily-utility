@@ -109,7 +109,7 @@ it('allows retrying dismissed biometric authentication', async () => {
   await render(gate);
   expect(screen.getByText('Authenticate to unlock.')).toBeTruthy();
   expect(screen.queryByText('Private library')).toBeNull();
-  await fireEvent.press(screen.getByText('Unlock with Biometrics'));
+  await fireEvent.press(screen.getByText('Biometrics'));
   expect(screen.getByText('Private library')).toBeTruthy();
   expect(mockAuthenticate).toHaveBeenCalledTimes(2);
 });
