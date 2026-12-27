@@ -19,7 +19,7 @@ import { Skeleton } from '@core/components/Skeleton';
 import { useToast } from '@core/components/ToastProvider';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
-import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
+import { AppButton, AppText, Card, Chip, useStickyFooterPadding } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import MapPinPreview from '../components/MapPinPreview';
@@ -36,7 +36,7 @@ export default function SavePlaceScreen() {
   const dispatch = useAppDispatch();
   const { colors } = useTheme();
   const { showToast } = useToast();
-  const bottomInset = useBottomInset();
+  const stickyFooterPadding = useStickyFooterPadding();
 
   const editingId = route.params?.placeId;
   const existing = useAppSelector((s) =>
@@ -209,7 +209,6 @@ export default function SavePlaceScreen() {
             placeholder="Place name *"
             placeholderTextColor={colors.muted}
             style={[styles.titleInput, { color: colors.text }]}
-            autoFocus={!existing}
           />
           {name.length > 0 ? (
             <Pressable onPress={() => setName('')} hitSlop={8}>
@@ -526,7 +525,7 @@ export default function SavePlaceScreen() {
           {
             backgroundColor: colors.card,
             borderTopColor: colors.border,
-            paddingBottom: bottomInset,
+            paddingBottom: stickyFooterPadding,
           },
         ]}
       >

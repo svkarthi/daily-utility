@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import { BottomSheetModal } from '../components/BottomSheetModal';
@@ -36,6 +36,20 @@ export default function SettingsScreen() {
   const [disablePin, setDisablePin] = useState('');
   const [disableError, setDisableError] = useState(false);
   const [showPin, setShowPin] = useState(false);
+  const setupPinRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const disablePinRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  useEffect(() => {
+    if (!lockSheetOpen) return;
+    const t = setTimeout(() => setupPinRef.current?.focus(), 180);
+    return () => clearTimeout(t);
+  }, [lockSheetOpen]);
+
+  useEffect(() => {
+    if (!disableSheetOpen) return;
+    const t = setTimeout(() => disablePinRef.current?.focus(), 180);
+    return () => clearTimeout(t);
+  }, [disableSheetOpen]);
 
   const handleSelectTheme = (mode: ThemeMode) => {
     dispatch(setThemeMode(mode));
@@ -173,7 +187,11 @@ export default function SettingsScreen() {
 
         {/* App Lock */}
         <View style={styles.switchRow}>
-          <View style={[styles.labelRow, styles.flex]}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => handleToggleLock(!lockEnabled)}
+            style={({ pressed }) => [styles.labelRow, styles.flex, pressed && styles.pressed]}
+          >
             <IconBadge
               icon={lockEnabled ? 'shield-lock-outline' : 'lock-open-outline'}
               color={lockEnabled ? colors.success : colors.primary}
@@ -188,7 +206,7 @@ export default function SettingsScreen() {
                 {lockEnabled ? 'Biometrics & PIN active' : 'Biometrics or 4-digit PIN'}
               </AppText>
             </View>
-          </View>
+          </Pressable>
           <Switch
             value={lockEnabled}
             onValueChange={handleToggleLock}
@@ -284,6 +302,7 @@ export default function SettingsScreen() {
               })}
             </View>
             <TextInput
+              ref={setupPinRef}
               value={pinDraft}
               onChangeText={(txt) => setPinDraft(txt.replace(/\D/g, '').slice(0, 4))}
               keyboardType="number-pad"
@@ -363,6 +382,7 @@ export default function SettingsScreen() {
               })}
             </View>
             <TextInput
+              ref={disablePinRef}
               value={disablePin}
               onChangeText={(txt) => {
                 setDisablePin(txt.replace(/\D/g, '').slice(0, 4));

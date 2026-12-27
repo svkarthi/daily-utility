@@ -871,7 +871,9 @@ export default function PdfLibraryScreen() {
                     {p.title}
                   </AppText>
                   <AppText size={11} color={colors.muted}>
-                    {p.pageCount > 0 ? `${p.pageCount} pages · ` : ''}
+                    {p.pageCount > 0
+                      ? `${p.pageCount} ${p.pageCount === 1 ? 'page' : 'pages'} · `
+                      : ''}
                     {formatFileSize(p.fileSizeBytes)}
                   </AppText>
                 </View>

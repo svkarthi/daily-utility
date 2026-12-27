@@ -1,6 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import type { ComponentProps, ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
+  Keyboard,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -21,6 +23,34 @@ export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 export function useBottomInset(extra = spacing.lg) {
   const { bottom } = useSafeAreaInsets();
   return Math.max(bottom, spacing.md) + extra;
+}
+
+/**
+ * Bottom padding for sticky action bars inside NativeStack screens.
+ * On Android 15+ edge-to-edge with `adjustResize`, React Navigation offsets
+ * screen content below the native header, so when the soft keyboard opens the
+ * bottom of the screen extends below the IME by roughly `top + 56`.
+ */
+export function useStickyFooterPadding(closedExtra = spacing.sm) {
+  const { top, bottom } = useSafeAreaInsets();
+  const [androidKeyboardOpen, setAndroidKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || typeof Keyboard?.addListener !== 'function') {
+      return;
+    }
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setAndroidKeyboardOpen(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setAndroidKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  if (androidKeyboardOpen) {
+    return Math.max(top, 24) + 56 + spacing.sm;
+  }
+  return Math.max(bottom, spacing.md) + closedExtra;
 }
 
 type AppTextProps = TextProps & {

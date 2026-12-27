@@ -207,21 +207,24 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
         sendCommand({ type: 'password', password, initialPage }),
     }));
 
+    const canvasBg =
+      theme === 'dark' ? '#0B1120' : theme === 'sepia' ? '#E7DCC6' : '#E2E8F0';
+
     if (Platform.OS === 'web') {
       return (
-        <View style={styles.fill}>
+        <View style={[styles.fill, { backgroundColor: canvasBg }]}>
           <iframe
             ref={iframeRef}
             title="Daily Utility PDF Reader"
             srcDoc={html}
-            style={{ width: '100%', height: '100%', border: 'none' }}
+            style={{ width: '100%', height: '100%', border: 'none', backgroundColor: canvasBg }}
           />
         </View>
       );
     }
 
     return (
-      <View style={styles.fill}>
+      <View style={[styles.fill, { backgroundColor: canvasBg }]}>
         <WebView
           ref={(node) => {
             webViewRef.current = node;
@@ -235,7 +238,7 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
             req.url === 'about:blank' || req.url.startsWith('https://dailyutility.local')
           }
           onMessage={(e: WebViewMessageEvent) => handleIncomingMessage(e.nativeEvent.data)}
-          style={styles.fill}
+          style={[styles.fill, { backgroundColor: canvasBg }]}
         />
       </View>
     );

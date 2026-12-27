@@ -31,11 +31,13 @@ export function buildPdfViewerHtml(): string {
     --page-filter: none;
     --page-bg: #FFFFFF;
   }
+  html.theme-sepia,
   body.theme-sepia {
     --bg: #E7DCC6;
     --page-filter: sepia(0.32) contrast(0.96) brightness(0.98);
     --page-bg: #FBF5E6;
   }
+  html.theme-dark,
   body.theme-dark {
     --bg: #0B1120;
     --page-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
@@ -48,6 +50,7 @@ export function buildPdfViewerHtml(): string {
     margin: 0;
     padding: 0;
     width: 100%;
+    height: 100%;
     min-height: 100%;
     background: var(--bg);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -742,9 +745,16 @@ export function buildPdfViewerHtml(): string {
         break;
       }
       case 'theme':
+        document.documentElement.classList.remove('theme-sepia', 'theme-dark');
         document.body.classList.remove('theme-sepia', 'theme-dark');
-        if (cmd.theme === 'sepia') document.body.classList.add('theme-sepia');
-        if (cmd.theme === 'dark') document.body.classList.add('theme-dark');
+        if (cmd.theme === 'sepia') {
+          document.documentElement.classList.add('theme-sepia');
+          document.body.classList.add('theme-sepia');
+        }
+        if (cmd.theme === 'dark') {
+          document.documentElement.classList.add('theme-dark');
+          document.body.classList.add('theme-dark');
+        }
         break;
       case 'viewMode':
         viewMode = cmd.mode === 'single' ? 'single' : 'continuous';

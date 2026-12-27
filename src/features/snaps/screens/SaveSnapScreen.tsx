@@ -17,7 +17,7 @@ import {
 import { useToast } from '@core/components/ToastProvider';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
-import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
+import { AppButton, AppText, Card, Chip, useStickyFooterPadding } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import type { SnapsStackParamList } from '../navigation/types';
@@ -47,7 +47,7 @@ export default function SaveSnapScreen() {
   const dispatch = useAppDispatch();
   const { colors } = useTheme();
   const { showToast } = useToast();
-  const bottomInset = useBottomInset();
+  const stickyFooterPadding = useStickyFooterPadding();
 
   const editingId = route.params?.snapId;
   const initialSource = route.params?.initialSource;
@@ -502,7 +502,7 @@ export default function SaveSnapScreen() {
           {
             backgroundColor: colors.card,
             borderTopColor: colors.border,
-            paddingBottom: bottomInset,
+            paddingBottom: stickyFooterPadding,
           },
         ]}
       >

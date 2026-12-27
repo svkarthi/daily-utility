@@ -47,14 +47,36 @@ export async function reverseGeocodeCoords(latitude: number, longitude: number):
   }
 
   try {
-    const results = await Location.reverseGeocodeAsync({ latitude, longitude });
+    const results = await withTimeout(
+      Location.reverseGeocodeAsync({ latitude, longitude }),
+      3000,
+    );
     if (results.length > 0) {
       return formatGeocodedAddress(results[0]);
     }
   } catch {
-    // Reverse geocoding can fail offline; coordinates remain usable.
+    // Reverse geocoding can fail or time out offline; coordinates remain usable.
   }
   return '';
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Location request timed out')), ms);
+    if (typeof timer === 'object' && 'unref' in timer && typeof timer.unref === 'function') {
+      timer.unref();
+    }
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
 }
 
 export async function captureCurrentLocation(): Promise<CapturedLocation> {
@@ -73,16 +95,28 @@ export async function captureCurrentLocation(): Promise<CapturedLocation> {
 
   let position: Location.LocationObject | null = null;
   try {
-    position = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.High,
-    });
+    position = await withTimeout(
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+      4500,
+    );
   } catch {
-    position = await Location.getLastKnownPositionAsync();
+    try {
+      position = await withTimeout(
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        3000,
+      );
+    } catch {
+      try {
+        position = await withTimeout(Location.getLastKnownPositionAsync(), 2000);
+      } catch {
+        position = null;
+      }
+    }
   }
 
   if (!position) {
     throw new Error(
-      'Could not get a GPS fix. Make sure Location Services (GPS) is turned on and try again.',
+      'Could not get a GPS fix. Turn on Location Services or enter coordinates manually.',
     );
   }
 

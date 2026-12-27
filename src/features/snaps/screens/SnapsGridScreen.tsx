@@ -45,6 +45,11 @@ export default function SnapsGridScreen() {
   const { width } = useWindowDimensions();
 
   const numColumns = width >= 960 ? 4 : width >= 640 ? 3 : 2;
+  const gridGap = spacing.sm + 2;
+  const gridTileWidth = Math.max(
+    120,
+    (width - spacing.md * 2 - gridGap * (numColumns - 1)) / numColumns,
+  );
   const snaps = useAppSelector((s) => s.snaps.items);
   const hydrated = useAppSelector((s) => s.snaps.hydrated);
 
@@ -241,7 +246,11 @@ export default function SnapsGridScreen() {
             setSelectedIds([item.id]);
           }
         }}
-        style={({ pressed }) => [styles.gridCell, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.gridCell,
+          { maxWidth: gridTileWidth },
+          pressed && styles.pressed,
+        ]}
       >
         <View
           style={[

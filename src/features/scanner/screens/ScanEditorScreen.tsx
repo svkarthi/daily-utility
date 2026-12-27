@@ -17,7 +17,7 @@ import {
 import { useToast } from '@core/components/ToastProvider';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
-import { AppButton, AppText, Card, Chip, useBottomInset } from '@core/components/ui';
+import { AppButton, AppText, Card, Chip, useStickyFooterPadding } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { setSavedSignatureSvg } from '@core/store/settingsSlice';
 import { radius, spacing, useTheme } from '@core/theme';
@@ -63,7 +63,7 @@ export default function ScanEditorScreen() {
   const dispatch = useAppDispatch();
   const { colors } = useTheme();
   const { showToast } = useToast();
-  const bottomInset = useBottomInset();
+  const stickyFooterPadding = useStickyFooterPadding();
 
   const editingId = route.params?.documentId;
   const initialSource = route.params?.initialSource;
@@ -670,7 +670,7 @@ export default function ScanEditorScreen() {
           {
             backgroundColor: colors.card,
             borderTopColor: colors.border,
-            paddingBottom: Math.max(bottomInset - spacing.md, 14),
+            paddingBottom: stickyFooterPadding,
           },
         ]}
       >

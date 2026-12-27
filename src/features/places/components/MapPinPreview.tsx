@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -54,7 +55,6 @@ function buildLeafletHtml(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     html, body, #map {
       margin: 0; padding: 0; width: 100%; height: 100%;
@@ -111,8 +111,30 @@ function buildLeafletHtml(
          </div>`
       : ''
   }
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
+    window.__SET_PIN__ = function () {};
+    window.__SET_LAYER__ = function () {};
+
+    var mapInitialized = false;
+    function showOfflineFallback() {
+      if (mapInitialized) return;
+      mapInitialized = true;
+      var mapEl = document.getElementById('map');
+      var pinWrapEl = document.getElementById('pinWrap');
+      var pinShadowEl = document.getElementById('pinShadow');
+      if (pinWrapEl) pinWrapEl.style.display = 'none';
+      if (pinShadowEl) pinShadowEl.style.display = 'none';
+      if (mapEl) {
+        mapEl.innerHTML = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:20px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif;color:${isDark ? '#CBD5E1' : '#475569'};gap:8px;"><div style="width:42px;height:42px;border-radius:21px;background:${isDark ? 'rgba(124,58,237,0.22)' : '#EDE9FE'};display:flex;align-items:center;justify-content:center;"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" fill="#7C3AED"/></svg></div><div style="font-size:13px;font-weight:600;color:${isDark ? '#F8FAFC' : '#1E1038'};">Offline Map Preview</div><div style="font-size:11px;line-height:1.4;max-width:240px;">Map tiles need internet. Your GPS coordinates still save and navigate offline.</div></div>';
+      }
+    }
+
+    function initLeafletMap() {
+      if (mapInitialized || typeof L === 'undefined') {
+        if (typeof L === 'undefined') showOfflineFallback();
+        return;
+      }
+      mapInitialized = true;
     var interactive = ${interactive ? 'true' : 'false'};
     var map = L.map('map', {
       zoomControl: true,
@@ -212,6 +234,26 @@ function buildLeafletHtml(
         }
       } catch (_) {}
     });
+    }
+
+    var fallbackTimer = setTimeout(showOfflineFallback, 4000);
+    var cssLink = document.createElement('link');
+    cssLink.rel = 'stylesheet';
+    cssLink.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(cssLink);
+
+    var leafletScript = document.createElement('script');
+    leafletScript.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    leafletScript.async = true;
+    leafletScript.onload = function () {
+      clearTimeout(fallbackTimer);
+      initLeafletMap();
+    };
+    leafletScript.onerror = function () {
+      clearTimeout(fallbackTimer);
+      showOfflineFallback();
+    };
+    document.body.appendChild(leafletScript);
   </script>
 </body>
 </html>`;
@@ -510,6 +552,7 @@ export default function MapPinPreview({
           animationType="slide"
           onRequestClose={() => setFullScreenOpen(false)}
         >
+          <StatusBar style={colors.isDark ? 'light' : 'dark'} />
           <View style={[styles.modalRoot, { backgroundColor: colors.bg }]}>
             <InteractiveMapCanvas
               latitude={draftCoords.lat}
