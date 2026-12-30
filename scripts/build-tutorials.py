@@ -77,7 +77,7 @@ SERIES = {
   ('Save a screenshot','Open Snap Vault and choose a screenshot from your photos.','Snap Vault',['Add screenshot','Recent screenshots']),
   ('Organize it','Give it a title, choose a collection and add tags or a caption. Crop if needed.','Save Snap',['Title and collection','Tags and caption','Crop image']),
   ('Search the text','Extract text with OCR, then search for words in your saved screenshots.','Search Snaps',['Extract text','Search receipts']),
-  ('Share the image','Open a snap and share it. On Android, notes are copied so you can paste them with the image.','Snap Details',['Share image','Caption and OCR text'])]),
+  ('Share the image','Open a snap and share it. On Android, both the image and notes are shared together in one tap.','Snap Details',['Share image','Caption and OCR text'])]),
  'pdf-reader': ('PDF Reader', [
   ('Open a PDF','Import a PDF from the library or open one from another app. Matching files are reused.','PDF Library',['Import PDF','Saved PDFs']),
   ('Resume reading','Reopen a file to return to your last page. Choose continuous scroll or single page.','PDF Viewer',['Resume last page','Reader settings','Continuous / Single']),
