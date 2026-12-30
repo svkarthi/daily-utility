@@ -3,7 +3,7 @@
     "name": "Daily Utility",
     "slug": "daily-utility",
     "scheme": "dailyutility",
-    "version": "2.2.20",
+    "version": "2.2.21",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "splash": {
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.svkarthi.dailyutility",
-      "versionCode": 50,
+      "versionCode": 51,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -33,7 +33,9 @@
       ],
       "blockedPermissions": [
         "android.permission.ACCESS_BACKGROUND_LOCATION",
-        "android.permission.READ_MEDIA_VIDEO"
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#1A0B3E",
@@ -62,7 +64,8 @@
         "expo-image-picker",
         {
           "photosPermission": "Attach a photo to your saved places.",
-          "cameraPermission": "Take a photo of a gate, building, or parking spot."
+          "cameraPermission": "Take a photo of a gate, building, or parking spot.",
+          "microphonePermission": false
         }
       ],
       [

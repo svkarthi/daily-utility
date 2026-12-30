@@ -21,6 +21,7 @@ import {
   SUB_APPS,
 } from '../../features/registry';
 import { ListLoadingState } from '../components/ListLoadingState';
+import { RateAppPrompt } from '../components/RateAppPrompt';
 import {
   AppText,
   Card,
@@ -34,6 +35,12 @@ import type { RootStackParamList } from '../navigation/types';
 import type { PluginRouteTarget, SubAppPlugin } from '../plugins/types';
 import { useAppSelector } from '../store/hooks';
 import { radius, spacing, useTheme } from '../theme';
+import {
+  dismissReviewPromptForever,
+  openStoreReview,
+  recordLaunchAndShouldPrompt,
+  snoozeReviewPrompt,
+} from '../utils/reviewPrompt';
 
 const RECENT_PREVIEW_COUNT = 4;
 const RECENT_FETCH_LIMIT = 12;
@@ -114,6 +121,17 @@ export default function HomeScreen() {
   const [query, setQuery] = useState('');
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [ratePromptVisible, setRatePromptVisible] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void recordLaunchAndShouldPrompt().then((show) => {
+      if (active && show) setRatePromptVisible(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const unsubFocus = navigation.addListener?.('focus', () => setNowMs(Date.now()));
@@ -384,6 +402,21 @@ export default function HomeScreen() {
           </>
         )}
       </View>
+      <RateAppPrompt
+        visible={ratePromptVisible}
+        onRate={() => {
+          setRatePromptVisible(false);
+          void openStoreReview();
+        }}
+        onLater={() => {
+          setRatePromptVisible(false);
+          void snoozeReviewPrompt();
+        }}
+        onNever={() => {
+          setRatePromptVisible(false);
+          void dismissReviewPromptForever();
+        }}
+      />
     </ScrollView>
   );
 }

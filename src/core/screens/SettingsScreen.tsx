@@ -16,6 +16,7 @@ import {
   type MapAppPreference,
 } from '../store/settingsSlice';
 import { radius, spacing, useTheme, type ThemeMode } from '../theme';
+import { openStoreReview } from '../utils/reviewPrompt';
 
 export default function SettingsScreen() {
   const dispatch = useAppDispatch();
@@ -234,6 +235,27 @@ export default function SettingsScreen() {
             />
             <AppText semibold size={15} color={colors.text}>
               Shortcuts &amp; Tips
+            </AppText>
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={20} color={colors.muted} />
+        </Card>
+      </Pressable>
+
+      {/* Rate Daily Utility */}
+      <Pressable
+        onPress={() => void openStoreReview()}
+        style={({ pressed }) => pressed && styles.pressed}
+      >
+        <Card style={styles.linkRow}>
+          <View style={styles.labelRow}>
+            <IconBadge
+              icon="star-outline"
+              color="#F59E0B"
+              bg={colors.surface}
+              size={32}
+            />
+            <AppText semibold size={15} color={colors.text}>
+              Rate Daily Utility
             </AppText>
           </View>
           <MaterialCommunityIcons name="chevron-right" size={20} color={colors.muted} />
