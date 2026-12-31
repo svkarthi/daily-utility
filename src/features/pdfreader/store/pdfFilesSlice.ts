@@ -246,7 +246,34 @@ const pdfFilesSlice = createSlice({
         byId.set(existing.id, existing);
       }
       for (const incoming of action.payload) {
-        byId.set(incoming.id, incoming);
+        const existing = byId.get(incoming.id);
+        if (!existing) {
+          byId.set(incoming.id, incoming);
+          continue;
+        }
+        // Preserve newer local edits (reading progress, bookmarks, annotations) when importing an older backup.
+        const existingTime = existing.updatedAt || existing.lastOpenedAt || '';
+        const incomingTime = incoming.updatedAt || incoming.lastOpenedAt || '';
+        const newer = existingTime >= incomingTime ? existing : incoming;
+        const older = newer === existing ? incoming : existing;
+
+        const bookmarkPages = new Set(newer.bookmarks.map((b) => b.page));
+        const mergedBookmarks = [
+          ...newer.bookmarks,
+          ...older.bookmarks.filter((b) => !bookmarkPages.has(b.page)),
+        ].sort((a, b) => a.page - b.page);
+
+        const annotationIds = new Set(newer.annotations.map((a) => a.id));
+        const mergedAnnotations = [
+          ...newer.annotations,
+          ...older.annotations.filter((a) => !annotationIds.has(a.id)),
+        ];
+
+        byId.set(incoming.id, {
+          ...newer,
+          bookmarks: mergedBookmarks,
+          annotations: mergedAnnotations,
+        });
       }
       state.items = Array.from(byId.values()).sort((a, b) =>
         (b.lastOpenedAt || b.updatedAt).localeCompare(a.lastOpenedAt || a.updatedAt),

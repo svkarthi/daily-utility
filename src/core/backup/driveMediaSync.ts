@@ -1,0 +1,582 @@
+import type { SavedPdf } from '../../features/pdfreader/types';
+import type { SavedPlace } from '../../features/places/types';
+import type { ScannedDocument } from '../../features/scanner/types';
+import type { SavedSnap } from '../../features/snaps/types';
+import type { ManagedFolder } from '../storage/fileCleanup';
+import type { GoogleDriveSyncSelection } from '../store/settingsSlice';
+import {
+  deleteDriveFileById,
+  downloadDriveBinaryFile,
+  type DriveBackupMetadata,
+  listDriveAppDataFiles,
+  uploadDriveBinaryFile,
+} from '../sync/googleDriveBackup';
+import { isBackupFileAvailable } from './fileAvailability';
+import { readLocalFileAsBase64, writeRestoredMediaFile } from './mediaFileIo';
+import type { DriveAssetRef, ParsedSuiteBackup } from './suiteBackup';
+
+export type DriveMediaProgress = {
+  completed: number;
+  total: number;
+};
+
+export type DriveMediaUploadSummary = {
+  driveFiles: Record<string, DriveAssetRef>;
+  existingByName: Map<string, DriveBackupMetadata>;
+  failedKeys: string[];
+  uploadedCount: number;
+  reusedCount: number;
+  skippedTooLargeCount: number;
+  failedCount: number;
+};
+
+export type DriveMediaRestoreSummary = {
+  backup: ParsedSuiteBackup;
+  createdUris: string[];
+  downloadedCount: number;
+  failedCount: number;
+};
+
+function sanitizeSegment(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+}
+
+/** Fast deterministic FNV-1a 32-bit hex digest so replaced photos/docs never collide with stale Drive files. */
+export function contentFingerprint(base64: string, sizeBytes: number): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < base64.length; i++) {
+    hash ^= base64.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${sizeBytes}_${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function inferExtAndMime(uri: string, fallbackExt: 'jpg' | 'pdf'): { ext: string; mimeType: string } {
+  const clean = uri.split('?')[0].toLowerCase();
+  if (fallbackExt === 'pdf' || clean.endsWith('.pdf') || uri.startsWith('data:application/pdf')) {
+    return { ext: 'pdf', mimeType: 'application/pdf' };
+  }
+  if (clean.endsWith('.png') || uri.startsWith('data:image/png')) {
+    return { ext: 'png', mimeType: 'image/png' };
+  }
+  if (clean.endsWith('.webp') || uri.startsWith('data:image/webp')) {
+    return { ext: 'webp', mimeType: 'image/webp' };
+  }
+  return { ext: 'jpg', mimeType: 'image/jpeg' };
+}
+
+export function placePhotoAssetKey(placeId: string): string {
+  return `place:${placeId}`;
+}
+
+export function scanPageAssetKey(docId: string, pageId: string): string {
+  return `scan:${docId}:${pageId}`;
+}
+
+export function snapAssetKey(snapId: string): string {
+  return `snap:${snapId}`;
+}
+
+export function pdfAssetKey(pdfId: string): string {
+  return `pdf:${pdfId}`;
+}
+
+type PendingUpload = {
+  key: string;
+  uri: string;
+  folder: ManagedFolder;
+  namePrefix: string;
+  ext: string;
+  mimeType: string;
+};
+
+/**
+ * Incrementally uploads selected binary assets (Place photos, Scans, Snaps, PDFs)
+ * into Google Drive's hidden appDataFolder. Filenames include a content fingerprint
+ * so replaced photos/pages always upload fresh while unchanged files are reused.
+ */
+export async function uploadSelectedDriveMedia(
+  accessToken: string,
+  data: {
+    places: SavedPlace[];
+    documents: ScannedDocument[];
+    snaps: SavedSnap[];
+    pdfFiles: SavedPdf[];
+  },
+  selection: GoogleDriveSyncSelection,
+  onProgress?: (progress: DriveMediaProgress) => void,
+): Promise<DriveMediaUploadSummary> {
+  const pending: PendingUpload[] = [];
+
+  if (selection.placePhotos) {
+    for (const place of data.places) {
+      if (!place.photoUri) continue;
+      const { ext, mimeType } = inferExtAndMime(place.photoUri, 'jpg');
+      pending.push({
+        key: placePhotoAssetKey(place.id),
+        uri: place.photoUri,
+        folder: 'place-photos',
+        namePrefix: `media__place-photos__${sanitizeSegment(place.id)}`,
+        ext,
+        mimeType,
+      });
+    }
+  }
+
+  if (selection.scans) {
+    for (const doc of data.documents) {
+      for (const page of doc.pages) {
+        if (!page.uri) continue;
+        const { ext, mimeType } = inferExtAndMime(page.uri, 'jpg');
+        pending.push({
+          key: scanPageAssetKey(doc.id, page.id),
+          uri: page.uri,
+          folder: 'scanned-docs',
+          namePrefix: `media__scanned-docs__${sanitizeSegment(doc.id)}_${sanitizeSegment(page.id)}`,
+          ext,
+          mimeType,
+        });
+      }
+    }
+  }
+
+  if (selection.snaps) {
+    for (const snap of data.snaps) {
+      if (!snap.imageUri) continue;
+      const { ext, mimeType } = inferExtAndMime(snap.imageUri, 'jpg');
+      pending.push({
+        key: snapAssetKey(snap.id),
+        uri: snap.imageUri,
+        folder: 'snap-vault',
+        namePrefix: `media__snap-vault__${sanitizeSegment(snap.id)}`,
+        ext,
+        mimeType,
+      });
+    }
+  }
+
+  if (selection.pdfs) {
+    for (const pdf of data.pdfFiles) {
+      if (!pdf.fileUri) continue;
+      const { ext, mimeType } = inferExtAndMime(pdf.fileUri, 'pdf');
+      pending.push({
+        key: pdfAssetKey(pdf.id),
+        uri: pdf.fileUri,
+        folder: 'pdf-library',
+        namePrefix: `media__pdf-library__${sanitizeSegment(pdf.id)}`,
+        ext,
+        mimeType,
+      });
+    }
+  }
+
+  const existingByName = await listDriveAppDataFiles(accessToken);
+
+  if (pending.length === 0) {
+    return {
+      driveFiles: {},
+      existingByName,
+      failedKeys: [],
+      uploadedCount: 0,
+      reusedCount: 0,
+      skippedTooLargeCount: 0,
+      failedCount: 0,
+    };
+  }
+
+  const driveFiles: Record<string, DriveAssetRef> = {};
+  const failedKeys: string[] = [];
+  let uploadedCount = 0;
+  let reusedCount = 0;
+  let skippedTooLargeCount = 0;
+  let failedCount = 0;
+  let completed = 0;
+
+  onProgress?.({ completed: 0, total: pending.length });
+
+  for (const item of pending) {
+    const read = await readLocalFileAsBase64(item.uri);
+    if (!read.ok) {
+      if (read.reason === 'too_large') {
+        skippedTooLargeCount++;
+        failedKeys.push(item.key);
+      } else {
+        failedCount++;
+        failedKeys.push(item.key);
+      }
+      completed++;
+      onProgress?.({ completed, total: pending.length });
+      continue;
+    }
+
+    const fingerprint = contentFingerprint(read.base64, read.sizeBytes);
+    const driveName = `${item.namePrefix}__${fingerprint}.${item.ext}`;
+    const existing = existingByName.get(driveName);
+    if (existing) {
+      driveFiles[item.key] = {
+        fileId: existing.id,
+        name: driveName,
+        folder: item.folder,
+        mimeType: item.mimeType,
+      };
+      reusedCount++;
+      completed++;
+      onProgress?.({ completed, total: pending.length });
+      continue;
+    }
+
+    try {
+      const meta = await uploadDriveBinaryFile(
+        accessToken,
+        driveName,
+        item.mimeType,
+        read.base64,
+      );
+      driveFiles[item.key] = {
+        fileId: meta.id,
+        name: driveName,
+        folder: item.folder,
+        mimeType: item.mimeType,
+      };
+      existingByName.set(driveName, meta);
+      uploadedCount++;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('expired')) {
+        throw err;
+      }
+      failedCount++;
+      failedKeys.push(item.key);
+    }
+
+    completed++;
+    onProgress?.({ completed, total: pending.length });
+  }
+
+  return {
+    driveFiles,
+    existingByName,
+    failedKeys,
+    uploadedCount,
+    reusedCount,
+    skippedTooLargeCount,
+    failedCount,
+  };
+}
+
+const FOLDER_BY_SELECTION_KEY: Record<keyof GoogleDriveSyncSelection, ManagedFolder> = {
+  placePhotos: 'place-photos',
+  scans: 'scanned-docs',
+  snaps: 'snap-vault',
+  pdfs: 'pdf-library',
+};
+
+function isFolderSelected(folder: ManagedFolder, selection: GoogleDriveSyncSelection): boolean {
+  if (folder === 'place-photos') return selection.placePhotos;
+  if (folder === 'scanned-docs') return selection.scans;
+  if (folder === 'snap-vault') return selection.snaps;
+  return selection.pdfs;
+}
+
+/**
+ * Merges previous `driveFiles` manifest entries into the new manifest so that
+ * deselected categories (or items whose upload failed) never lose their previously
+ * backed-up Drive file references.
+ */
+export function mergePreservedDriveFiles(
+  previousDriveFiles: Record<string, DriveAssetRef>,
+  newDriveFiles: Record<string, DriveAssetRef>,
+  selection: GoogleDriveSyncSelection,
+  failedKeys: Set<string> = new Set(),
+): Record<string, DriveAssetRef> {
+  const merged: Record<string, DriveAssetRef> = { ...newDriveFiles };
+  for (const [key, ref] of Object.entries(previousDriveFiles)) {
+    if (merged[key]) continue;
+    if (!isFolderSelected(ref.folder, selection) || failedKeys.has(key)) {
+      merged[key] = ref;
+    }
+  }
+  return merged;
+}
+
+/**
+ * Deletes obsolete `media__*` files from appDataFolder ONLY for categories that
+ * were actively synced in `selection` and are no longer referenced by `activeDriveFiles`.
+ * Never touches deselected categories, and should not be called after partial failures.
+ */
+export async function cleanupOrphanedDriveMedia(
+  accessToken: string,
+  existingByName: Map<string, DriveBackupMetadata>,
+  activeDriveFiles: Record<string, DriveAssetRef>,
+  selection: GoogleDriveSyncSelection,
+): Promise<number> {
+  const activeIds = new Set(Object.values(activeDriveFiles).map((ref) => ref.fileId));
+  const enabledPrefixes = (Object.keys(FOLDER_BY_SELECTION_KEY) as (keyof GoogleDriveSyncSelection)[])
+    .filter((k) => selection[k])
+    .map((k) => `media__${FOLDER_BY_SELECTION_KEY[k]}__`);
+
+  if (enabledPrefixes.length === 0) return 0;
+
+  let deletedCount = 0;
+
+  for (const [name, meta] of existingByName.entries()) {
+    if (!enabledPrefixes.some((prefix) => name.startsWith(prefix))) continue;
+    if (activeIds.has(meta.id)) continue;
+    try {
+      const ok = await deleteDriveFileById(accessToken, meta.id);
+      if (ok) deletedCount++;
+    } catch {
+      // Best-effort cleanup; never fail a completed backup.
+    }
+  }
+
+  return deletedCount;
+}
+
+export type MissingBackupRecordsSummary = {
+  totalMissing: number;
+  missingPlaceIds: string[];
+  missingPlacePhotoIds: string[];
+  missingDocumentIds: string[];
+  missingScanPageCount: number;
+  missingSnapIds: string[];
+  missingPdfIds: string[];
+  summaryText: string;
+};
+
+/**
+ * Compares a remote Drive backup against the current local library by record IDs,
+ * saved place photos, and individual scan page IDs within matching documents so
+ * partial restores, stripped place photos, single missing PDFs, or equal-count
+ * ID replacements are always detected before overwrite.
+ */
+export function detectMissingBackupRecords(
+  remote: {
+    places: SavedPlace[];
+    documents: ScannedDocument[];
+    snaps: SavedSnap[];
+    pdfFiles: SavedPdf[];
+    driveFiles?: Record<string, DriveAssetRef>;
+  },
+  local: {
+    places: SavedPlace[];
+    documents: ScannedDocument[];
+    snaps: SavedSnap[];
+    pdfFiles: SavedPdf[];
+  },
+): MissingBackupRecordsSummary {
+  const localPlaceById = new Map(local.places.map((p) => [p.id, p]));
+  const localDocById = new Map(local.documents.map((d) => [d.id, d]));
+  const localSnapIds = new Set(local.snaps.map((s) => s.id));
+  const localPdfIds = new Set(local.pdfFiles.map((p) => p.id));
+
+  const missingPlaceIds: string[] = [];
+  const missingPlacePhotoIds: string[] = [];
+  for (const rPlace of remote.places) {
+    const lPlace = localPlaceById.get(rPlace.id);
+    if (!lPlace) {
+      missingPlaceIds.push(rPlace.id);
+    } else {
+      const remoteHasPhoto = Boolean(
+        rPlace.photoUri || remote.driveFiles?.[placePhotoAssetKey(rPlace.id)],
+      );
+      if (remoteHasPhoto && !lPlace.photoUri) {
+        missingPlacePhotoIds.push(rPlace.id);
+      }
+    }
+  }
+
+  const missingDocumentIds: string[] = [];
+  let missingScanPageCount = 0;
+  for (const rDoc of remote.documents) {
+    const lDoc = localDocById.get(rDoc.id);
+    if (!lDoc) {
+      missingDocumentIds.push(rDoc.id);
+    } else {
+      const localPageIds = new Set(lDoc.pages.map((pg) => pg.id));
+      for (const rPage of rDoc.pages) {
+        if (!localPageIds.has(rPage.id)) {
+          missingScanPageCount++;
+        }
+      }
+    }
+  }
+
+  const missingSnapIds = remote.snaps
+    .filter((s) => !localSnapIds.has(s.id))
+    .map((s) => s.id);
+
+  const missingPdfIds = remote.pdfFiles
+    .filter((p) => !localPdfIds.has(p.id))
+    .map((p) => p.id);
+
+  const parts: string[] = [];
+  if (missingPlaceIds.length > 0) {
+    parts.push(`${missingPlaceIds.length} place${missingPlaceIds.length === 1 ? '' : 's'}`);
+  }
+  if (missingPlacePhotoIds.length > 0) {
+    parts.push(
+      `${missingPlacePhotoIds.length} place photo${missingPlacePhotoIds.length === 1 ? '' : 's'}`,
+    );
+  }
+  if (missingDocumentIds.length > 0) {
+    parts.push(`${missingDocumentIds.length} scan${missingDocumentIds.length === 1 ? '' : 's'}`);
+  }
+  if (missingScanPageCount > 0) {
+    parts.push(
+      `${missingScanPageCount} scan page${missingScanPageCount === 1 ? '' : 's'}`,
+    );
+  }
+  if (missingSnapIds.length > 0) {
+    parts.push(`${missingSnapIds.length} snap${missingSnapIds.length === 1 ? '' : 's'}`);
+  }
+  if (missingPdfIds.length > 0) {
+    parts.push(`${missingPdfIds.length} PDF${missingPdfIds.length === 1 ? '' : 's'}`);
+  }
+
+  const totalMissing =
+    missingPlaceIds.length +
+    missingPlacePhotoIds.length +
+    missingDocumentIds.length +
+    missingScanPageCount +
+    missingSnapIds.length +
+    missingPdfIds.length;
+
+  return {
+    totalMissing,
+    missingPlaceIds,
+    missingPlacePhotoIds,
+    missingDocumentIds,
+    missingScanPageCount,
+    missingSnapIds,
+    missingPdfIds,
+    summaryText: parts.join(', '),
+  };
+}
+
+/**
+ * Downloads missing local files referenced in `parsed.driveFiles` for the
+ * user-selected categories and rewrites item URIs to the restored on-device paths.
+ */
+export async function restoreSelectedDriveMedia(
+  accessToken: string,
+  parsed: ParsedSuiteBackup,
+  selection: GoogleDriveSyncSelection,
+  onProgress?: (progress: DriveMediaProgress) => void,
+): Promise<DriveMediaRestoreSummary> {
+  const manifest = parsed.driveFiles ?? {};
+  const keysToFetch = new Map<string, DriveAssetRef>();
+
+  const maybeQueue = (key: string, currentUri: string | undefined, enabled: boolean) => {
+    if (!enabled) return;
+    if (currentUri && isBackupFileAvailable(currentUri)) return;
+    const ref = manifest[key];
+    if (ref) {
+      keysToFetch.set(key, ref);
+    }
+  };
+
+  for (const place of parsed.places) {
+    maybeQueue(placePhotoAssetKey(place.id), place.photoUri, selection.placePhotos);
+  }
+  for (const doc of parsed.documents) {
+    for (const page of doc.pages) {
+      maybeQueue(scanPageAssetKey(doc.id, page.id), page.uri, selection.scans);
+    }
+  }
+  for (const snap of parsed.snaps) {
+    maybeQueue(snapAssetKey(snap.id), snap.imageUri, selection.snaps);
+  }
+  for (const pdf of parsed.pdfFiles) {
+    maybeQueue(pdfAssetKey(pdf.id), pdf.fileUri, selection.pdfs);
+  }
+
+  if (keysToFetch.size === 0) {
+    return { backup: parsed, createdUris: [], downloadedCount: 0, failedCount: 0 };
+  }
+
+  const restoredUriByKey = new Map<string, string>();
+  const createdUris: string[] = [];
+  const total = keysToFetch.size;
+  let completed = 0;
+  let downloadedCount = 0;
+  let failedCount = 0;
+
+  onProgress?.({ completed: 0, total });
+
+  for (const [key, ref] of keysToFetch.entries()) {
+    try {
+      const bytes = await downloadDriveBinaryFile(accessToken, ref.fileId);
+      const localUri = await writeRestoredMediaFile(ref.folder, ref.name, bytes);
+      if (localUri) {
+        restoredUriByKey.set(key, localUri);
+        createdUris.push(localUri);
+        downloadedCount++;
+      } else {
+        failedCount++;
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('expired')) {
+        throw err;
+      }
+      failedCount++;
+    }
+    completed++;
+    onProgress?.({ completed, total });
+  }
+
+  const places = parsed.places.map((place) => {
+    const uri = restoredUriByKey.get(placePhotoAssetKey(place.id));
+    return uri ? { ...place, photoUri: uri } : place;
+  });
+
+  const documents = parsed.documents.map((doc) => ({
+    ...doc,
+    pages: doc.pages.map((page) => {
+      const uri = restoredUriByKey.get(scanPageAssetKey(doc.id, page.id));
+      return uri ? { ...page, uri } : page;
+    }),
+  }));
+
+  const snaps = parsed.snaps.map((snap) => {
+    const uri = restoredUriByKey.get(snapAssetKey(snap.id));
+    return uri ? { ...snap, imageUri: uri } : snap;
+  });
+
+  const pdfFiles = parsed.pdfFiles.map((pdf) => {
+    const uri = restoredUriByKey.get(pdfAssetKey(pdf.id));
+    return uri ? { ...pdf, fileUri: uri } : pdf;
+  });
+
+  return {
+    backup: {
+      ...parsed,
+      places,
+      documents,
+      snaps,
+      pdfFiles,
+    },
+    createdUris,
+    downloadedCount,
+    failedCount,
+  };
+}
+
+/**
+ * Deletes only files that were newly created during the current restore operation
+ * and are not referenced by any retained record after conflict resolution.
+ * Pre-existing on-device files are never touched.
+ */
+export function cleanupUnusedRestoredUris(
+  createdUris: string[],
+  retainedUris: Set<string>,
+  deleteFn: (uri: string) => void,
+): number {
+  let deleted = 0;
+  for (const uri of createdUris) {
+    if (!retainedUris.has(uri)) {
+      deleteFn(uri);
+      deleted++;
+    }
+  }
+  return deleted;
+}

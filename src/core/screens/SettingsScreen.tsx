@@ -217,7 +217,7 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
-      {/* Google Drive Backup */}
+      {/* Google Drive & Local Backup */}
       <GoogleDriveBackupCard />
 
       {/* Shortcuts & Tips (collapsed into a clean 1-line row) */}

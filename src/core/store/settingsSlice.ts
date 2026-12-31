@@ -10,6 +10,13 @@ export type SecuritySettings = {
   fallbackPin: string | null;
 };
 
+export type GoogleDriveSyncSelection = {
+  placePhotos: boolean;
+  scans: boolean;
+  snaps: boolean;
+  pdfs: boolean;
+};
+
 export type GoogleDriveSettings = {
   webClientId: string;
   androidClientId: string;
@@ -17,6 +24,7 @@ export type GoogleDriveSettings = {
   userEmail: string | null;
   accessToken: string | null;
   lastBackedUpAt: string | null;
+  syncFiles?: GoogleDriveSyncSelection;
 };
 
 export type SettingsState = {
@@ -25,6 +33,13 @@ export type SettingsState = {
   googleDrive: GoogleDriveSettings;
   security: SecuritySettings;
   savedSignatureSvg: string | null;
+};
+
+const DEFAULT_SYNC_FILES: GoogleDriveSyncSelection = {
+  placePhotos: true,
+  scans: true,
+  snaps: true,
+  pdfs: true,
 };
 
 const defaultGoogle = getDefaultGoogleClientIds();
@@ -39,6 +54,12 @@ const initialState: SettingsState = {
     userEmail: null,
     accessToken: null,
     lastBackedUpAt: null,
+    syncFiles: {
+      placePhotos: true,
+      scans: true,
+      snaps: true,
+      pdfs: true,
+    },
   },
   security: {
     lockEnabled: false,
@@ -110,6 +131,16 @@ const settingsSlice = createSlice({
       }
       state.googleDrive.lastBackedUpAt = action.payload;
     },
+    setGoogleDriveSyncFiles(state, action: PayloadAction<Partial<GoogleDriveSyncSelection>>) {
+      if (!state.googleDrive) {
+        state.googleDrive = { ...initialState.googleDrive };
+      }
+      state.googleDrive.syncFiles = {
+        ...DEFAULT_SYNC_FILES,
+        ...state.googleDrive.syncFiles,
+        ...action.payload,
+      };
+    },
     clearGoogleDriveSession(state) {
       if (!state.googleDrive) return;
       state.googleDrive.accessToken = null;
@@ -127,6 +158,7 @@ export const {
   setGoogleClientIds,
   setGoogleDriveSession,
   setGoogleLastBackedUpAt,
+  setGoogleDriveSyncFiles,
   clearGoogleDriveSession,
 } = settingsSlice.actions;
 export default settingsSlice.reducer;

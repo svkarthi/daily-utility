@@ -156,3 +156,121 @@ export async function deleteDriveBackupFile(accessToken: string): Promise<boolea
   }
   return true;
 }
+
+/** Lists all non-trashed files inside the private appDataFolder (name -> file metadata). */
+export async function listDriveAppDataFiles(
+  accessToken: string,
+): Promise<Map<string, DriveBackupMetadata>> {
+  const result = new Map<string, DriveBackupMetadata>();
+  let pageToken: string | undefined;
+
+  do {
+    const q = encodeURIComponent('trashed=false');
+    const tokenParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const url = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=nextPageToken,files(id,name,modifiedTime,size)&pageSize=1000${tokenParam}`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (res.status === 401) {
+      throw new Error('Google session expired. Please sign in with Google again.');
+    }
+    if (!res.ok) {
+      throw new Error(`Google Drive file listing failed (HTTP ${res.status}).`);
+    }
+    const data = (await res.json()) as {
+      files?: DriveBackupMetadata[];
+      nextPageToken?: string;
+    };
+    for (const file of data.files ?? []) {
+      if (file.name && file.id) {
+        result.set(file.name, file);
+      }
+    }
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+
+  return result;
+}
+
+/** Uploads a base64-encoded binary file into appDataFolder using multipart upload. */
+export async function uploadDriveBinaryFile(
+  accessToken: string,
+  name: string,
+  mimeType: string,
+  base64Content: string,
+): Promise<DriveBackupMetadata> {
+  const boundary = `daily_utility_bin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const metadata = JSON.stringify({
+    name,
+    parents: ['appDataFolder'],
+    mimeType,
+  });
+
+  const body = [
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    metadata,
+    `--${boundary}`,
+    `Content-Type: ${mimeType}`,
+    'Content-Transfer-Encoding: base64',
+    '',
+    base64Content,
+    `--${boundary}--`,
+  ].join('\r\n');
+
+  const createUrl =
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,size';
+  const res = await fetch(createUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body,
+  });
+
+  if (res.status === 401) {
+    throw new Error('Google session expired. Please sign in with Google again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Failed to upload ${name} to Google Drive (HTTP ${res.status}).`);
+  }
+  return (await res.json()) as DriveBackupMetadata;
+}
+
+/** Downloads a binary file from Google Drive appDataFolder as a Uint8Array. */
+export async function downloadDriveBinaryFile(
+  accessToken: string,
+  fileId: string,
+): Promise<Uint8Array> {
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 401) {
+    throw new Error('Google session expired. Please sign in with Google again.');
+  }
+  if (!res.ok) {
+    throw new Error(`Failed to download backup file from Google Drive (HTTP ${res.status}).`);
+  }
+  const buffer = await res.arrayBuffer();
+  return new Uint8Array(buffer);
+}
+
+/** Deletes a specific file from appDataFolder by fileId (used for orphan cleanup). */
+export async function deleteDriveFileById(
+  accessToken: string,
+  fileId: string,
+): Promise<boolean> {
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`;
+  const res = await fetch(url, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 404) return false;
+  if (res.status === 401) {
+    throw new Error('Google session expired. Please sign in with Google again.');
+  }
+  return res.ok;
+}

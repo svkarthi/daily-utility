@@ -1,33 +1,24 @@
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import { Platform } from 'react-native';
 
-import { getDefaultGoogleClientIds, GOOGLE_DRIVE_SCOPES } from './googleDriveBackup';
+const NATIVE_DRIVE_SCOPES = ['https://www.googleapis.com/auth/drive.appdata'];
 
 export type NativeGoogleSignInResult = {
   accessToken: string;
   email: string | null;
 };
 
-let configuredWebClientId: string | null = null;
+let configured = false;
 
-function resolveWebClientId(webClientId?: string): string {
-  const id = (webClientId ?? getDefaultGoogleClientIds().webClientId).trim();
-  if (!id) {
-    throw new Error(
-      'Google Web Client ID is missing. Add the Web OAuth client ID in Google Drive Backup settings.',
-    );
-  }
-  return id;
-}
-
-function ensureConfigured(webClientId?: string): void {
-  const id = resolveWebClientId(webClientId);
-  if (configuredWebClientId === id) return;
+function ensureConfigured(): void {
+  if (configured) return;
+  // Android Drive backup only needs an OAuth access token via GoogleSignin.getTokens(),
+  // not a backend idToken — omitting webClientId avoids requestIdToken DEVELOPER_ERROR 10
+  // while authenticating directly against the registered Android SHA-1 OAuth clients.
   GoogleSignin.configure({
-    webClientId: id,
-    scopes: GOOGLE_DRIVE_SCOPES,
+    scopes: NATIVE_DRIVE_SCOPES,
   });
-  configuredWebClientId = id;
+  configured = true;
 }
 
 function isDeveloperError(err: unknown): boolean {
@@ -47,9 +38,9 @@ export function isNativeGoogleSignInSupported(): boolean {
 }
 
 export async function nativeGoogleSignIn(
-  webClientId?: string,
+  _webClientId?: string,
 ): Promise<NativeGoogleSignInResult | null> {
-  ensureConfigured(webClientId);
+  ensureConfigured();
 
   try {
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
@@ -75,7 +66,7 @@ export async function nativeGoogleSignIn(
     }
     if (isDeveloperError(err)) {
       throw new Error(
-        'Google Sign-In configuration error (DEVELOPER_ERROR 10). Register this build’s Play App Signing SHA-1 for com.svkarthi.dailyutility in Google Cloud and use the Web Client ID.',
+        'Google Sign-In configuration error (DEVELOPER_ERROR 10). Register this build’s Play App Signing SHA-1 for com.svkarthi.dailyutility in Google Cloud.',
       );
     }
     throw err instanceof Error ? err : new Error('Google Sign-In failed');

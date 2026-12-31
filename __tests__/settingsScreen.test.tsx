@@ -13,6 +13,7 @@ import snaps from '../src/features/snaps/store/snapsSlice';
 const mockToast = jest.fn();
 const mockUpload = jest.fn();
 const mockDownload = jest.fn();
+const mockFindRemote = jest.fn();
 const mockNativeSignIn = jest.fn();
 const mockNativeSupported = jest.fn();
 const mockPrompt = jest.fn();
@@ -54,6 +55,10 @@ jest.mock('../src/core/sync/googleDriveBackup', () => ({
   fetchGoogleUserEmail: async () => 'test@example.com',
   uploadSuiteBackupToDrive: (...args: unknown[]) => mockUpload(...args),
   downloadSuiteBackupFromDrive: (token: string) => mockDownload(token),
+  findDriveBackupFile: (token: string) => mockFindRemote(token),
+  listDriveAppDataFiles: async () => new Map(),
+  uploadDriveBinaryFile: async (_t: string, name: string) => ({ id: `drv_${name}`, name }),
+  downloadDriveBinaryFile: async () => new Uint8Array([1, 2, 3]),
 }));
 
 const createStore = () => configureStore({ reducer: { settings, places, documents, snaps, pdfFiles } });
@@ -67,6 +72,7 @@ const showSettings = (store: ReturnType<typeof createStore>) =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockNativeSupported.mockReturnValue(false);
+  mockFindRemote.mockResolvedValue(null);
   mockAuthResponse = undefined;
 });
 
@@ -113,13 +119,14 @@ it('saves a native Google session and backs up the current PDF library', async (
   mockUpload.mockResolvedValue({ modifiedTime: '2026-12-01T00:00:00.000Z' });
   await showSettings(store);
   await fireEvent.press(screen.getByText('Sign in with Google'));
-  expect(mockNativeSignIn).not.toHaveBeenCalled();
-  await fireEvent.changeText(screen.getByPlaceholderText(/123456789-xxxx/), 'web.apps.googleusercontent.com');
-  await fireEvent.press(screen.getByText('Save Client IDs'));
-  await fireEvent.press(screen.getByText('Sign in with Google'));
-  expect(mockNativeSignIn).toHaveBeenCalledWith('web.apps.googleusercontent.com');
+  expect(mockNativeSignIn).toHaveBeenCalledTimes(1);
   expect(store.getState().settings.googleDrive.userEmail).toBe('test@example.com');
-  await fireEvent.press(screen.getByText('Back Up Info'));
+  // Toggle PDFs off and back on via the shared per-category chip
+  await fireEvent.press(screen.getByText('PDFs'));
+  expect(store.getState().settings.googleDrive.syncFiles?.pdfs).toBe(false);
+  await fireEvent.press(screen.getByText('PDFs'));
+  expect(store.getState().settings.googleDrive.syncFiles?.pdfs).toBe(true);
+  await fireEvent.press(screen.getByText('Back Up'));
   const [token, json] = mockUpload.mock.calls[0];
   expect(token).toBe('fake-token');
   expect(JSON.parse(json)).toMatchObject({ pdfFiles: [{ id: 'guide' }] });
@@ -135,13 +142,59 @@ it('merges a restored PDF and clears an expired session on a subsequent restore'
   const pdf = pdfFiles(undefined, addPdfFile(file)).items[0];
   mockDownload.mockResolvedValueOnce(serializeSuiteBackup({ places: [], documents: [], snaps: [], pdfFiles: [pdf] }));
   await showSettings(store);
-  await fireEvent.press(screen.getByText('Restore Info'));
+  await fireEvent.press(screen.getByText('Restore'));
   expect(store.getState().pdfFiles.items.map((item) => item.id).sort()).toEqual(['existing', 'guide']);
 
   const error = new Error('Google session expired');
   mockDownload.mockRejectedValueOnce(error);
-  await fireEvent.press(screen.getByText('Restore Info'));
+  await fireEvent.press(screen.getByText('Restore'));
   expect(mockCapture).toHaveBeenCalledWith(error, 'googleDrive.restore');
   expect(store.getState().settings.googleDrive.accessToken).toBeNull();
   expect(screen.getByText('Sign in with Google')).toBeTruthy();
+});
+
+it('aborts backup without uploading when checking the existing Drive backup fails or is malformed', async () => {
+  const store = createStore();
+  store.dispatch(addPdfFile(file));
+  store.dispatch(setGoogleDriveSession({ accessToken: 'fake-token', userEmail: 'test@example.com' }));
+  mockFindRemote.mockResolvedValue({ id: 'remote_1', name: 'daily-utility-backup.json' });
+
+  // 1. Download error
+  mockDownload.mockRejectedValueOnce(new Error('Network offline'));
+  await showSettings(store);
+  await fireEvent.press(screen.getByText('Back Up'));
+  expect(mockUpload).not.toHaveBeenCalled();
+  expect(store.getState().settings.googleDrive.lastBackedUpAt).toBeNull();
+
+  // 2. Malformed JSON
+  mockDownload.mockResolvedValueOnce('{bad-json');
+  await fireEvent.press(screen.getByText('Back Up'));
+  expect(mockUpload).not.toHaveBeenCalled();
+  expect(store.getState().settings.googleDrive.lastBackedUpAt).toBeNull();
+});
+
+it('warns before overwriting a Drive backup with missing records and allows Restore Instead without uploading', async () => {
+  const store = createStore();
+  store.dispatch(setGoogleDriveSession({ accessToken: 'fake-token', userEmail: 'test@example.com' }));
+  const remotePdf = pdfFiles(undefined, addPdfFile(file)).items[0];
+  const remoteJson = serializeSuiteBackup({
+    places: [],
+    documents: [],
+    snaps: [],
+    pdfFiles: [remotePdf],
+  });
+  mockFindRemote.mockResolvedValue({ id: 'remote_1', name: 'daily-utility-backup.json' });
+  mockDownload.mockResolvedValue(remoteJson);
+
+  await showSettings(store);
+  await fireEvent.press(screen.getByText('Back Up'));
+
+  // Overwrite sheet opens, nothing uploaded yet
+  expect(screen.getByText('Restore Instead')).toBeTruthy();
+  expect(mockUpload).not.toHaveBeenCalled();
+
+  // Choosing Restore Instead restores the PDF and never overwrites Drive
+  await fireEvent.press(screen.getByText('Restore Instead'));
+  expect(mockUpload).not.toHaveBeenCalled();
+  expect(store.getState().pdfFiles.items.map((p) => p.id)).toEqual(['guide']);
 });

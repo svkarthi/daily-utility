@@ -4,6 +4,21 @@ import { parsePlacesBackup } from '../../features/places/utils/backup';
 import type { DocCategory, DocLayout, ScannedDocument, ScannedPage } from '../../features/scanner/types';
 import { normalizeTags } from '../../features/snaps/store/snapsSlice';
 import type { SavedSnap, SnapCollection } from '../../features/snaps/types';
+import type { ManagedFolder } from '../storage/fileCleanup';
+
+export type DriveAssetRef = {
+  fileId: string;
+  name: string;
+  folder: ManagedFolder;
+  mimeType: string;
+};
+
+export type EmbeddedAssetRef = {
+  name: string;
+  folder: ManagedFolder;
+  mimeType: string;
+  base64: string;
+};
 
 export type SuiteBackupPayload = {
   app: 'daily-utility';
@@ -13,6 +28,8 @@ export type SuiteBackupPayload = {
   documents: ScannedDocument[];
   snaps: SavedSnap[];
   pdfFiles?: SavedPdf[];
+  driveFiles?: Record<string, DriveAssetRef>;
+  embeddedFiles?: Record<string, EmbeddedAssetRef>;
 };
 
 export type ParsedSuiteBackup = {
@@ -20,6 +37,8 @@ export type ParsedSuiteBackup = {
   documents: ScannedDocument[];
   snaps: SavedSnap[];
   pdfFiles: SavedPdf[];
+  driveFiles: Record<string, DriveAssetRef>;
+  embeddedFiles: Record<string, EmbeddedAssetRef>;
   skippedCount: number;
 };
 
@@ -56,6 +75,8 @@ export function serializeSuiteBackup(data: {
   documents: ScannedDocument[];
   snaps: SavedSnap[];
   pdfFiles?: SavedPdf[];
+  driveFiles?: Record<string, DriveAssetRef>;
+  embeddedFiles?: Record<string, EmbeddedAssetRef>;
 }): string {
   const payload: SuiteBackupPayload = {
     app: 'daily-utility',
@@ -65,6 +86,12 @@ export function serializeSuiteBackup(data: {
     documents: data.documents,
     snaps: data.snaps,
     pdfFiles: data.pdfFiles ?? [],
+    ...(data.driveFiles && Object.keys(data.driveFiles).length > 0
+      ? { driveFiles: data.driveFiles }
+      : {}),
+    ...(data.embeddedFiles && Object.keys(data.embeddedFiles).length > 0
+      ? { embeddedFiles: data.embeddedFiles }
+      : {}),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -85,6 +112,8 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
       documents: [],
       snaps: [],
       pdfFiles: [],
+      driveFiles: {},
+      embeddedFiles: {},
       skippedCount: legacy.skippedCount,
     };
   }
@@ -104,6 +133,57 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
     throw new Error(
       'Backup JSON must contain at least one of "places", "documents", "snaps", or "pdfFiles".',
     );
+  }
+
+  const validFolders = new Set<ManagedFolder>([
+    'place-photos',
+    'scanned-docs',
+    'snap-vault',
+    'pdf-library',
+  ]);
+  const driveFiles: Record<string, DriveAssetRef> = {};
+  if (obj.driveFiles && typeof obj.driveFiles === 'object' && !Array.isArray(obj.driveFiles)) {
+    for (const [key, rawRef] of Object.entries(obj.driveFiles as Record<string, unknown>)) {
+      if (!rawRef || typeof rawRef !== 'object') continue;
+      const r = rawRef as Record<string, unknown>;
+      if (
+        typeof r.fileId === 'string' &&
+        typeof r.name === 'string' &&
+        typeof r.folder === 'string' &&
+        validFolders.has(r.folder as ManagedFolder) &&
+        typeof r.mimeType === 'string'
+      ) {
+        driveFiles[key] = {
+          fileId: r.fileId,
+          name: r.name,
+          folder: r.folder as ManagedFolder,
+          mimeType: r.mimeType,
+        };
+      }
+    }
+  }
+
+  const embeddedFiles: Record<string, EmbeddedAssetRef> = {};
+  if (obj.embeddedFiles && typeof obj.embeddedFiles === 'object' && !Array.isArray(obj.embeddedFiles)) {
+    for (const [key, rawRef] of Object.entries(obj.embeddedFiles as Record<string, unknown>)) {
+      if (!rawRef || typeof rawRef !== 'object') continue;
+      const r = rawRef as Record<string, unknown>;
+      if (
+        typeof r.name === 'string' &&
+        typeof r.folder === 'string' &&
+        validFolders.has(r.folder as ManagedFolder) &&
+        typeof r.mimeType === 'string' &&
+        typeof r.base64 === 'string' &&
+        r.base64.length > 0
+      ) {
+        embeddedFiles[key] = {
+          name: r.name,
+          folder: r.folder as ManagedFolder,
+          mimeType: r.mimeType,
+          base64: r.base64,
+        };
+      }
+    }
   }
 
   let places: SavedPlace[] = [];
@@ -157,9 +237,14 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
         continue;
       }
       const rec = item as Record<string, unknown>;
+      const id =
+        typeof rec.id === 'string' && rec.id.trim()
+          ? rec.id.trim()
+          : `snap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const title = typeof rec.title === 'string' ? rec.title.trim() : '';
       const imageUri = typeof rec.imageUri === 'string' ? rec.imageUri.trim() : '';
-      if (!title || !imageUri) {
+      const hasBackedUpAsset = Boolean(embeddedFiles[`snap:${id}`] || driveFiles[`snap:${id}`]);
+      if (!title || (!imageUri && !hasBackedUpAsset)) {
         skippedCount++;
         continue;
       }
@@ -167,10 +252,7 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
         typeof rec.collection === 'string' ? (rec.collection as SnapCollection) : 'other';
       const now = new Date().toISOString();
       snaps.push({
-        id:
-          typeof rec.id === 'string' && rec.id.trim()
-            ? rec.id.trim()
-            : `snap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        id,
         title,
         collection: VALID_SNAP_COLLECTIONS.has(rawCol) ? rawCol : 'other',
         imageUri,
@@ -195,19 +277,21 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
         continue;
       }
       const rec = item as Record<string, unknown>;
+      const id =
+        typeof rec.id === 'string' && rec.id.trim()
+          ? rec.id.trim()
+          : `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const title = typeof rec.title === 'string' ? rec.title.trim() : '';
       const fileUri = typeof rec.fileUri === 'string' ? rec.fileUri.trim() : '';
-      if (!title || !fileUri) {
+      const hasBackedUpAsset = Boolean(embeddedFiles[`pdf:${id}`] || driveFiles[`pdf:${id}`]);
+      if (!title || (!fileUri && !hasBackedUpAsset)) {
         skippedCount++;
         continue;
       }
       const rawCat = typeof rec.category === 'string' ? (rec.category as PdfCategory) : 'other';
       const now = new Date().toISOString();
       pdfFiles.push({
-        id:
-          typeof rec.id === 'string' && rec.id.trim()
-            ? rec.id.trim()
-            : `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        id,
         title,
         fileName:
           typeof rec.fileName === 'string' && rec.fileName.trim()
@@ -232,7 +316,7 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
     }
   }
 
-  return { places, documents, snaps, pdfFiles, skippedCount };
+  return { places, documents, snaps, pdfFiles, driveFiles, embeddedFiles, skippedCount };
 }
 
 /**
@@ -271,5 +355,68 @@ export function filterBackupForAvailableFiles(
     return keep;
   });
 
-  return { places, documents, snaps, pdfFiles, skippedCount };
+  return {
+    places,
+    documents,
+    snaps,
+    pdfFiles,
+    driveFiles: parsed.driveFiles,
+    embeddedFiles: parsed.embeddedFiles,
+    skippedCount,
+  };
+}
+
+/**
+ * Removes inline `data:` base64 URIs (used on Web storage) from any category
+ * the user deselected so metadata-only backups never leak binary payloads.
+ */
+export function stripDeselectedDataUris(
+  data: {
+    places: SavedPlace[];
+    documents: ScannedDocument[];
+    snaps: SavedSnap[];
+    pdfFiles: SavedPdf[];
+  },
+  selection: {
+    placePhotos: boolean;
+    scans: boolean;
+    snaps: boolean;
+    pdfs: boolean;
+  },
+): {
+  places: SavedPlace[];
+  documents: ScannedDocument[];
+  snaps: SavedSnap[];
+  pdfFiles: SavedPdf[];
+} {
+  const places = selection.placePhotos
+    ? data.places
+    : data.places.map((p) => {
+        if (!p.photoUri?.startsWith('data:')) return p;
+        const { photoUri: _stripped, ...rest } = p;
+        return rest;
+      });
+
+  const documents = selection.scans
+    ? data.documents
+    : data.documents.map((doc) => ({
+        ...doc,
+        pages: doc.pages.map((page) =>
+          page.uri.startsWith('data:') ? { ...page, uri: '' } : page,
+        ),
+      }));
+
+  const snaps = selection.snaps
+    ? data.snaps
+    : data.snaps.map((snap) =>
+        snap.imageUri.startsWith('data:') ? { ...snap, imageUri: '' } : snap,
+      );
+
+  const pdfFiles = selection.pdfs
+    ? data.pdfFiles
+    : data.pdfFiles.map((pdf) =>
+        pdf.fileUri.startsWith('data:') ? { ...pdf, fileUri: '' } : pdf,
+      );
+
+  return { places, documents, snaps, pdfFiles };
 }

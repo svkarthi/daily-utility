@@ -62,19 +62,20 @@ it('requests Android Drive credentials, distinguishes cancellation, and handles 
   mockPlatform = 'ios';
   expect(isNativeGoogleSignInSupported()).toBe(false);
   mockPlatform = 'android';
-  await expect(nativeGoogleSignIn('')).rejects.toThrow('Web Client ID is missing');
   mockSignIn.mockResolvedValueOnce({ type: 'cancelled' })
     .mockResolvedValueOnce({ type: 'success', data: { user: { email: 'test@example.com' } } })
     .mockResolvedValueOnce({ type: 'success', data: { user: { email: 'test@example.com' } } })
     .mockRejectedValueOnce({ code: 'DEVELOPER_ERROR', message: 'code 10' });
-  await expect(nativeGoogleSignIn('web-client-id')).resolves.toBeNull();
+  await expect(nativeGoogleSignIn()).resolves.toBeNull();
   expect(mockTokens).not.toHaveBeenCalled();
   mockTokens.mockResolvedValueOnce({ accessToken: '' }).mockResolvedValueOnce({ accessToken: 'fake-token' });
-  await expect(nativeGoogleSignIn('web-client-id')).rejects.toThrow('did not return a Drive access token');
-  await expect(nativeGoogleSignIn('web-client-id')).resolves.toEqual({ accessToken: 'fake-token', email: 'test@example.com' });
-  await expect(nativeGoogleSignIn('web-client-id')).rejects.toThrow('DEVELOPER_ERROR 10');
+  await expect(nativeGoogleSignIn()).rejects.toThrow('did not return a Drive access token');
+  await expect(nativeGoogleSignIn()).resolves.toEqual({ accessToken: 'fake-token', email: 'test@example.com' });
+  await expect(nativeGoogleSignIn()).rejects.toThrow('DEVELOPER_ERROR 10');
   expect(mockGoogleConfigure).toHaveBeenCalledTimes(1);
-  expect(mockGoogleConfigure).toHaveBeenCalledWith(expect.objectContaining({ webClientId: 'web-client-id' }));
+  expect(mockGoogleConfigure).toHaveBeenCalledWith({
+    scopes: ['https://www.googleapis.com/auth/drive.appdata'],
+  });
   expect(mockPlayServices).toHaveBeenCalledWith({ showPlayServicesUpdateDialog: true });
   mockSignOut.mockRejectedValueOnce(new Error('Already signed out'));
   await expect(nativeGoogleSignOut()).resolves.toBeUndefined();
