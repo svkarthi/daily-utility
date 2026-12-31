@@ -57,46 +57,50 @@
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 font-sans">
   <div class="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
 
-    <!-- Top Brand Bar -->
+    <!-- Top Brand & Unified Mode Bar -->
     <header class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
       <div class="flex items-center gap-3">
         <img src="icon-192.png" alt="" width="40" height="40" class="rounded-xl">
         <div>
           <div class="font-bold text-base leading-tight">Daily Utility</div>
-          <div id="subtitle-bar" class="text-xs text-[var(--muted-foreground)]">Android App · 4 Animated Walkthroughs</div>
+          <div id="subtitle-bar" class="text-xs text-[var(--muted-foreground)]">Android App · Promo Video &amp; Interactive Demo</div>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        <!-- Unified Promo Video / App Demo Switcher -->
+        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5 text-xs">
+          <button id="mode-video" type="button" onclick="setMode('video')" class="px-3 py-1 rounded-md font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]">🎬 Promo Video</button>
+          <button id="mode-demo" type="button" onclick="setMode('demo')" class="px-3 py-1 rounded-md font-semibold transition text-[var(--muted-foreground)]">📱 App Demo</button>
+        </div>
+
         <!-- Language Toggle -->
         <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5 text-xs">
           <button id="lang-en" onclick="setLang('en')" class="px-2.5 py-1 rounded-md font-semibold transition">English</button>
           <button id="lang-ta" onclick="setLang('ta')" class="px-2.5 py-1 rounded-md font-semibold transition">தமிழ்</button>
         </div>
 
-        <a href="https://github.com/svkarthi/daily-utility/releases/latest" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">Download Android APK</a>
-
-        <a id="watch" href="daily-utility-promo-reel.mp4" target="_blank" rel="noopener" class="text-xs font-semibold underline underline-offset-4">Watch MP4 · 28s</a>
+        <a href="https://play.google.com/store/apps/details?id=com.svkarthi.dailyutility" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">Get it on Google Play</a>
       </div>
     </header>
 
-    <!-- Main Hero: Single Combined 64s Animated Cartoon Walkthrough -->
-    <section id="tutorials" class="pt-1 pb-4">
+    <!-- View 1: Unified 64s Animated Promo Video -->
+    <section id="panel-video" class="pt-1">
       <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-7 shadow-sm">
         <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           <!-- Single 9:16 Video Player -->
           <div class="md:col-span-5 flex flex-col items-center">
-            <video id="main-reel" controls autoplay muted loop playsinline preload="auto" poster="tutorials/saved-places.jpg?v=2" aria-label="Daily Utility complete 4-episode animated walkthrough" class="w-full max-w-[300px] rounded-2xl shadow-lg border border-[var(--border)]" style="aspect-ratio:9/16">
-              <source src="tutorials/daily-utility-all-episodes.mp4?v=1" type="video/mp4">
-              <track kind="captions" src="tutorials/daily-utility-all-episodes.vtt" srclang="en" label="English">
-              <a href="tutorials/daily-utility-all-episodes.mp4">Download full walkthrough video</a>
+            <video id="main-reel" controls autoplay muted loop playsinline preload="auto" poster="promo-poster.jpg" aria-label="Daily Utility complete promo video and app demo" class="w-full max-w-[300px] rounded-2xl shadow-lg border border-[var(--border)]" style="aspect-ratio:9/16">
+              <source src="daily-utility-complete-promo.mp4?v=3" type="video/mp4">
+              <track kind="captions" src="daily-utility-complete-promo.vtt" srclang="en" label="English">
+              <a href="daily-utility-complete-promo.mp4">Download complete promo video</a>
             </video>
           </div>
 
           <!-- Title, Live Chapters & Actions -->
           <div class="md:col-span-7 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--primary)]/15 text-[var(--primary)]">4-in-1 Cartoon Walkthrough · 64s</span>
+              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--primary)]/15 text-[var(--primary)]">Complete Promo &amp; App Demo · 1:32</span>
               <button id="btn-sound" onclick="toggleMainSound()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition">
                 <span id="sound-icon">🔇</span>
                 <span id="sound-label">Unmute</span>
@@ -104,67 +108,77 @@
             </div>
 
             <div>
-              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">How to use Daily Utility</h1>
-              <p class="text-sm sm:text-base text-[var(--muted-foreground)] mt-1.5">All four tools in one continuous animated video. Tap any chapter below to jump straight to it.</p>
+              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Daily Utility — Complete Walkthrough</h1>
+              <p class="text-sm sm:text-base text-[var(--muted-foreground)] mt-1.5">Each tool pairs its animated story directly with the live App UI screen, finishing with App Lock, Backup &amp; Android download.</p>
             </div>
 
             <!-- Clickable Live Chapters -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button type="button" data-ch="0" onclick="jumpToChapter(0)" class="reel-ch text-left p-3 rounded-xl border-2 border-[var(--primary)] bg-[var(--background)] transition hover:opacity-90">
+              <button type="button" data-ch="4" onclick="jumpToChapter(4)" class="reel-ch text-left p-3 rounded-xl border-2 border-[var(--primary)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
                   <span class="font-bold text-sm">1. Saved Places</span>
-                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:00</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:04</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Pin exact gates, photos &amp; offline GPS</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Cartoon + App UI · Exact gates &amp; offline GPS</div>
               </button>
-              <button type="button" data-ch="16" onclick="jumpToChapter(16)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+              <button type="button" data-ch="24" onclick="jumpToChapter(24)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
                   <span class="font-bold text-sm">2. Doc Scanner</span>
-                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:16</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:24</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">1-tap share as JPG/PNG image, PDF or Word</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Cartoon + App UI · 1-tap JPG/PNG, PDF or Word</div>
               </button>
-              <button type="button" data-ch="32" onclick="jumpToChapter(32)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+              <button type="button" data-ch="44" onclick="jumpToChapter(44)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
                   <span class="font-bold text-sm">3. Snap Vault</span>
-                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:32</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:44</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">OCR search &amp; share image + notes together</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Cartoon + App UI · OCR &amp; share image + notes</div>
               </button>
-              <button type="button" data-ch="48" onclick="jumpToChapter(48)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+              <button type="button" data-ch="64" onclick="jumpToChapter(64)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
                   <span class="font-bold text-sm">4. PDF Reader</span>
-                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:48</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">1:04</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Auto-resume, merge, split &amp; offline sign</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Cartoon + App UI · Resume, merge &amp; offline sign</div>
+              </button>
+              <button type="button" data-ch="84" onclick="jumpToChapter(84)" class="reel-ch sm:col-span-2 text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-sm">5. App Lock, Backup &amp; Android Download</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">1:24</span>
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Biometrics / PIN, selective Google Drive &amp; offline export</div>
               </button>
             </div>
 
-            <!-- Downloads -->
-            <div class="flex flex-wrap items-center gap-3 pt-1">
-              <a href="tutorials/daily-utility-all-episodes.mp4" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">⬇ Download Full Video (64s)</a>
-              <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
-                <span>Single episodes:</span>
-                <a href="tutorials/saved-places.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Places</a>·
-                <a href="tutorials/doc-scanner.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Scanner</a>·
-                <a href="tutorials/snap-vault.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Snaps</a>·
-                <a href="tutorials/pdf-reader.mp4" download class="text-[var(--primary)] font-semibold hover:underline">PDF</a>
-              </div>
+            <!-- Downloads & Switch to Interactive Demo -->
+            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+              <a href="daily-utility-complete-promo.mp4" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">⬇ Download Complete Video (1:32)</a>
+              <button type="button" onclick="setMode('demo')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition">📱 Interactive Slides</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
+              <span>Single episodes:</span>
+              <a href="tutorials/saved-places.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Places</a>·
+              <a href="tutorials/doc-scanner.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Scanner</a>·
+              <a href="tutorials/snap-vault.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Snaps</a>·
+              <a href="tutorials/pdf-reader.mp4" download class="text-[var(--primary)] font-semibold hover:underline">PDF</a>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Interactive Slide Deck (Secondary) -->
-    <section class="pt-6 border-t border-[var(--border)] space-y-4">
+    <!-- View 2: Interactive Bilingual App Demo -->
+    <section id="panel-demo" class="hidden pt-1 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="font-bold text-lg">Interactive Feature Tour</h2>
+        <div class="flex items-center gap-2">
+          <h2 id="demo-heading" class="font-bold text-lg">Interactive App Demo</h2>
+        </div>
         <div class="flex flex-wrap items-center gap-2">
-          <!-- Play / Pause Reel -->
+          <!-- Play / Pause Demo -->
           <button id="btn-play" onclick="togglePlay()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">
             <span id="play-icon">⏸</span>
-            <span id="play-label">Pause Reel</span>
+            <span id="play-label">Pause</span>
           </button>
 
           <!-- Prev / Next -->
@@ -188,9 +202,38 @@
   </div>
 
   <script>
-    // Single combined 64s cartoon walkthrough with live chapter sync & sound toggle
+    // Unified Promo Video <-> Interactive App Demo switcher
+    let activeMode = 'video';
     const mainReel = document.getElementById('main-reel');
     const reelChapters = Array.from(document.querySelectorAll('.reel-ch'));
+
+    function setMode(nextMode) {
+      activeMode = nextMode === 'demo' ? 'demo' : 'video';
+      const panelVideo = document.getElementById('panel-video');
+      const panelDemo = document.getElementById('panel-demo');
+      const btnVideo = document.getElementById('mode-video');
+      const btnDemo = document.getElementById('mode-demo');
+
+      if (panelVideo) panelVideo.classList.toggle('hidden', activeMode !== 'video');
+      if (panelDemo) panelDemo.classList.toggle('hidden', activeMode !== 'demo');
+
+      const activeCls = 'px-3 py-1 rounded-md font-semibold transition bg-[var(--primary)] text-[var(--primary-foreground)]';
+      const idleCls = 'px-3 py-1 rounded-md font-semibold transition text-[var(--muted-foreground)]';
+      if (btnVideo) btnVideo.className = activeMode === 'video' ? activeCls : idleCls;
+      if (btnDemo) btnDemo.className = activeMode === 'demo' ? activeCls : idleCls;
+
+      if (activeMode === 'video') {
+        isPlaying = false;
+        if (mainReel) {
+          const p = mainReel.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } else {
+        if (mainReel && !mainReel.paused) mainReel.pause();
+        isPlaying = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        render();
+      }
+    }
 
     function updateMainSoundBtn() {
       const icon = document.getElementById('sound-icon');
@@ -211,7 +254,7 @@
     }
 
     function highlightReelChapter(sec) {
-      const activeIdx = sec >= 48 ? 3 : sec >= 32 ? 2 : sec >= 16 ? 1 : 0;
+      const activeIdx = sec >= 84 ? 4 : sec >= 64 ? 3 : sec >= 44 ? 2 : sec >= 24 ? 1 : 0;
       reelChapters.forEach((btn, i) => {
         if (i === activeIdx) {
           btn.classList.remove('border', 'border-[var(--border)]');
@@ -248,7 +291,7 @@
     }
 
     let currentIndex = 0;
-    let isPlaying = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let isPlaying = false;
     let lang = 'en';
     let pdfDemoTheme = 'light';
     let progress = 0;
@@ -334,11 +377,11 @@
           {
             badge: "GET STARTED",
             title: "Try Daily Utility",
-            desc: "Download the latest Android app from GitHub Releases.",
+            desc: "Download the official Android app from Google Play.",
             bullets: [
-              "Download the latest APK from GitHub Releases",
+              "Install Daily Utility directly from Google Play",
               "Try saving a place or scanning a receipt",
-              "Watch or share the 28-second video",
+              "Watch or share the complete 1:32 walkthrough video",
             ],
           },
         ],
@@ -411,11 +454,11 @@
           {
             badge: "தொடங்குங்கள்",
             title: "Daily Utility ஐப் பயன்படுத்திப் பாருங்கள்",
-            desc: "GitHub Releases இலிருந்து புதிய Android செயலியைப் பதிவிறக்கலாம்.",
+            desc: "Google Play இலிருந்து அதிகாரப்பூர்வ Android செயலியைப் பதிவிறக்கலாம்.",
             bullets: [
-              "GitHub Releases இல் புதிய APK கிடைக்கும்",
+              "Google Play இல் Daily Utility செயலியைப் பதிவிறக்கலாம்",
               "ஓர் இடத்தைச் சேமியுங்கள் அல்லது ரசீதை ஸ்கேன் செய்யுங்கள்",
-              "28 விநாடி வீடியோவைப் பார்க்கலாம் அல்லது பகிரலாம்",
+              "முழு 1:32 வீடியோவைப் பார்க்கலாம் அல்லது பகிரலாம்",
             ],
           },
         ],
@@ -599,9 +642,9 @@
           <div class="font-bold text-base">Daily Utility</div>
           <div class="text-xs text-[var(--muted-foreground)]">Android App</div>
           <div class="space-y-2 pt-1">
-            <a href="daily-utility-promo-reel.mp4" target="_blank" rel="noopener" class="block w-full rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white py-2 px-3 text-xs font-semibold hover:opacity-90">▶ ${lang === "ta" ? "வீடியோ (ஆங்கிலம்)" : "Watch the MP4 · 28s"}</a>
-            <a href="https://github.com/svkarthi/daily-utility/releases/latest" target="_blank" rel="noopener" class="block w-full rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] py-2 px-3 text-xs font-semibold hover:opacity-90">${lang === "ta" ? "Android APK பதிவிறக்கம்" : "Download Android APK"}</a>
-            <button onclick="goToSlide(0); if(!isPlaying) togglePlay();" class="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-2 px-3 text-xs font-semibold hover:opacity-80">↻ ${lang === "ta" ? "மீண்டும் இயக்கு" : "Replay promo"}</button>
+            <button type="button" onclick="setMode('video')" class="block w-full rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white py-2 px-3 text-xs font-semibold hover:opacity-90">▶ ${lang === "ta" ? "முழு வீடியோ · 1:32" : "Watch Complete Video · 1:32"}</button>
+            <a href="https://play.google.com/store/apps/details?id=com.svkarthi.dailyutility" target="_blank" rel="noopener" class="block w-full rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] py-2 px-3 text-xs font-semibold hover:opacity-90">${lang === "ta" ? "Google Play இல் பதிவிறக்கலாம்" : "Get it on Google Play"}</a>
+            <button onclick="goToSlide(0); if(!isPlaying) togglePlay();" class="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-2 px-3 text-xs font-semibold hover:opacity-80">↻ ${lang === "ta" ? "மீண்டும் இயக்கு" : "Replay demo"}</button>
           </div>
         </div>`;
     }
@@ -611,7 +654,12 @@
       const slide = t.slides[currentIndex];
       const chapter = CHAPTERS[currentIndex];
 
-      document.getElementById('watch').textContent = lang === 'ta' ? 'வீடியோ · 28 வி (ஆங்கிலம்)' : 'Watch MP4 · 28s';
+      const modeVideoBtn = document.getElementById('mode-video');
+      const modeDemoBtn = document.getElementById('mode-demo');
+      const demoHeading = document.getElementById('demo-heading');
+      if (modeVideoBtn) modeVideoBtn.textContent = lang === 'ta' ? '🎬 அறிமுக வீடியோ' : '🎬 Promo Video';
+      if (modeDemoBtn) modeDemoBtn.textContent = lang === 'ta' ? '📱 செயலி டெமோ' : '📱 App Demo';
+      if (demoHeading) demoHeading.textContent = lang === 'ta' ? 'செயலி டெமோ' : 'Interactive App Demo';
       document.getElementById('subtitle-bar').textContent = t.sub;
       document.getElementById('play-icon').textContent = isPlaying ? '⏸' : '▶';
       document.getElementById('play-label').textContent = isPlaying ? t.pause : t.play;
