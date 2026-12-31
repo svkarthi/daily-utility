@@ -80,49 +80,79 @@
       </div>
     </header>
 
-    <!-- Main Hero: 4 Animated Cartoon Walkthroughs -->
+    <!-- Main Hero: Single Combined 64s Animated Cartoon Walkthrough -->
     <section id="tutorials" class="pt-1 pb-4">
-      <div class="mb-5">
-        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">How to use Daily Utility</h1>
-        <p class="text-sm sm:text-base text-[var(--muted-foreground)] mt-1.5">Four captioned, illustrated walkthroughs. Select play to watch each episode.</p>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <article class="p-3.5 bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-sm">
-          <h2 class="font-bold text-sm mb-2.5">Saved Places</h2>
-          <video controls playsinline preload="none" poster="tutorials/saved-places.jpg?v=2" aria-label="Saved Places tutorial" class="w-full rounded-xl" style="aspect-ratio:9/16">
-            <source src="tutorials/saved-places.mp4?v=2" type="video/mp4">
-            <track kind="captions" src="tutorials/saved-places.vtt" srclang="en" label="English">
-            <a href="tutorials/saved-places.mp4">Download Saved Places tutorial</a>
-          </video>
-          <a href="tutorials/saved-places.mp4" download class="block mt-2.5 text-xs font-semibold text-[var(--primary)] hover:underline">Download video</a>
-        </article>
-        <article class="p-3.5 bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-sm">
-          <h2 class="font-bold text-sm mb-2.5">Doc Scanner</h2>
-          <video controls playsinline preload="none" poster="tutorials/doc-scanner.jpg?v=2" aria-label="Doc Scanner tutorial" class="w-full rounded-xl" style="aspect-ratio:9/16">
-            <source src="tutorials/doc-scanner.mp4?v=2" type="video/mp4">
-            <track kind="captions" src="tutorials/doc-scanner.vtt" srclang="en" label="English">
-            <a href="tutorials/doc-scanner.mp4">Download Doc Scanner tutorial</a>
-          </video>
-          <a href="tutorials/doc-scanner.mp4" download class="block mt-2.5 text-xs font-semibold text-[var(--primary)] hover:underline">Download video</a>
-        </article>
-        <article class="p-3.5 bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-sm">
-          <h2 class="font-bold text-sm mb-2.5">Snap Vault</h2>
-          <video controls playsinline preload="none" poster="tutorials/snap-vault.jpg?v=2" aria-label="Snap Vault tutorial" class="w-full rounded-xl" style="aspect-ratio:9/16">
-            <source src="tutorials/snap-vault.mp4?v=2" type="video/mp4">
-            <track kind="captions" src="tutorials/snap-vault.vtt" srclang="en" label="English">
-            <a href="tutorials/snap-vault.mp4">Download Snap Vault tutorial</a>
-          </video>
-          <a href="tutorials/snap-vault.mp4" download class="block mt-2.5 text-xs font-semibold text-[var(--primary)] hover:underline">Download video</a>
-        </article>
-        <article class="p-3.5 bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-sm">
-          <h2 class="font-bold text-sm mb-2.5">PDF Reader</h2>
-          <video controls playsinline preload="none" poster="tutorials/pdf-reader.jpg?v=2" aria-label="PDF Reader tutorial" class="w-full rounded-xl" style="aspect-ratio:9/16">
-            <source src="tutorials/pdf-reader.mp4?v=2" type="video/mp4">
-            <track kind="captions" src="tutorials/pdf-reader.vtt" srclang="en" label="English">
-            <a href="tutorials/pdf-reader.mp4">Download PDF Reader tutorial</a>
-          </video>
-          <a href="tutorials/pdf-reader.mp4" download class="block mt-2.5 text-xs font-semibold text-[var(--primary)] hover:underline">Download video</a>
-        </article>
+      <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-7 shadow-sm">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+          <!-- Single 9:16 Video Player -->
+          <div class="md:col-span-5 flex flex-col items-center">
+            <video id="main-reel" controls autoplay muted loop playsinline preload="auto" poster="tutorials/saved-places.jpg?v=2" aria-label="Daily Utility complete 4-episode animated walkthrough" class="w-full max-w-[300px] rounded-2xl shadow-lg border border-[var(--border)]" style="aspect-ratio:9/16">
+              <source src="tutorials/daily-utility-all-episodes.mp4?v=1" type="video/mp4">
+              <track kind="captions" src="tutorials/daily-utility-all-episodes.vtt" srclang="en" label="English">
+              <a href="tutorials/daily-utility-all-episodes.mp4">Download full walkthrough video</a>
+            </video>
+          </div>
+
+          <!-- Title, Live Chapters & Actions -->
+          <div class="md:col-span-7 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--primary)]/15 text-[var(--primary)]">4-in-1 Cartoon Walkthrough · 64s</span>
+              <button id="btn-sound" onclick="toggleMainSound()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition">
+                <span id="sound-icon">🔇</span>
+                <span id="sound-label">Unmute</span>
+              </button>
+            </div>
+
+            <div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">How to use Daily Utility</h1>
+              <p class="text-sm sm:text-base text-[var(--muted-foreground)] mt-1.5">All four tools in one continuous animated video. Tap any chapter below to jump straight to it.</p>
+            </div>
+
+            <!-- Clickable Live Chapters -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button type="button" data-ch="0" onclick="jumpToChapter(0)" class="reel-ch text-left p-3 rounded-xl border-2 border-[var(--primary)] bg-[var(--background)] transition hover:opacity-90">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-sm">1. Saved Places</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:00</span>
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Pin exact gates, photos &amp; offline GPS</div>
+              </button>
+              <button type="button" data-ch="16" onclick="jumpToChapter(16)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-sm">2. Doc Scanner</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:16</span>
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">1-tap share as JPG/PNG image, PDF or Word</div>
+              </button>
+              <button type="button" data-ch="32" onclick="jumpToChapter(32)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-sm">3. Snap Vault</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:32</span>
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">OCR search &amp; share image + notes together</div>
+              </button>
+              <button type="button" data-ch="48" onclick="jumpToChapter(48)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-sm">4. PDF Reader</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:48</span>
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Auto-resume, merge, split &amp; offline sign</div>
+              </button>
+            </div>
+
+            <!-- Downloads -->
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <a href="tutorials/daily-utility-all-episodes.mp4" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">⬇ Download Full Video (64s)</a>
+              <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                <span>Single episodes:</span>
+                <a href="tutorials/saved-places.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Places</a>·
+                <a href="tutorials/doc-scanner.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Scanner</a>·
+                <a href="tutorials/snap-vault.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Snaps</a>·
+                <a href="tutorials/pdf-reader.mp4" download class="text-[var(--primary)] font-semibold hover:underline">PDF</a>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -158,6 +188,65 @@
   </div>
 
   <script>
+    // Single combined 64s cartoon walkthrough with live chapter sync & sound toggle
+    const mainReel = document.getElementById('main-reel');
+    const reelChapters = Array.from(document.querySelectorAll('.reel-ch'));
+
+    function updateMainSoundBtn() {
+      const icon = document.getElementById('sound-icon');
+      const label = document.getElementById('sound-label');
+      const muted = mainReel ? mainReel.muted : true;
+      if (icon) icon.textContent = muted ? '🔇' : '🔊';
+      if (label) label.textContent = muted ? 'Unmute' : 'Mute';
+    }
+
+    function toggleMainSound() {
+      if (!mainReel) return;
+      mainReel.muted = !mainReel.muted;
+      updateMainSoundBtn();
+      if (mainReel.paused) {
+        const p = mainReel.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    }
+
+    function highlightReelChapter(sec) {
+      const activeIdx = sec >= 48 ? 3 : sec >= 32 ? 2 : sec >= 16 ? 1 : 0;
+      reelChapters.forEach((btn, i) => {
+        if (i === activeIdx) {
+          btn.classList.remove('border', 'border-[var(--border)]');
+          btn.classList.add('border-2', 'border-[var(--primary)]');
+        } else {
+          btn.classList.remove('border-2', 'border-[var(--primary)]');
+          btn.classList.add('border', 'border-[var(--border)]');
+        }
+      });
+    }
+
+    function jumpToChapter(sec) {
+      if (!mainReel) return;
+      const seekAndPlay = () => {
+        try { mainReel.currentTime = sec; } catch (_) {}
+        highlightReelChapter(sec);
+        const p = mainReel.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      };
+      if (mainReel.readyState >= 1) {
+        seekAndPlay();
+      } else {
+        mainReel.addEventListener('loadedmetadata', seekAndPlay, { once: true });
+        mainReel.load();
+      }
+    }
+
+    if (mainReel) {
+      mainReel.addEventListener('timeupdate', () => highlightReelChapter(mainReel.currentTime));
+      mainReel.addEventListener('volumechange', updateMainSoundBtn);
+      mainReel.muted = true;
+      const p = mainReel.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+
     let currentIndex = 0;
     let isPlaying = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let lang = 'en';
@@ -204,12 +293,12 @@
           },
           {
             badge: "DOC SCANNER",
-            title: "From paper to signed PDF",
-            desc: "Scan a form, straighten the page and cover private details before you share it.",
+            title: "Scan & share as PDF or image",
+            desc: "Not limited to PDF — share any crisp scan directly as a JPG/PNG image, Word doc, or watermark-free PDF in one tap.",
             bullets: [
               "Fit both sides of an ID on one A4 page",
-              "Extract printed text and add a signature",
-              "Export a watermark-free PDF, JPG or PNG",
+              "Redact private details, extract text & add your signature",
+              "1-tap share as JPG/PNG image, PDF, or Word (.docx) — zero watermarks",
             ],
           },
           {
@@ -281,12 +370,12 @@
           },
           {
             badge: "DOC SCANNER",
-            title: "ஸ்கேன் செய்து கையெழுத்திடுங்கள்",
-            desc: "படிவத்தை ஸ்கேன் செய்து, பக்கத்தை நேராக்கி, தனிப்பட்ட விவரங்களை மறைக்கலாம்.",
+            title: "PDF அல்லது படமாக 1-தட்டலில் பகிருங்கள்",
+            desc: "PDF மட்டும் அல்ல — தெளிவான ஸ்கேன்களை உடனே JPG/PNG படமாகவோ, Word கோப்பாகவோ அல்லது வாட்டர்மார்க் இல்லாத PDF ஆகவோ பகிரலாம்.",
             bullets: [
               "அடையாள அட்டையின் இரு பக்கங்களையும் ஒரே A4 பக்கத்தில் சேர்க்கலாம்",
-              "அச்சிட்ட உரையைப் பிரித்தெடுக்கலாம், கையெழுத்திடலாம்",
-              "வாட்டர்மார்க் இல்லாமல் PDF, JPG அல்லது PNG ஆகச் சேமிக்கலாம்",
+              "தனிப்பட்ட விவரங்களை மறைக்கலாம், உரையைப் பிரித்தெடுத்து கையெழுத்திடலாம்",
+              "JPG/PNG படம், PDF அல்லது Word (.docx) ஆக 1-தட்டலில் பகிரலாம்",
             ],
           },
           {
