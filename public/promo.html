@@ -7,7 +7,7 @@
   <meta name="description" content="Pin a location, sign a scan, search your screenshots and reopen PDFs where you left off. Watch the Daily Utility demo in English or Tamil." />
   <meta property="og:title" content="Daily Utility — Find your places, scans, screenshots and PDFs" />
   <meta property="og:description" content="Search saved items, scan and sign documents, and pick up reading where you left off." />
-  <meta property="og:image" content="https://svkarthi.github.io/daily-utility/promo-poster.jpg" />
+  <meta property="og:image" content="https://svkarthi.github.io/daily-utility/daily-utility-trip.jpg" />
   <meta property="og:type" content="website" />
   <meta name="theme-color" content="#3B0764" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -49,6 +49,9 @@
     .animate-slide { animation: fadeSlideUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) both; }
     .animate-scan { animation: scanLine 2.4s ease-in-out infinite; }
     .animate-ring { animation: pulseRing 2.2s ease-in-out infinite; }
+    #main-reel { width: min(100%, 360px, 45vh); max-width: 360px; aspect-ratio: 9/16; border-radius: 1rem; background: #1d1138; }
+    #main-reel::cue { font-size: 65%; }
+    .reel-ch[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--primary); }
     @media (prefers-reduced-motion: reduce) {
       .animate-slide, .animate-ring, .animate-scan { animation: none; }
     }
@@ -84,23 +87,23 @@
       </div>
     </header>
 
-    <!-- View 1: Unified 64s Animated Promo Video -->
+    <!-- View 1: One-minute Android promo -->
     <section id="panel-video" class="pt-1">
       <div class="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-7 shadow-sm">
         <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           <!-- Single 9:16 Video Player -->
           <div class="md:col-span-5 flex flex-col items-center">
-            <video id="main-reel" controls autoplay muted loop playsinline preload="auto" poster="promo-poster.jpg" aria-label="Daily Utility complete promo video and app demo" class="w-full max-w-[300px] rounded-2xl shadow-lg border border-[var(--border)]" style="aspect-ratio:9/16">
-              <source src="daily-utility-complete-promo.mp4?v=3" type="video/mp4">
-              <track kind="captions" src="daily-utility-complete-promo.vtt" srclang="en" label="English">
-              <a href="daily-utility-complete-promo.mp4">Download complete promo video</a>
+            <video id="main-reel" controls autoplay muted loop playsinline preload="auto" poster="daily-utility-trip.jpg" aria-label="Daily Utility on Android — one trip to Chennai in 60 seconds" class="w-full max-w-[300px] rounded-2xl shadow-lg border border-[var(--border)]" style="aspect-ratio:9/16">
+              <source src="daily-utility-trip.mp4" type="video/mp4">
+              <track kind="captions" src="daily-utility-trip.vtt" srclang="en" label="English">
+              <a href="daily-utility-trip.mp4">Download promo video</a>
             </video>
           </div>
 
           <!-- Title, Live Chapters & Actions -->
           <div class="md:col-span-7 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--primary)]/15 text-[var(--primary)]">Complete Promo &amp; App Demo · 1:32</span>
+              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--primary)]/15 text-[var(--primary)]">Android · 60-second story</span>
               <button id="btn-sound" onclick="toggleMainSound()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition">
                 <span id="sound-icon">🔇</span>
                 <span id="sound-label">Unmute</span>
@@ -108,56 +111,64 @@
             </div>
 
             <div>
-              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Daily Utility — Complete Walkthrough</h1>
-              <p class="text-sm sm:text-base text-[var(--muted-foreground)] mt-1.5">Each tool pairs its animated story directly with the live App UI screen, finishing with App Lock, Backup &amp; Android download.</p>
+              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">One trip. Four tools.</h1>
+              <p class="text-sm sm:text-base text-[var(--muted-foreground)] mt-1.5">Follow a trip to Chennai in this animated demo. Find the hotel gate, scan the bill, pull up a booking code and sign the travel claim.</p>
             </div>
 
             <!-- Clickable Live Chapters -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button type="button" data-ch="4" onclick="jumpToChapter(4)" class="reel-ch text-left p-3 rounded-xl border-2 border-[var(--primary)] bg-[var(--background)] transition hover:opacity-90">
+              <button type="button" data-ch="4" onclick="jumpToChapter(4)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">1. Saved Places</span>
+                  <span class="font-bold text-sm">Home search</span>
                   <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:04</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Cartoon + App UI · Exact gates &amp; offline GPS</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Find all four items with one search</div>
               </button>
-              <button type="button" data-ch="24" onclick="jumpToChapter(24)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+              <button type="button" data-ch="10" onclick="jumpToChapter(10)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">2. Doc Scanner</span>
-                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:24</span>
+                  <span class="font-bold text-sm">Saved Places</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:10</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Cartoon + App UI · 1-tap JPG/PNG, PDF or Word</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Pin Gate 2 and add a landmark photo</div>
               </button>
-              <button type="button" data-ch="44" onclick="jumpToChapter(44)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+              <button type="button" data-ch="19" onclick="jumpToChapter(19)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">3. Snap Vault</span>
-                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:44</span>
+                  <span class="font-bold text-sm">Doc Scanner</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:19</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Cartoon + App UI · OCR &amp; share image + notes</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Scan, redact and export the hotel bill</div>
               </button>
-              <button type="button" data-ch="64" onclick="jumpToChapter(64)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+              <button type="button" data-ch="29" onclick="jumpToChapter(29)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">4. PDF Reader</span>
-                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">1:04</span>
+                  <span class="font-bold text-sm">Snap Vault</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:29</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Cartoon + App UI · Resume, merge &amp; offline sign</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Find text in a screenshot and share a note</div>
               </button>
-              <button type="button" data-ch="84" onclick="jumpToChapter(84)" class="reel-ch sm:col-span-2 text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+              <button type="button" data-ch="37" onclick="jumpToChapter(37)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">5. App Lock, Backup &amp; Android Download</span>
-                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">1:24</span>
+                  <span class="font-bold text-sm">PDF Reader</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:37</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Biometrics / PIN, selective Google Drive &amp; offline export</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Resume, highlight, zoom and sign</div>
+              </button>
+              <button type="button" data-ch="49" onclick="jumpToChapter(49)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-sm">Lock &amp; backup</span>
+                  <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:49</span>
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Lock the app and restore selected files</div>
               </button>
             </div>
 
             <!-- Downloads & Switch to Interactive Demo -->
             <div class="flex flex-wrap items-center gap-2.5 pt-1">
-              <a href="daily-utility-complete-promo.mp4" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">⬇ Download Complete Video (1:32)</a>
+              <a href="daily-utility-trip.mp4" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">⬇ Download promo (1:00)</a>
               <button type="button" onclick="setMode('demo')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition">📱 Interactive Slides</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
-              <span>Single episodes:</span>
+              <a href="daily-utility-complete-promo.mp4" class="text-[var(--primary)] font-semibold hover:underline">Original walkthrough (1:32)</a>
+              <span>Episodes</span>
               <a href="tutorials/saved-places.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Places</a>·
               <a href="tutorials/doc-scanner.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Scanner</a>·
               <a href="tutorials/snap-vault.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Snaps</a>·
@@ -254,13 +265,17 @@
     }
 
     function highlightReelChapter(sec) {
-      const activeIdx = sec >= 84 ? 4 : sec >= 64 ? 3 : sec >= 44 ? 2 : sec >= 24 ? 1 : 0;
+      let activeIdx = -1;
       reelChapters.forEach((btn, i) => {
+        if (sec >= Number(btn.dataset.ch) && sec < 56) activeIdx = i;
+      });
+      reelChapters.forEach((btn, i) => {
+        btn.setAttribute('aria-current', i === activeIdx ? 'true' : 'false');
         if (i === activeIdx) {
-          btn.classList.remove('border', 'border-[var(--border)]');
-          btn.classList.add('border-2', 'border-[var(--primary)]');
+          btn.classList.remove('border-[var(--border)]');
+          btn.classList.add('border-[var(--primary)]');
         } else {
-          btn.classList.remove('border-2', 'border-[var(--primary)]');
+          btn.classList.remove('border-[var(--primary)]');
           btn.classList.add('border', 'border-[var(--border)]');
         }
       });
@@ -381,7 +396,7 @@
             bullets: [
               "Install Daily Utility directly from Google Play",
               "Try saving a place or scanning a receipt",
-              "Watch or share the complete 1:32 walkthrough video",
+              "Watch or share the 60-second Android promo",
             ],
           },
         ],
@@ -458,7 +473,7 @@
             bullets: [
               "Google Play இல் Daily Utility செயலியைப் பதிவிறக்கலாம்",
               "ஓர் இடத்தைச் சேமியுங்கள் அல்லது ரசீதை ஸ்கேன் செய்யுங்கள்",
-              "முழு 1:32 வீடியோவைப் பார்க்கலாம் அல்லது பகிரலாம்",
+              "முழு 1:00 வீடியோவைப் பார்க்கலாம் அல்லது பகிரலாம்",
             ],
           },
         ],
@@ -642,7 +657,7 @@
           <div class="font-bold text-base">Daily Utility</div>
           <div class="text-xs text-[var(--muted-foreground)]">Android App</div>
           <div class="space-y-2 pt-1">
-            <button type="button" onclick="setMode('video')" class="block w-full rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white py-2 px-3 text-xs font-semibold hover:opacity-90">▶ ${lang === "ta" ? "முழு வீடியோ · 1:32" : "Watch Complete Video · 1:32"}</button>
+            <button type="button" onclick="setMode('video')" class="block w-full rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white py-2 px-3 text-xs font-semibold hover:opacity-90">▶ ${lang === "ta" ? "முழு வீடியோ · 1:00" : "Watch promo · 1:00"}</button>
             <a href="https://play.google.com/store/apps/details?id=com.svkarthi.dailyutility" target="_blank" rel="noopener" class="block w-full rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] py-2 px-3 text-xs font-semibold hover:opacity-90">${lang === "ta" ? "Google Play இல் பதிவிறக்கலாம்" : "Get it on Google Play"}</a>
             <button onclick="goToSlide(0); if(!isPlaying) togglePlay();" class="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-2 px-3 text-xs font-semibold hover:opacity-80">↻ ${lang === "ta" ? "மீண்டும் இயக்கு" : "Replay demo"}</button>
           </div>
