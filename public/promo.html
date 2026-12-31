@@ -220,13 +220,13 @@
             ],
           },
           {
-            badge: "APP LOCK",
-            title: "Choose how to unlock your app",
-            desc: "Keep files on your device and choose whether to back them up to Google Drive.",
+            badge: "PRIVACY & BACKUP",
+            title: "Lock your app, back up your way",
+            desc: "Keep files private on your device, sync selected files to Google Drive, or export an offline backup.",
             bullets: [
-              "Use biometrics or a four-digit PIN",
-              "Three incorrect PINs pause entry for 30 seconds",
-              "Enter your PIN to turn off App Lock",
+              "Biometrics or 4-digit PIN with 30-second lockout after 3 wrong tries",
+              "Google Drive backup with Photos, Scans, Snaps & PDFs toggles",
+              "Offline Local Backup Export & Import — no cloud account required",
             ],
           },
           {
@@ -297,13 +297,13 @@
             ],
           },
           {
-            badge: "செயலிப் பூட்டு",
-            title: "செயலியைப் பூட்டிப் பாதுகாக்கலாம்",
-            desc: "கோப்புகளைப் போனில் சேமிக்கலாம். விரும்பினால் Google Drive இல் காப்புப் பிரதி எடுக்கலாம்.",
+            badge: "பாதுகாப்பு & காப்புப் பிரதி",
+            title: "பூட்டிப் பாதுகாக்கவும், விரும்பியபடி சேமிக்கவும்",
+            desc: "கோப்புகளைப் போனில் பாதுகாப்பாக வைத்து, தேவையானவற்றை மட்டும் Google Drive அல்லது ஆஃப்லைன் கோப்பாகச் சேமிக்கலாம்.",
             bullets: [
-              "கைரேகை அல்லது நான்கு இலக்க PIN மூலம் திறக்கலாம்",
-              "மூன்று முறை தவறான PIN கொடுத்தால் 30 விநாடிகள் காத்திருக்க வேண்டும்",
-              "PIN பூட்டை நீக்க முதலில் PIN ஐ உறுதிப்படுத்த வேண்டும்",
+              "கைரேகை அல்லது 4 இலக்க PIN பூட்டு (3 தவறான முயற்சிக்கு 30 விநாடி காத்திருப்பு)",
+              "Google Drive இல் Photos, Scans, Snaps, PDFs எனத் தனித்தனியாகத் தேர்வு செய்யலாம்",
+              "இணையமின்றி Export / Import மூலம் ஆஃப்லைன் காப்புப் பிரதி எடுக்கலாம்",
             ],
           },
           {
@@ -474,17 +474,17 @@
         return `
           <div class="w-full max-w-[270px] mx-auto rounded-[28px] border-2 border-[var(--border)] bg-[var(--background)] p-4 shadow-md space-y-3 text-center">
             <div class="w-16 h-1.5 rounded-full bg-[var(--border)] mx-auto"></div>
-            <div class="w-16 h-16 mx-auto rounded-2xl bg-teal-500/15 text-teal-600 flex items-center justify-center text-3xl">🛡️</div>
-            <div class="font-bold text-sm">App Lock</div>
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-teal-500/15 text-teal-600 flex items-center justify-center text-2xl">🛡️</div>
+            <div class="font-bold text-sm">Privacy &amp; Backup</div>
             <div class="space-y-2 text-left">
               <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between text-xs">
                 <span>Fingerprint / PIN Lock</span><span class="text-emerald-600 font-bold">ON</span>
               </div>
               <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between text-xs">
-                <span>3 incorrect PINs</span><span class="text-emerald-600 font-bold">30s pause</span>
+                <span>Google Drive</span><span class="text-blue-600 font-bold">Selective</span>
               </div>
               <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 flex items-center justify-between text-xs">
-                <span>Google Drive Backup</span><span class="text-blue-600 font-bold">Optional</span>
+                <span>Local Backup</span><span class="text-violet-600 font-bold">Export / Import</span>
               </div>
             </div>
           </div>`;
