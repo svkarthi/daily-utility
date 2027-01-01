@@ -19,27 +19,24 @@ export type PdfExtraOptions = {
   password?: string;
 };
 
+type BoxAnnotationBase = {
+  id: string;
+  /** Normalized coordinates (0..1) relative to page frame */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
 export type PageAnnotation =
-  | {
-      id: string;
-      type: 'redact';
-      /** Normalized coordinates (0..1) relative to page frame */
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-    }
-  | {
-      id: string;
+  | (BoxAnnotationBase & { type: 'redact' })
+  | (BoxAnnotationBase & { type: 'whiteout' })
+  | (BoxAnnotationBase & { type: 'highlight' })
+  | (BoxAnnotationBase & {
       type: 'signature';
-      /** Normalized coordinates (0..1) relative to page frame */
-      x: number;
-      y: number;
-      width: number;
-      height: number;
       /** Self-contained SVG markup for vector rendering in preview & PDF */
       svgMarkup: string;
-    };
+    });
 
 export type ScannedPage = {
   id: string;

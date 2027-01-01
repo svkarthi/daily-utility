@@ -97,6 +97,7 @@
       "./plugins/withAndroidInAppUpdate",
       "./plugins/withMlKitOcr",
       "./plugins/withAndroidRichShare",
+      "./plugins/withAndroidImageTransform",
       "./plugins/withLargeScreenSupport"
     ],
     "owner": "svkarthi"

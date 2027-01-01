@@ -31,7 +31,7 @@ export async function scanWithAutoCornerDetection(
     const scanner = mod.default;
 
     const response = await scanner.scanDocument({
-      croppedImageQuality: 92,
+      croppedImageQuality: 100,
       maxNumDocuments: maxPages,
       responseType: mod.ResponseType.ImageFilePath,
     });

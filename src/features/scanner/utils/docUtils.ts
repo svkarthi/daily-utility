@@ -124,6 +124,12 @@ function renderAnnotationHtml(ann: PageAnnotation): string {
   if (ann.type === 'redact') {
     return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:#000000;border-radius:2px;"></div>`;
   }
+  if (ann.type === 'whiteout') {
+    return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:#ffffff;border-radius:2px;"></div>`;
+  }
+  if (ann.type === 'highlight') {
+    return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:rgba(250,204,21,0.38);border-radius:2px;"></div>`;
+  }
 
   const encodedSvg = encodeURIComponent(ann.svgMarkup);
   return `<img src="data:image/svg+xml;utf8,${encodedSvg}" style="position:absolute;left:${left};top:${top};width:${width};height:${height};object-fit:contain;pointer-events:none;" />`;

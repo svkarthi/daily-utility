@@ -16,8 +16,13 @@ import type { PageAnnotation, ScannedPage } from '../types';
 import PagePreviewImage, { SignatureOverlay } from './PagePreviewImage';
 import SignaturePadModal from './SignaturePadModal';
 
-type MarkupTool = 'redact' | 'signature';
+type MarkupTool = 'redact' | 'whiteout' | 'highlight' | 'signature';
+type BoxTool = 'redact' | 'whiteout' | 'highlight';
 type StampSize = 'small' | 'medium' | 'large';
+
+function isBoxTool(t: MarkupTool): t is BoxTool {
+  return t === 'redact' || t === 'whiteout' || t === 'highlight';
+}
 
 const STAMP_SIZES: Record<StampSize, { width: number; height: number; label: string }> = {
   small: { width: 0.24, height: 0.11, label: 'Small' },
@@ -216,7 +221,7 @@ export default function PageMarkupModal({
           gestureModeRef.current = 'draw';
           const point = toPagePoint(evt.nativeEvent.locationX, evt.nativeEvent.locationY);
           tapPointRef.current = point;
-          if (toolRef.current === 'redact') {
+          if (isBoxTool(toolRef.current)) {
             dragStartRef.current = point;
             const draft = { x: point.x, y: point.y, width: 0.02, height: 0.02 };
             draftRef.current = draft;
@@ -241,7 +246,7 @@ export default function PageMarkupModal({
             return;
           }
           if (gestureModeRef.current !== 'draw') return;
-          if (toolRef.current !== 'redact' || !dragStartRef.current) return;
+          if (!isBoxTool(toolRef.current) || !dragStartRef.current) return;
 
           const cur = toPagePoint(evt.nativeEvent.locationX, evt.nativeEvent.locationY);
           const start = dragStartRef.current;
@@ -297,7 +302,8 @@ export default function PageMarkupModal({
             return;
           }
 
-          if (toolRef.current !== 'redact' || !dragStartRef.current) return;
+          if (!isBoxTool(toolRef.current) || !dragStartRef.current) return;
+          const activeBoxTool: BoxTool = toolRef.current;
           dragStartRef.current = null;
           const current = draftRef.current;
           draftRef.current = null;
@@ -310,7 +316,7 @@ export default function PageMarkupModal({
             ...prev,
             {
               id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              type: 'redact',
+              type: activeBoxTool,
               x: clamp01(Math.min(current.x, 1 - finalWidth)),
               y: clamp01(Math.min(current.y, 1 - finalHeight)),
               width: finalWidth,
@@ -353,13 +359,17 @@ export default function PageMarkupModal({
     <>
       <BottomSheetModal
         visible={visible}
-        title="Sign & Redact Page"
+        title="Markup Page"
         subtitle={
           tool === 'redact'
-            ? 'Drag or tap over sensitive details (ID digits, phone numbers) to black them out.'
-            : savedSignatureSvg
-              ? 'Tap anywhere on the page to stamp your signature.'
-              : 'Draw your signature once, then tap anywhere on the page to stamp it.'
+            ? 'Drag or tap over sensitive details to black them out.'
+            : tool === 'whiteout'
+              ? 'Drag or tap over stains, marks, or stray text to clean them white.'
+              : tool === 'highlight'
+                ? 'Drag or tap over key lines to highlight them in yellow.'
+                : savedSignatureSvg
+                  ? 'Tap anywhere on the page to stamp your signature.'
+                  : 'Draw your signature once, then tap anywhere on the page to stamp it.'
         }
         onClose={onClose}
       >
@@ -369,6 +379,18 @@ export default function PageMarkupModal({
             icon="marker"
             active={tool === 'redact'}
             onPress={() => setTool('redact')}
+          />
+          <Chip
+            label="Whiteout"
+            icon="eraser"
+            active={tool === 'whiteout'}
+            onPress={() => setTool('whiteout')}
+          />
+          <Chip
+            label="Highlight"
+            icon="format-color-highlight"
+            active={tool === 'highlight'}
+            onPress={() => setTool('highlight')}
           />
           <Chip
             label="Sign"
@@ -493,6 +515,12 @@ export default function PageMarkupModal({
                 if (ann.type === 'redact') {
                   return <View key={ann.id} style={[boxStyle, styles.redactBox]} />;
                 }
+                if (ann.type === 'whiteout') {
+                  return <View key={ann.id} style={[boxStyle, styles.whiteoutBox]} />;
+                }
+                if (ann.type === 'highlight') {
+                  return <View key={ann.id} style={[boxStyle, styles.highlightBox]} />;
+                }
 
                 return (
                   <View key={ann.id} style={boxStyle}>
@@ -505,6 +533,11 @@ export default function PageMarkupModal({
                 <View
                   style={[
                     styles.draftBox,
+                    tool === 'whiteout'
+                      ? styles.draftWhiteout
+                      : tool === 'highlight'
+                        ? styles.draftHighlight
+                        : undefined,
                     {
                       left: `${draftRect.x * 100}%`,
                       top: `${draftRect.y * 100}%`,
@@ -583,12 +616,28 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
     borderRadius: 2,
   },
+  whiteoutBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 2,
+  },
+  highlightBox: {
+    backgroundColor: 'rgba(250, 204, 21, 0.38)',
+    borderRadius: 2,
+  },
   draftBox: {
     position: 'absolute',
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
     borderStyle: 'dashed',
+  },
+  draftWhiteout: {
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    borderColor: '#7C3AED',
+  },
+  draftHighlight: {
+    backgroundColor: 'rgba(250, 204, 21, 0.42)',
+    borderColor: '#CA8A04',
   },
   btnRow: { flexDirection: 'row', gap: spacing.sm },
 });

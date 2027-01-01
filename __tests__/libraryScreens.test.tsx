@@ -434,7 +434,7 @@ it('updates OCR text on an existing snap and copies it from the details screen',
   await render(<Provider store={store}><SnapDetailScreen /></Provider>);
   await fireEvent.press(screen.getByText('Extract'));
   expect(store.getState().snaps.items[0].ocrText).toBe('Confirmation 123');
-  await fireEvent.press(screen.getByText('Copy'));
+  await fireEvent.press(screen.getByLabelText('Copy extracted text'));
   expect(mockClipboard).toHaveBeenCalledWith('Confirmation 123');
   await fireEvent.press(screen.getByText('Edit'));
   expect(mockNavigate).toHaveBeenCalledWith('SaveSnap', { snapId: 'snap' });
@@ -514,6 +514,7 @@ it('edits scan page order, rotation, filters and redaction, and retries an expor
   mockExtractPages.mockResolvedValue('Account reference');
   mockScanExport.mockRejectedValueOnce(new Error('Export unavailable')).mockResolvedValueOnce(undefined);
   await render(<Provider store={store}><ScanEditorScreen /></Provider>);
+  await fireEvent.press(screen.getByText('Filters'));
   await fireEvent.press(screen.getByText('B&W'));
   await fireEvent.press(screen.getByText('Apply to all pages'));
   await fireEvent.press(screen.getByText('Rotate'));
@@ -522,7 +523,7 @@ it('edits scan page order, rotation, filters and redaction, and retries an expor
   await fireEvent.press(screen.getByText('arrow-right'));
   await fireEvent.press(screen.getByText('3'));
   await fireEvent.press(screen.getByLabelText('Delete Page'));
-  await fireEvent.press(screen.getByText('Extract'));
+  await fireEvent.press(screen.getByText('Edit text'));
   expect(screen.getByDisplayValue('Account reference')).toBeTruthy();
   await fireEvent.press(screen.getByText('Export'));
   expect(store.getState().documents.items).toMatchObject([{
@@ -594,7 +595,7 @@ it('keeps existing OCR text through recognition failure and updates it on a retr
   expect(screen.getByText('Previously saved')).toBeTruthy();
   await fireEvent.press(screen.getByText('Extract'));
   expect(store.getState().documents.items[0].ocrText).toBe('Updated member number');
-  await fireEvent.press(screen.getByText('Copy'));
+  await fireEvent.press(screen.getByLabelText('Copy extracted text'));
   expect(mockClipboard).toHaveBeenCalledWith('Updated member number');
   await fireEvent.press(screen.getByText('Delete'));
   await fireEvent.press(within(screen.getByTestId('Delete scanned document?')).getByText('Delete'));

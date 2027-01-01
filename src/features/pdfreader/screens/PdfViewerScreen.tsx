@@ -89,7 +89,9 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
   const [currentPage, setCurrentPage] = useState(pdf?.lastPage ?? 1);
   const [totalPages, setTotalPages] = useState(pdf?.pageCount ?? 0);
   const [zoom, setZoom] = useState(1.0);
-  const [readingTheme, setReadingTheme] = useState<PdfReadingTheme>(isDark ? 'dark' : 'light');
+  // Default to original document colors ('light') even when app UI is in Dark Mode so
+  // color scans, photos, and IDs never open inverted; users can opt into 'dark' for text books.
+  const [readingTheme, setReadingTheme] = useState<PdfReadingTheme>('light');
   const [viewMode, setViewMode] = useState<PdfViewMode>('continuous');
   const [outline, setOutline] = useState<PdfOutlineItem[]>([]);
 

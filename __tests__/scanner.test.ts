@@ -1,7 +1,11 @@
 import documentsReducer, {
   addDocument,
   clearAllDocuments,
+  clearCopiedPage,
+  copyPageToClipboard,
   deleteDocument,
+  duplicateDocument,
+  renameDocument,
   setDocumentOcrText,
   toggleDocumentFavorite,
   updateDocument,
@@ -186,5 +190,42 @@ describe('docUtils & signature SVG', () => {
     expect(filterDocuments(docs, 'tata aig', 'bills', false)).toHaveLength(1);
     expect(filterDocuments(docs, '', 'medical', false)).toHaveLength(1);
     expect(filterDocuments(docs, '', 'all', true)).toHaveLength(1);
+  });
+
+  it('renames, duplicates documents with fresh page IDs, and manages page clipboard', () => {
+    let state = documentsReducer(
+      undefined,
+      addDocument({
+        id: 'doc-1',
+        title: 'Lease Agreement',
+        category: 'personal',
+        pages: samplePages,
+        isFavorite: true,
+      }),
+    );
+
+    state = documentsReducer(state, renameDocument({ id: 'doc-1', title: '  Lease 2027  ' }));
+    expect(state.items[0].title).toBe('Lease 2027');
+
+    // Empty rename is ignored
+    state = documentsReducer(state, renameDocument({ id: 'doc-1', title: '   ' }));
+    expect(state.items[0].title).toBe('Lease 2027');
+
+    state = documentsReducer(state, duplicateDocument({ id: 'doc-1', newId: 'doc-copy' }));
+    expect(state.items).toHaveLength(2);
+    expect(state.items[1]).toMatchObject({
+      id: 'doc-copy',
+      title: 'Lease 2027 (Copy)',
+      isFavorite: false,
+    });
+    expect(state.items[1].pages).toHaveLength(samplePages.length);
+    expect(state.items[1].pages[0].id).not.toBe(samplePages[0].id);
+
+    state = documentsReducer(state, copyPageToClipboard(samplePages[0]));
+    expect(state.copiedPage?.uri).toBe(samplePages[0].uri);
+    expect(state.copiedPage?.id).not.toBe(samplePages[0].id);
+
+    state = documentsReducer(state, clearCopiedPage());
+    expect(state.copiedPage).toBeNull();
   });
 });

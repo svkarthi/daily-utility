@@ -1,8 +1,8 @@
 import { File, Paths } from 'expo-file-system';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import * as MediaLibrary from 'expo-media-library';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
-import { Platform } from 'react-native';
+import { Image, Platform } from 'react-native';
 
 import {
   PDF_QUALITY_PRESETS,
@@ -18,7 +18,7 @@ export type ImageExportOptions = {
   quality?: PdfQuality;
 };
 
-function sanitizeImageBaseName(title: string): string {
+export function sanitizeImageBaseName(title: string): string {
   const cleaned = title
     .trim()
     .replace(/[^a-zA-Z0-9 _-]+/g, '')
@@ -29,7 +29,7 @@ function sanitizeImageBaseName(title: string): string {
 
 async function renderWebImageDataUrl(
   uri: string,
-  maxWidth: number,
+  maxWidth: number | null,
   format: ImageExportFormat,
   jpegQuality: number,
 ): Promise<string> {
@@ -39,7 +39,8 @@ async function renderWebImageDataUrl(
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
-        const scale = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
+        const scale =
+          maxWidth !== null && img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
         const w = Math.max(1, Math.round(img.naturalWidth * scale));
         const h = Math.max(1, Math.round(img.naturalHeight * scale));
         const canvas = document.createElement('canvas');
@@ -74,21 +75,63 @@ function triggerWebDownload(dataUrl: string, filename: string): void {
   document.body.removeChild(a);
 }
 
-async function renderNativeImageFile(
+async function getImageWidthSafe(uri: string): Promise<number | null> {
+  if (typeof Image?.getSize !== 'function') return null;
+  return new Promise((resolve) => {
+    Image.getSize(
+      uri,
+      (width) => resolve(width),
+      () => resolve(null),
+    );
+  });
+}
+
+export async function renderNativeImageFile(
   page: ScannedPage,
   filename: string,
   format: ImageExportFormat,
   quality: PdfQuality,
 ): Promise<string> {
   const preset = PDF_QUALITY_PRESETS[quality];
+  const needsRotate = Boolean(page.rotation && page.rotation % 360 !== 0);
+
+  // Zero-loss fast path: High quality + no rotation + source is already matching format
+  if (quality === 'high' && !needsRotate) {
+    const isMatchingExt =
+      format === 'png'
+        ? /\.png(\?.*)?$/i.test(page.uri)
+        : /\.(jpe?g)(\?.*)?$/i.test(page.uri);
+    if (isMatchingExt) {
+      try {
+        const srcFile = new File(page.uri);
+        if (srcFile.exists) {
+          const namedFile = new File(Paths.cache, filename);
+          if (namedFile.exists) namedFile.delete();
+          srcFile.copy(namedFile);
+          return namedFile.uri;
+        }
+      } catch {
+        // Fall through to manipulator if direct copy is unavailable (e.g. content:// URI)
+      }
+    }
+  }
+
   const actions: ({ resize: { width: number } } | { rotate: number })[] = [];
-  if (page.rotation && page.rotation % 360 !== 0) {
+  if (needsRotate) {
     actions.push({ rotate: page.rotation });
   }
-  actions.push({ resize: { width: preset.maxWidth } });
 
+  // Keep 100% original resolution on High; only downscale (never upscale) on Small / Medium
+  if (quality !== 'high') {
+    const naturalWidth = await getImageWidthSafe(page.uri);
+    if (naturalWidth === null || naturalWidth > preset.maxWidth) {
+      actions.push({ resize: { width: preset.maxWidth } });
+    }
+  }
+
+  const jpegCompress = quality === 'high' ? 0.96 : preset.jpegQuality;
   const manipulated = await manipulateAsync(page.uri, actions, {
-    compress: format === 'png' ? 1 : preset.jpegQuality,
+    compress: format === 'png' ? 1 : jpegCompress,
     format: format === 'png' ? SaveFormat.PNG : SaveFormat.JPEG,
   });
 
@@ -118,7 +161,12 @@ export async function exportPageAsImage(
 
   if (Platform.OS === 'web') {
     const preset = PDF_QUALITY_PRESETS[quality];
-    const dataUrl = await renderWebImageDataUrl(page.uri, preset.maxWidth, format, preset.jpegQuality);
+    const dataUrl = await renderWebImageDataUrl(
+      page.uri,
+      quality === 'high' ? null : preset.maxWidth,
+      format,
+      quality === 'high' ? 0.96 : preset.jpegQuality,
+    );
     triggerWebDownload(dataUrl, filename);
     return;
   }
@@ -159,9 +207,9 @@ export async function saveDocumentImagesToGallery(
     for (const { page, index } of targets) {
       const dataUrl = await renderWebImageDataUrl(
         page.uri,
-        preset.maxWidth,
+        quality === 'high' ? null : preset.maxWidth,
         format,
-        preset.jpegQuality,
+        quality === 'high' ? 0.96 : preset.jpegQuality,
       );
       triggerWebDownload(dataUrl, `${baseName}_p${index + 1}.${ext}`);
     }

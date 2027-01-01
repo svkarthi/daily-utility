@@ -54,7 +54,7 @@ it('detects a missing scanner module and provides safe fallbacks for cancellatio
   await expect(scanWithAutoCornerDetection()).resolves.toEqual({ kind: 'unavailable' });
   mockScan.mockResolvedValueOnce({ status: 'success', scannedImages: ['', null, 'file:///page.jpg'] });
   await expect(scanWithAutoCornerDetection(5)).resolves.toEqual({ kind: 'scanned', uris: ['file:///page.jpg'] });
-  expect(mockScan).toHaveBeenLastCalledWith({ croppedImageQuality: 92, maxNumDocuments: 5, responseType: 'imageFilePath' });
+  expect(mockScan).toHaveBeenLastCalledWith({ croppedImageQuality: 100, maxNumDocuments: 5, responseType: 'imageFilePath' });
 });
 
 it('requests Android Drive credentials, distinguishes cancellation, and handles sign-out errors', async () => {

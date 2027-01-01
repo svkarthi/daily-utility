@@ -5,6 +5,7 @@ import ExportPdfSheet from '../src/features/scanner/components/ExportPdfSheet';
 import PageMarkupModal from '../src/features/scanner/components/PageMarkupModal';
 import SignaturePadModal from '../src/features/scanner/components/SignaturePadModal';
 import type { ScannedDocument } from '../src/features/scanner/types';
+import { buildPdfHtml } from '../src/features/scanner/utils/docUtils';
 
 const mockShareImage = jest.fn();
 const mockSaveImages = jest.fn();
@@ -182,4 +183,45 @@ it('exports a drawn signature as SVG and clears the signature pad after saving',
   await fireEvent.press(screen.getByText('Save'));
   expect(save).toHaveBeenCalledWith(expect.stringMatching(/viewBox="0 0 320 170".*stroke="#1E3A5F"/s));
   expect(screen.getByText('Sign here with your finger or mouse')).toBeTruthy();
+});
+
+it('supports whiteout and highlight markup boxes and bakes them into PDF HTML', async () => {
+  const responders = jest.spyOn(PanResponder, 'create');
+  const onApplyAnnotations = jest.fn();
+  await render(
+    <PageMarkupModal
+      visible
+      page={page}
+      savedSignatureSvg={null}
+      onSaveSignatureTemplate={jest.fn()}
+      onClose={jest.fn()}
+      onApplyAnnotations={onApplyAnnotations}
+    />,
+  );
+  const canvas = responders.mock.calls[0][0];
+
+  await fireEvent.press(screen.getByText('Whiteout'));
+  await act(async () => {
+    canvas.onPanResponderGrant?.(touch(30, 36), gestureState);
+    canvas.onPanResponderMove?.(touch(120, 72), gestureState);
+    canvas.onPanResponderRelease?.(touch(120, 72), gestureState);
+  });
+
+  await fireEvent.press(screen.getByText('Highlight'));
+  await act(async () => {
+    canvas.onPanResponderGrant?.(touch(60, 144), gestureState);
+    canvas.onPanResponderMove?.(touch(210, 180), gestureState);
+    canvas.onPanResponderRelease?.(touch(210, 180), gestureState);
+  });
+
+  await fireEvent.press(screen.getByText('Apply (2)'));
+  const annotations = onApplyAnnotations.mock.calls[0][0];
+  expect(annotations[0]).toMatchObject({ type: 'whiteout', x: 0.1, y: 0.1 });
+  expect(annotations[1]).toMatchObject({ type: 'highlight', x: 0.2, y: 0.4 });
+
+  const html = buildPdfHtml(scan, [
+    { page: { ...page, annotations }, dataUri: 'data:image/jpeg;base64,AAA' },
+  ]);
+  expect(html).toContain('background:#ffffff');
+  expect(html).toContain('background:rgba(250,204,21,0.38)');
 });

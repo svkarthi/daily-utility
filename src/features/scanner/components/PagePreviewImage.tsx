@@ -114,6 +114,12 @@ export default function PagePreviewImage({
             if (ann.type === 'redact') {
               return <View key={ann.id} style={[boxStyle, styles.redactBox]} />;
             }
+            if (ann.type === 'whiteout') {
+              return <View key={ann.id} style={[boxStyle, styles.whiteoutBox]} />;
+            }
+            if (ann.type === 'highlight') {
+              return <View key={ann.id} style={[boxStyle, styles.highlightBox]} />;
+            }
 
             return (
               <View key={ann.id} style={boxStyle}>
@@ -148,6 +154,14 @@ const styles = StyleSheet.create({
   },
   redactBox: {
     backgroundColor: '#000000',
+    borderRadius: 2,
+  },
+  whiteoutBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 2,
+  },
+  highlightBox: {
+    backgroundColor: 'rgba(250, 204, 21, 0.38)',
     borderRadius: 2,
   },
   sigImg: {

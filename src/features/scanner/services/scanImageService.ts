@@ -99,7 +99,7 @@ export async function captureScanPages(source: ScanSource): Promise<CaptureScanR
     mediaTypes: ['images'],
     allowsEditing: source === 'camera',
     allowsMultipleSelection: source === 'library',
-    quality: 0.82,
+    quality: 1,
     base64: Platform.OS === 'web',
   };
 

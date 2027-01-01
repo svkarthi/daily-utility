@@ -6,12 +6,15 @@ export type DocumentsState = {
   items: ScannedDocument[];
   hydrated: boolean;
   storageEngine: 'sqlite' | 'localStorage' | 'memory';
+  /** Transient in-memory page clipboard for Copy / Paste across scans */
+  copiedPage?: ScannedPage | null;
 };
 
 const initialState: DocumentsState = {
   items: [],
   hydrated: false,
   storageEngine: 'sqlite',
+  copiedPage: null,
 };
 
 export type AddDocumentInput = {
@@ -37,6 +40,20 @@ export type UpdateDocumentInput = {
 
 function generateDocId(): string {
   return `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function cloneScannedPage(page: ScannedPage): ScannedPage {
+  return {
+    ...page,
+    id: `page_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    annotations: page.annotations
+      ? page.annotations.map((ann) => ({
+          ...ann,
+          id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        }))
+      : undefined,
+    addedAt: new Date().toISOString(),
+  };
 }
 
 const documentsSlice = createSlice({
@@ -115,6 +132,43 @@ const documentsSlice = createSlice({
         doc.updatedAt = new Date().toISOString();
       }
     },
+    renameDocument(state, action: PayloadAction<{ id: string; title: string }>) {
+      const nextTitle = action.payload.title.trim();
+      if (!nextTitle) return;
+      const doc = state.items.find((d) => d.id === action.payload.id);
+      if (doc) {
+        doc.title = nextTitle;
+        doc.updatedAt = new Date().toISOString();
+      }
+    },
+    duplicateDocument(
+      state,
+      action: PayloadAction<{ id: string; newId?: string } | string>,
+    ) {
+      const sourceId = typeof action.payload === 'string' ? action.payload : action.payload.id;
+      const newId =
+        typeof action.payload === 'string' ? generateDocId() : action.payload.newId ?? generateDocId();
+      const idx = state.items.findIndex((d) => d.id === sourceId);
+      if (idx === -1) return;
+      const src = state.items[idx];
+      const now = new Date().toISOString();
+      const copy: ScannedDocument = {
+        ...src,
+        id: newId,
+        title: `${src.title} (Copy)`,
+        pages: src.pages.map(cloneScannedPage),
+        isFavorite: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.items.splice(idx + 1, 0, copy);
+    },
+    copyPageToClipboard(state, action: PayloadAction<ScannedPage>) {
+      state.copiedPage = cloneScannedPage(action.payload);
+    },
+    clearCopiedPage(state) {
+      state.copiedPage = null;
+    },
     deleteDocument(state, action: PayloadAction<string>) {
       state.items = state.items.filter((d) => d.id !== action.payload);
     },
@@ -148,6 +202,10 @@ export const {
   addDocument,
   updateDocument,
   setDocumentOcrText,
+  renameDocument,
+  duplicateDocument,
+  copyPageToClipboard,
+  clearCopiedPage,
   deleteDocument,
   toggleDocumentFavorite,
   importDocuments,

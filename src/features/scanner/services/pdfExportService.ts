@@ -232,6 +232,84 @@ export async function exportDocumentAsPdf(
   });
 }
 
+/**
+ * Generates raw PDF bytes (with layout, quality, page numbers, watermark & optional password)
+ * so callers can save directly into a user-chosen folder via the system Files / My Files UI.
+ */
+export async function generatePdfBytes(
+  doc: ScannedDocument,
+  options: PdfExportOptions = {},
+): Promise<{ filename: string; bytes: Uint8Array }> {
+  if (doc.pages.length === 0) {
+    throw new Error('Add at least one page before exporting PDF.');
+  }
+
+  const quality: PdfQuality = options.quality ?? 'medium';
+  const layout: DocLayout = options.layout ?? doc.layout ?? 'standard';
+  const filename = sanitizePdfFilename(doc.title);
+  const password = (options.password ?? '').trim();
+
+  const resolvedPages = await Promise.all(
+    doc.pages.map(async (page) => ({
+      page,
+      dataUri: await resolveCompressedPageDataUri(page, quality),
+    })),
+  );
+
+  if (Platform.OS === 'web') {
+    const pdfDoc = await PDFDocument.create();
+    const A4_W = 595.28;
+    const A4_H = 841.89;
+    const MARGIN = 28;
+    for (const item of resolvedPages) {
+      const imgBytes = dataUrlToBytes(item.dataUri);
+      const isPng = item.dataUri.startsWith('data:image/png');
+      const img = isPng ? await pdfDoc.embedPng(imgBytes) : await pdfDoc.embedJpg(imgBytes);
+      const page = pdfDoc.addPage([A4_W, A4_H]);
+      const scale = Math.min((A4_W - MARGIN * 2) / img.width, (A4_H - MARGIN * 2) / img.height);
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
+      page.drawImage(img, {
+        x: (A4_W - drawW) / 2,
+        y: (A4_H - drawH) / 2,
+        width: drawW,
+        height: drawH,
+      });
+    }
+    if (password) {
+      pdfDoc.encrypt({
+        userPassword: password,
+        ownerPassword: password,
+        permissions: { printing: 'highResolution', modifying: false, copying: true },
+      });
+    }
+    return { filename, bytes: await pdfDoc.save() };
+  }
+
+  const html = buildPdfHtml(doc, resolvedPages, layout, {
+    pageSize: options.pageSize,
+    showPageNumbers: options.showPageNumbers,
+    watermarkText: options.watermarkText,
+  });
+
+  const { uri: tempPdfUri } = await Print.printToFileAsync({ html });
+  const tempFile = new File(tempPdfUri);
+  const rawB64 = await tempFile.base64();
+  const rawBytes = dataUrlToBytes(rawB64);
+
+  if (password) {
+    const pdfDoc = await PDFDocument.load(rawBytes, { ignoreEncryption: true });
+    pdfDoc.encrypt({
+      userPassword: password,
+      ownerPassword: password,
+      permissions: { printing: 'highResolution', modifying: false, copying: true },
+    });
+    return { filename, bytes: await pdfDoc.save() };
+  }
+
+  return { filename, bytes: rawBytes };
+}
+
 function dataUrlToBytes(dataUrl: string): Uint8Array {
   const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
   const bin = atob(b64);

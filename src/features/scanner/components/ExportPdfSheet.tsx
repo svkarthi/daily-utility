@@ -7,6 +7,11 @@ import { AppButton, AppText, Chip } from '@core/components/ui';
 import { radius, spacing, useTheme } from '@core/theme';
 import { exportDocumentAsDocx } from '../services/docxExportService';
 import {
+  saveDocumentDocxToFolder,
+  saveDocumentImagesToFolder,
+  saveDocumentPdfToFolder,
+} from '../services/folderExportService';
+import {
   exportPageAsImage,
   saveDocumentImagesToGallery,
   type ImageExportFormat,
@@ -136,6 +141,52 @@ export default function ExportPdfSheet({
     }
   };
 
+  const buildPdfExtra = (): PdfExtraOptions => {
+    const watermarkText =
+      stampPreset === 'none'
+        ? undefined
+        : stampPreset === 'custom'
+          ? customStamp.trim() || undefined
+          : STAMP_LABELS[stampPreset];
+    return {
+      pageSize,
+      showPageNumbers,
+      watermarkText,
+      password: lockPdf ? pdfPassword.trim() || undefined : undefined,
+    };
+  };
+
+  const handleSaveToFolder = async () => {
+    setImageBusy(true);
+    try {
+      let res;
+      if (format === 'pdf') {
+        res = await saveDocumentPdfToFolder(doc, {
+          quality,
+          layout,
+          ...buildPdfExtra(),
+        });
+      } else if (format === 'docx') {
+        res = await saveDocumentDocxToFolder(doc);
+      } else {
+        res = await saveDocumentImagesToFolder(doc, {
+          format,
+          quality,
+        });
+      }
+      if (res.cancelled) return;
+      onClose();
+      showToast(
+        `Saved ${res.savedCount === 1 ? 'file' : `${res.savedCount} files`} to ${res.folderName}`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save to folder', 'error');
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
   return (
     <BottomSheetModal
       visible={visible}
@@ -218,12 +269,23 @@ export default function ExportPdfSheet({
       ) : null}
 
       {format === 'docx' ? (
-        <AppButton
-          label={isBusy ? 'Exporting...' : 'Export'}
-          icon="file-word-box"
-          disabled={isBusy}
-          onPress={() => void handleExportDocx()}
-        />
+        <View style={styles.actionRow}>
+          <AppButton
+            label={isBusy ? 'Exporting...' : 'Export'}
+            icon="file-word-box"
+            disabled={isBusy}
+            onPress={() => void handleExportDocx()}
+            style={styles.flex}
+          />
+          <AppButton
+            label="Folder"
+            icon="folder-download-outline"
+            variant="secondary"
+            disabled={isBusy}
+            onPress={() => void handleSaveToFolder()}
+            style={styles.flex}
+          />
+        </View>
       ) : format === 'pdf' ? (
         <>
           {/* Page Layout & Size */}
@@ -342,25 +404,23 @@ export default function ExportPdfSheet({
             ) : null}
           </View>
 
-          <AppButton
-            label={isBusy ? 'Exporting...' : 'Export'}
-            icon={lockPdf && pdfPassword.trim() ? 'lock-check-outline' : 'file-pdf-box'}
-            disabled={isBusy || (lockPdf && !pdfPassword.trim())}
-            onPress={() => {
-              const watermarkText =
-                stampPreset === 'none'
-                  ? undefined
-                  : stampPreset === 'custom'
-                    ? customStamp.trim() || undefined
-                    : STAMP_LABELS[stampPreset];
-              onExport(quality, layout, {
-                pageSize,
-                showPageNumbers,
-                watermarkText,
-                password: lockPdf ? pdfPassword.trim() || undefined : undefined,
-              });
-            }}
-          />
+          <View style={styles.actionRow}>
+            <AppButton
+              label={isBusy ? 'Exporting...' : 'Export'}
+              icon={lockPdf && pdfPassword.trim() ? 'lock-check-outline' : 'file-pdf-box'}
+              disabled={isBusy || (lockPdf && !pdfPassword.trim())}
+              onPress={() => onExport(quality, layout, buildPdfExtra())}
+              style={styles.flex}
+            />
+            <AppButton
+              label="Folder"
+              icon="folder-download-outline"
+              variant="secondary"
+              disabled={isBusy || (lockPdf && !pdfPassword.trim())}
+              onPress={() => void handleSaveToFolder()}
+              style={styles.flex}
+            />
+          </View>
         </>
       ) : (
         <>
@@ -393,13 +453,24 @@ export default function ExportPdfSheet({
               disabled={isBusy}
               onPress={() => void handleShareImage()}
             />
-            <AppButton
-              label="Gallery"
-              icon="image-move"
-              variant="secondary"
-              disabled={isBusy}
-              onPress={() => void handleSaveToGallery(true)}
-            />
+            <View style={styles.actionRow}>
+              <AppButton
+                label="Gallery"
+                icon="image-move"
+                variant="secondary"
+                disabled={isBusy}
+                onPress={() => void handleSaveToGallery(true)}
+                style={styles.flex}
+              />
+              <AppButton
+                label="Folder"
+                icon="folder-download-outline"
+                variant="secondary"
+                disabled={isBusy}
+                onPress={() => void handleSaveToFolder()}
+                style={styles.flex}
+              />
+            </View>
           </View>
         </>
       )}
@@ -438,6 +509,11 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingTop: spacing.sm,
   },
+  actionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  flex: { flex: 1 },
   stampInput: {
     borderWidth: 1,
     borderRadius: radius.md,

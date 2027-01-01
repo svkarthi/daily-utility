@@ -83,7 +83,7 @@ jest.mock('expo-location', () => ({
   getLastKnownPositionAsync: () => mockLastPosition(),
   reverseGeocodeAsync: (coords: unknown) => mockAddress(coords),
 }));
-jest.mock('expo-media-library', () => ({
+jest.mock('expo-media-library/legacy', () => ({
   requestPermissionsAsync: (...args: unknown[]) => mockPhotoPermission(...args),
   getPermissionsAsync: (...args: unknown[]) => mockGetPhotoPermission(...args),
   getAlbumAsync: (title: string) => mockAlbum(title),

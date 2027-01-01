@@ -44,7 +44,7 @@ jest.mock('expo-image-manipulator', () => ({
   manipulateAsync: (...args: unknown[]) => mockManipulate(...args),
   SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
 }));
-jest.mock('expo-media-library', () => ({
+jest.mock('expo-media-library/legacy', () => ({
   requestPermissionsAsync: (...args: unknown[]) => mockMediaPermission(...args),
   saveToLibraryAsync: (...args: unknown[]) => mockSaveToGallery(...args),
 }));

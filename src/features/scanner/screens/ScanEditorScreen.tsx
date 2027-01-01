@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -21,6 +21,8 @@ import { AppButton, AppText, Card, Chip, useStickyFooterPadding } from '@core/co
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { setSavedSignatureSvg } from '@core/store/settingsSlice';
 import { radius, spacing, useTheme } from '@core/theme';
+import AdjustPageModal from '../components/AdjustPageModal';
+import CropStraightenModal from '../components/CropStraightenModal';
 import ExportPdfSheet from '../components/ExportPdfSheet';
 import PageMarkupModal from '../components/PageMarkupModal';
 import PagePreviewImage from '../components/PagePreviewImage';
@@ -33,7 +35,12 @@ import {
   rotateNativeImage90,
   type ScanSource,
 } from '../services/scanImageService';
-import { addDocument, updateDocument } from '../store/documentsSlice';
+import {
+  addDocument,
+  cloneScannedPage,
+  copyPageToClipboard,
+  updateDocument,
+} from '../store/documentsSlice';
 import {
   DOC_CATEGORIES,
   SCAN_FILTERS,
@@ -72,6 +79,8 @@ export default function ScanEditorScreen() {
     editingId ? s.documents.items.find((d) => d.id === editingId) : undefined,
   );
   const savedSignatureSvg = useAppSelector((s) => s.settings.savedSignatureSvg);
+  const copiedPage = useAppSelector((s) => s.documents.copiedPage);
+  const titleInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const [title, setTitle] = useState(existing?.title ?? '');
   const [layout, setLayout] = useState<DocLayout>(
@@ -87,6 +96,9 @@ export default function ScanEditorScreen() {
 
   const [previewZoom, setPreviewZoom] = useState<PreviewZoom | null>(null);
   const [markupOpen, setMarkupOpen] = useState(false);
+  const [cropOpen, setCropOpen] = useState(false);
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [ocrRunning, setOcrRunning] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
   const [exportSheetDoc, setExportSheetDoc] = useState<ScannedDocument | null>(null);
@@ -153,6 +165,75 @@ export default function ScanEditorScreen() {
       }),
     );
     showToast('Rotated 90°', 'info');
+  };
+
+  const handleRetakePage = async () => {
+    if (!activePage) return;
+    try {
+      const source: ScanSource = Platform.OS === 'web' ? 'library' : 'camera';
+      const { pages: captured } = await captureScanPages(source);
+      if (captured.length === 0) return;
+      const replacement = captured[0];
+      setPages((prev) =>
+        prev.map((p, idx) =>
+          idx === selectedIdx
+            ? {
+                ...p,
+                uri: replacement.uri,
+                rotation: 0,
+              }
+            : p,
+        ),
+      );
+      showToast('Page retaken', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not retake page', 'error');
+    }
+  };
+
+  const handleApplyTransformedUri = (newUri: string, toastMessage: string) => {
+    setPages((prev) =>
+      prev.map((p, idx) => (idx === selectedIdx ? { ...p, uri: newUri, rotation: 0 } : p)),
+    );
+    showToast(toastMessage, 'success');
+  };
+
+  const handleDuplicatePage = () => {
+    if (!activePage) return;
+    const copy = cloneScannedPage(activePage);
+    setPages((prev) => {
+      const next = [...prev];
+      next.splice(selectedIdx + 1, 0, copy);
+      return next;
+    });
+    setSelectedIdx((idx) => idx + 1);
+    showToast('Page duplicated', 'success');
+  };
+
+  const handleCopyPage = () => {
+    if (!activePage) return;
+    dispatch(copyPageToClipboard(activePage));
+    showToast('Page copied — tap Paste to insert', 'success');
+  };
+
+  const handlePastePage = () => {
+    if (!copiedPage) {
+      showToast('Copy a page first before pasting', 'info');
+      return;
+    }
+    const pasted = cloneScannedPage(copiedPage);
+    setPages((prev) => {
+      if (prev.length === 0) {
+        setSelectedIdx(0);
+        return [pasted];
+      }
+      const next = [...prev];
+      const insertAt = Math.min(prev.length, selectedIdx + 1);
+      next.splice(insertAt, 0, pasted);
+      setSelectedIdx(insertAt);
+      return next;
+    });
+    showToast('Page pasted', 'success');
   };
 
   const handleApplyAnnotations = (annotations: PageAnnotation[]) => {
@@ -314,6 +395,7 @@ export default function ScanEditorScreen() {
         >
           <MaterialCommunityIcons name="file-document-edit-outline" size={20} color={colors.primary} />
           <TextInput
+            ref={titleInputRef}
             value={title}
             onChangeText={setTitle}
             placeholder="Untitled scan"
@@ -365,42 +447,288 @@ export default function ScanEditorScreen() {
                 </Pressable>
               </View>
 
-              {/* Inline Studio Filter Bar */}
-              <View style={styles.studioFilterRow}>
-                <View style={styles.chipWrap}>
-                  {SCAN_FILTERS.map((f) => {
-                    const active = activePage.filter === f.id;
-                    return (
-                      <Pressable
-                        key={f.id}
-                        accessibilityRole="button"
-                        onPress={() => handleSetFilter(f.id)}
-                        style={({ pressed }) => [
-                          styles.studioChip,
-                          active ? styles.studioChipActive : styles.studioChipIdle,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <MaterialCommunityIcons
-                          name={f.icon}
-                          size={14}
-                          color={active ? '#FFFFFF' : '#CBD5E1'}
-                        />
-                        <AppText size={12} semibold color={active ? '#FFFFFF' : '#CBD5E1'}>
-                          {f.label}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
+              {/* Inline Studio Filter Bar (toggled from Filters tool) */}
+              {filtersOpen ? (
+                <View style={styles.studioFilterRow}>
+                  <View style={styles.chipWrap}>
+                    {SCAN_FILTERS.map((f) => {
+                      const active = activePage.filter === f.id;
+                      return (
+                        <Pressable
+                          key={f.id}
+                          accessibilityRole="button"
+                          onPress={() => handleSetFilter(f.id)}
+                          style={({ pressed }) => [
+                            styles.studioChip,
+                            active ? styles.studioChipActive : styles.studioChipIdle,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <MaterialCommunityIcons
+                            name={f.icon}
+                            size={14}
+                            color={active ? '#FFFFFF' : '#CBD5E1'}
+                          />
+                          <AppText size={12} semibold color={active ? '#FFFFFF' : '#CBD5E1'}>
+                            {f.label}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  {pages.length > 1 ? (
+                    <Pressable onPress={handleApplyFilterAll} hitSlop={6}>
+                      <AppText size={11} bold color="#C4B5FD">
+                        Apply to all pages
+                      </AppText>
+                    </Pressable>
+                  ) : null}
                 </View>
+              ) : null}
+
+              {/* Adobe-style Horizontal Dark Scanner Toolbar */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.studioToolbar}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Retake page"
+                  onPress={() => void handleRetakePage()}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="camera-retake-outline" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Retake
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Crop and straighten page"
+                  onPress={() => setCropOpen(true)}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="crop" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Crop
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Rotate page"
+                  onPress={() => void handleRotate()}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="rotate-right" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Rotate
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Extract and edit text with OCR"
+                  disabled={ocrRunning}
+                  onPress={() => void handleRunOcr()}
+                  style={({ pressed }) => [
+                    styles.toolBtn,
+                    Boolean(ocrText) && styles.toolBtnActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="square-edit-outline"
+                    size={22}
+                    color={ocrText ? '#FFFFFF' : '#E2E8F0'}
+                  />
+                  <AppText
+                    size={11}
+                    semibold
+                    color={ocrText ? '#FFFFFF' : '#CBD5E1'}
+                    numberOfLines={1}
+                  >
+                    {ocrRunning ? ocrStatus || 'Reading…' : 'Edit text'}
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Filters"
+                  onPress={() => setFiltersOpen((v) => !v)}
+                  style={({ pressed }) => [
+                    styles.toolBtn,
+                    (filtersOpen || activePage.filter !== 'original') && styles.toolBtnActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="checkbox-multiple-blank-circle-outline"
+                    size={22}
+                    color={filtersOpen || activePage.filter !== 'original' ? '#FFFFFF' : '#E2E8F0'}
+                  />
+                  <AppText
+                    size={11}
+                    semibold
+                    color={filtersOpen || activePage.filter !== 'original' ? '#FFFFFF' : '#CBD5E1'}
+                    numberOfLines={1}
+                  >
+                    Filters
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Adjust brightness and contrast"
+                  onPress={() => setAdjustOpen(true)}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="brightness-6" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Adjust
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    activeMarkupCount > 0
+                      ? `Sign or redact, ${activeMarkupCount} markup added`
+                      : 'Sign or redact'
+                  }
+                  onPress={() => setMarkupOpen(true)}
+                  style={({ pressed }) => [
+                    styles.toolBtn,
+                    activeMarkupCount > 0 && styles.toolBtnActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.toolIconBadgeWrap}>
+                    <MaterialCommunityIcons
+                      name="gesture"
+                      size={22}
+                      color={activeMarkupCount > 0 ? '#FFFFFF' : '#E2E8F0'}
+                    />
+                    {activeMarkupCount > 0 ? (
+                      <View style={[styles.dockCountBadge, { backgroundColor: '#130F21' }]}>
+                        <AppText size={9} bold color="#FFFFFF">
+                          {activeMarkupCount}
+                        </AppText>
+                      </View>
+                    ) : null}
+                  </View>
+                  <AppText
+                    size={11}
+                    semibold
+                    color={activeMarkupCount > 0 ? '#FFFFFF' : '#CBD5E1'}
+                    numberOfLines={1}
+                  >
+                    Markup
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Rename document"
+                  onPress={() => titleInputRef.current?.focus()}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="pencil-outline" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Rename
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Duplicate page"
+                  onPress={handleDuplicatePage}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="content-duplicate" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Duplicate
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Copy page"
+                  onPress={handleCopyPage}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="content-copy" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Copy
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Paste page"
+                  disabled={!copiedPage}
+                  onPress={handlePastePage}
+                  style={({ pressed }) => [
+                    styles.toolBtn,
+                    copiedPage ? styles.toolBtnActive : styles.dockDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="content-paste"
+                    size={22}
+                    color={copiedPage ? '#FFFFFF' : '#E2E8F0'}
+                  />
+                  <AppText
+                    size={11}
+                    semibold
+                    color={copiedPage ? '#FFFFFF' : '#CBD5E1'}
+                    numberOfLines={1}
+                  >
+                    Paste
+                  </AppText>
+                </Pressable>
+
                 {pages.length > 1 ? (
-                  <Pressable onPress={handleApplyFilterAll} hitSlop={6}>
-                    <AppText size={11} bold color="#C4B5FD">
-                      Apply to all pages
-                    </AppText>
-                  </Pressable>
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Move page left"
+                      disabled={selectedIdx === 0}
+                      onPress={() => handleMove('left')}
+                      style={({ pressed }) => [
+                        styles.toolBtn,
+                        selectedIdx === 0 && styles.dockDisabled,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <MaterialCommunityIcons name="arrow-left" size={22} color="#E2E8F0" />
+                      <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                        Left
+                      </AppText>
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Move page right"
+                      disabled={selectedIdx >= pages.length - 1}
+                      onPress={() => handleMove('right')}
+                      style={({ pressed }) => [
+                        styles.toolBtn,
+                        selectedIdx >= pages.length - 1 && styles.dockDisabled,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <MaterialCommunityIcons name="arrow-right" size={22} color="#E2E8F0" />
+                      <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                        Right
+                      </AppText>
+                    </Pressable>
+                  </>
                 ) : null}
-              </View>
+              </ScrollView>
 
               {/* Studio Filmstrip + Quick Add Tiles */}
               <ScrollView
@@ -482,117 +810,19 @@ export default function ScanEditorScreen() {
                   onPress={() => void handleAddPages('library')}
                   style={styles.flex}
                 />
+                {copiedPage ? (
+                  <AppButton
+                    label="Paste"
+                    icon="content-paste"
+                    variant="secondary"
+                    onPress={handlePastePage}
+                    style={styles.flex}
+                  />
+                ) : null}
               </View>
             </View>
           )}
         </View>
-
-        {/* Symmetrical Modern Icon-Above-Label Studio Tool Dock */}
-        {activePage ? (
-          <Card style={styles.dockCard}>
-            <View style={styles.dockRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  activeMarkupCount > 0
-                    ? `Sign or redact, ${activeMarkupCount} markup added`
-                    : 'Sign or redact'
-                }
-                onPress={() => setMarkupOpen(true)}
-                style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
-              >
-                <View style={[styles.dockIconWrap, { backgroundColor: colors.primaryBg }]}>
-                  <MaterialCommunityIcons name="draw-pen" size={20} color={colors.primary} />
-                  {activeMarkupCount > 0 ? (
-                    <View style={[styles.dockCountBadge, { backgroundColor: colors.primary }]}>
-                      <AppText size={9} bold color="#FFFFFF">
-                        {activeMarkupCount}
-                      </AppText>
-                    </View>
-                  ) : null}
-                </View>
-                <AppText size={11} semibold color={colors.text} numberOfLines={1}>
-                  Markup
-                </AppText>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Rotate page"
-                onPress={() => void handleRotate()}
-                style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
-              >
-                <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
-                  <MaterialCommunityIcons name="rotate-right" size={20} color={colors.primaryDark} />
-                </View>
-                <AppText size={11} semibold color={colors.text} numberOfLines={1}>
-                  Rotate
-                </AppText>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Extract text with OCR"
-                disabled={ocrRunning}
-                onPress={() => void handleRunOcr()}
-                style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
-              >
-                <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
-                  <MaterialCommunityIcons
-                    name="text-recognition"
-                    size={20}
-                    color={ocrText ? colors.success : colors.primaryDark}
-                  />
-                </View>
-                <AppText size={11} semibold color={colors.text} numberOfLines={1}>
-                  {ocrRunning ? ocrStatus || 'Reading…' : 'Extract'}
-                </AppText>
-              </Pressable>
-
-              {pages.length > 1 ? (
-                <>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Move page left"
-                    disabled={selectedIdx === 0}
-                    onPress={() => handleMove('left')}
-                    style={({ pressed }) => [
-                      styles.dockItem,
-                      selectedIdx === 0 && styles.dockDisabled,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
-                      <MaterialCommunityIcons name="arrow-left" size={20} color={colors.primaryDark} />
-                    </View>
-                    <AppText size={11} semibold color={colors.text}>
-                      Left
-                    </AppText>
-                  </Pressable>
-
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Move page right"
-                    disabled={selectedIdx >= pages.length - 1}
-                    onPress={() => handleMove('right')}
-                    style={({ pressed }) => [
-                      styles.dockItem,
-                      selectedIdx >= pages.length - 1 && styles.dockDisabled,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
-                      <MaterialCommunityIcons name="arrow-right" size={20} color={colors.primaryDark} />
-                    </View>
-                    <AppText size={11} semibold color={colors.text}>
-                      Right
-                    </AppText>
-                  </Pressable>
-                </>
-              ) : null}
-            </View>
-          </Card>
-        ) : null}
 
         {/* Compact Category, Layout & Extracted Text Card */}
         <Card style={styles.metaCard}>
@@ -718,6 +948,20 @@ export default function ScanEditorScreen() {
         onClose={() => setMarkupOpen(false)}
       />
 
+      <CropStraightenModal
+        visible={cropOpen}
+        page={activePage}
+        onApplyUri={(uri) => handleApplyTransformedUri(uri, 'Cropped & straightened')}
+        onClose={() => setCropOpen(false)}
+      />
+
+      <AdjustPageModal
+        visible={adjustOpen}
+        page={activePage}
+        onApplyUri={(uri) => handleApplyTransformedUri(uri, 'Adjustments applied')}
+        onClose={() => setAdjustOpen(false)}
+      />
+
       <ExportPdfSheet
         visible={exportSheetDoc !== null}
         doc={exportSheetDoc}
@@ -801,6 +1045,30 @@ const styles = StyleSheet.create({
   },
   studioChipIdle: {
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  studioToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+  },
+  toolBtn: {
+    minWidth: 60,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  toolBtnActive: {
+    backgroundColor: '#7C3AED',
+  },
+  toolIconBadgeWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   thumbStrip: { gap: 8, paddingTop: 2 },
   thumbItem: {

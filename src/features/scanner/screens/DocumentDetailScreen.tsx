@@ -4,10 +4,10 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 
 import { ActionStrip } from '@core/components/ActionStrip';
-import { ConfirmSheet } from '@core/components/BottomSheetModal';
+import { BottomSheetModal, ConfirmSheet } from '@core/components/BottomSheetModal';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { useToast } from '@core/components/ToastProvider';
@@ -24,7 +24,10 @@ import { extractTextFromPages } from '../services/ocrService';
 import { exportPageAsImage, saveDocumentImagesToGallery } from '../services/imageExportService';
 import { exportDocumentAsPdf, saveScannedDocToPdfReader } from '../services/pdfExportService';
 import {
+  copyPageToClipboard,
   deleteDocument,
+  duplicateDocument,
+  renameDocument,
   setDocumentOcrText,
   toggleDocumentFavorite,
 } from '../store/documentsSlice';
@@ -46,6 +49,8 @@ export default function DocumentDetailScreen() {
   const [openingPdfReader, setOpeningPdfReader] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
   const [lightboxSelection, setLightboxSelection] = useState<{ index: number; zoom: PreviewZoom } | null>(null);
 
   if (!doc) {
@@ -182,6 +187,36 @@ export default function DocumentDetailScreen() {
     navigation.popTo('ScannerList');
   };
 
+  const handleOpenRename = () => {
+    setRenameDraft(doc.title);
+    setRenameOpen(true);
+  };
+
+  const handleConfirmRename = () => {
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      showToast('Enter a document name', 'error');
+      return;
+    }
+    dispatch(renameDocument({ id: doc.id, title: trimmed }));
+    setRenameOpen(false);
+    showToast(`Renamed to “${trimmed}”`, 'success');
+  };
+
+  const handleDuplicateDoc = () => {
+    const newId = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    dispatch(duplicateDocument({ id: doc.id, newId }));
+    showToast(`Duplicated “${doc.title}”`, 'success');
+    navigation.replace('DocumentDetail', { documentId: newId });
+  };
+
+  const handleCopyPage = (index: number) => {
+    const page = doc.pages[index];
+    if (!page) return;
+    dispatch(copyPageToClipboard(page));
+    showToast(`Copied Page ${index + 1} — open any scan to Paste`, 'success');
+  };
+
   return (
     <ScrollView
       contentContainerStyle={[
@@ -254,6 +289,23 @@ export default function DocumentDetailScreen() {
               onPress: () => void handleOpenInPdfReader(),
             },
             {
+              id: 'edit',
+              label: 'Edit',
+              icon: 'draw-pen',
+              onPress: () => navigation.navigate('ScanEditor', { documentId: doc.id }),
+            },
+            {
+              id: 'rename',
+              label: 'Rename',
+              icon: 'pencil-outline',
+              onPress: handleOpenRename,
+            },
+          ]}
+        />
+
+        <ActionStrip
+          items={[
+            {
               id: 'ocr',
               label: ocrBusy ? 'Reading...' : 'Extract',
               icon: 'text-recognition',
@@ -261,10 +313,10 @@ export default function DocumentDetailScreen() {
               onPress: () => void handleRunOcr(),
             },
             {
-              id: 'edit',
-              label: 'Edit',
-              icon: 'draw-pen',
-              onPress: () => navigation.navigate('ScanEditor', { documentId: doc.id }),
+              id: 'duplicate',
+              label: 'Duplicate',
+              icon: 'content-duplicate',
+              onPress: handleDuplicateDoc,
             },
             {
               id: 'delete',
@@ -381,6 +433,17 @@ export default function DocumentDetailScreen() {
             <View style={styles.pageFooter}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`Copy page ${index + 1}`}
+                onPress={() => handleCopyPage(index)}
+                style={({ pressed }) => [styles.studioSecondaryPill, pressed && styles.pressed]}
+              >
+                <MaterialCommunityIcons name="content-copy" size={15} color="#CBD5E1" />
+                <AppText size={12} semibold color="#CBD5E1">
+                  Copy
+                </AppText>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
                 accessibilityLabel={`Share page ${index + 1} as JPG`}
                 onPress={() => void handleQuickSharePageJpg(index)}
                 style={({ pressed }) => [styles.studioActionPill, pressed && styles.pressed]}
@@ -432,6 +495,31 @@ export default function DocumentDetailScreen() {
         }}
         onClose={() => setLightboxSelection(null)}
       />
+
+      <BottomSheetModal
+        visible={renameOpen}
+        title="Rename Document"
+        onClose={() => setRenameOpen(false)}
+      >
+        <TextInput
+          value={renameDraft}
+          onChangeText={setRenameDraft}
+          placeholder="Document name"
+          placeholderTextColor={colors.muted}
+          autoFocus
+          selectTextOnFocus
+          onSubmitEditing={handleConfirmRename}
+          style={[
+            styles.renameInput,
+            {
+              backgroundColor: colors.inputBg,
+              borderColor: colors.border,
+              color: colors.text,
+            },
+          ]}
+        />
+        <AppButton label="Save" icon="check" onPress={handleConfirmRename} />
+      </BottomSheetModal>
 
       <ConfirmSheet
         visible={confirmDeleteOpen}
@@ -555,4 +643,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.1)',
   },
   pressed: { opacity: 0.78 },
+  renameInput: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    fontWeight: '600',
+  },
 });
