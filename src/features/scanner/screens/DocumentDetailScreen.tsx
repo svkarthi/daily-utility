@@ -22,10 +22,7 @@ import PagePreviewImage from '../components/PagePreviewImage';
 import type { ScannerStackParamList } from '../navigation/types';
 import { extractTextFromPages } from '../services/ocrService';
 import { exportPageAsImage, saveDocumentImagesToGallery } from '../services/imageExportService';
-import {
-  documentHasSensitiveMarkup,
-  pageNeedsLegacyMarkupReview,
-} from '../services/pageRenderService';
+import { pageNeedsLegacyMarkupReview } from '../services/pageRenderService';
 import { exportDocumentAsPdf, saveScannedDocToPdfReader } from '../services/pdfExportService';
 import {
   copyPageToClipboard,
@@ -36,6 +33,7 @@ import {
   toggleDocumentFavorite,
 } from '../store/documentsSlice';
 import { getDocCategoryMeta, type DocLayout, type PdfExtraOptions, type PdfQuality } from '../types';
+import { getSafeDocumentOcrText } from '../utils/docUtils';
 
 export default function DocumentDetailScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ScannerStackParamList>>();
@@ -70,6 +68,7 @@ export default function DocumentDetailScreen() {
 
   const cat = getDocCategoryMeta(doc.category);
   const catBg = isDark ? cat.darkTintBg : cat.tintBg;
+  const safeOcrText = getSafeDocumentOcrText(doc);
 
   const handleToggleFavorite = () => {
     if (Platform.OS !== 'web') {
@@ -88,10 +87,7 @@ export default function DocumentDetailScreen() {
         addPdfFile({
           ...created,
           id,
-          extractedPreview:
-            doc.ocrStale || documentHasSensitiveMarkup(doc)
-              ? undefined
-              : doc.ocrText?.slice(0, 1200),
+          extractedPreview: safeOcrText?.slice(0, 1200),
         }),
       );
       showToast('Opened in PDF Reader', 'success');
@@ -182,15 +178,15 @@ export default function DocumentDetailScreen() {
   };
 
   const handleCopyOcrText = async () => {
-    if (!doc.ocrText) return;
-    await Clipboard.setStringAsync(doc.ocrText);
+    if (!safeOcrText) return;
+    await Clipboard.setStringAsync(safeOcrText);
     showToast('Copied extracted text to clipboard', 'success');
   };
 
   const handleShareOcrText = async () => {
-    if (!doc.ocrText) return;
+    if (!safeOcrText) return;
     try {
-      await Share.share({ title: doc.title, message: doc.ocrText });
+      await Share.share({ title: doc.title, message: safeOcrText });
     } catch {
       showToast('Share unavailable', 'info');
     }
@@ -358,8 +354,8 @@ export default function DocumentDetailScreen() {
         />
       </Card>
 
-      {/* Extracted Text Card (suppressed when stale or redacted to prevent disclosure) */}
-      {doc.ocrText && (doc.ocrStale || documentHasSensitiveMarkup(doc)) ? (
+      {/* Extracted Text Card (suppressed when stale or unreviewed on redacted pages) */}
+      {doc.ocrText && !safeOcrText ? (
         <Card style={styles.ocrCard}>
           <View style={styles.ocrTitleRow}>
             <MaterialCommunityIcons name="alert-outline" size={20} color="#D97706" />
@@ -371,7 +367,7 @@ export default function DocumentDetailScreen() {
             Pages were edited or redacted after OCR ran. Tap Extract to refresh text from the updated pages, or open Edit to review.
           </AppText>
         </Card>
-      ) : doc.ocrText ? (
+      ) : safeOcrText ? (
         <Card style={styles.ocrCard}>
           <View style={styles.rowBetween}>
             <View style={styles.ocrTitleRow}>

@@ -101,12 +101,12 @@ it('upgrades older document tables and round-trips pages and OCR text', async ()
   }]);
   const original: ScannedDocument = {
     ...dates, id: 'doc', title: 'Passport', layout: 'idCard', category: 'ids',
-    notes: 'Personal', ocrText: 'Name', pages: [{
+    notes: 'Personal', ocrText: 'Name', ocrStale: true, pages: [{
       id: 'page', uri: 'file:///scanned-docs/page.jpg', rotation: 90, filter: 'bw', addedAt: older,
     }],
   };
-  await verifyCrud(documentsDriver, original, { ...original, ocrText: 'Updated' }, {
-    ...original, id: 'doc-2', createdAt: newer, updatedAt: newer,
+  await verifyCrud(documentsDriver, original, { ...original, ocrText: 'Updated', ocrStale: false }, {
+    ...original, id: 'doc-2', ocrStale: true, createdAt: newer, updatedAt: newer,
   });
 });
 

@@ -2,6 +2,7 @@ import type { PdfCategory, SavedPdf } from '../../features/pdfreader/types';
 import type { SavedPlace } from '../../features/places/types';
 import { parsePlacesBackup } from '../../features/places/utils/backup';
 import type { DocCategory, DocLayout, ScannedDocument, ScannedPage } from '../../features/scanner/types';
+import { hasSensitiveMarkup } from '../../features/scanner/utils/imageGeometry';
 import { normalizeTags } from '../../features/snaps/store/snapsSlice';
 import type { SavedSnap, SnapCollection } from '../../features/snaps/types';
 import type { ManagedFolder } from '../storage/fileCleanup';
@@ -211,6 +212,19 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
       }
       const rawCat = typeof rec.category === 'string' ? (rec.category as DocCategory) : 'other';
       const now = new Date().toISOString();
+      const validPages = rawPages.filter((p) => p && typeof p.uri === 'string');
+      const ocrText =
+        typeof rec.ocrText === 'string' && rec.ocrText.trim() ? rec.ocrText.trim() : undefined;
+      const hasSensitive = validPages.some((p) => hasSensitiveMarkup(p.annotations));
+      // Preserve explicit ocrStale boolean; conservatively flag legacy backups that have both OCR and redactions
+      const ocrStale =
+        rec.ocrStale === true
+          ? true
+          : rec.ocrStale === false
+            ? false
+            : Boolean(ocrText && hasSensitive)
+              ? true
+              : undefined;
       documents.push({
         id:
           typeof rec.id === 'string' && rec.id.trim()
@@ -220,8 +234,9 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
         category: VALID_DOC_CATEGORIES.has(rawCat) ? rawCat : 'other',
         layout: (rec.layout === 'idCard' ? 'idCard' : 'standard') as DocLayout,
         notes: typeof rec.notes === 'string' && rec.notes.trim() ? rec.notes.trim() : undefined,
-        ocrText: typeof rec.ocrText === 'string' && rec.ocrText.trim() ? rec.ocrText.trim() : undefined,
-        pages: rawPages.filter((p) => p && typeof p.uri === 'string'),
+        ocrText,
+        ocrStale,
+        pages: validPages,
         isFavorite: Boolean(rec.isFavorite),
         createdAt: typeof rec.createdAt === 'string' ? rec.createdAt : now,
         updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : now,

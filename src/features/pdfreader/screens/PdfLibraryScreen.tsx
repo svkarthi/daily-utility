@@ -32,6 +32,7 @@ import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
 import { saveScannedDocToPdfReader } from '../../scanner/services/pdfExportService';
 import type { ScannedDocument } from '../../scanner/types';
+import { getSafeDocumentOcrText } from '../../scanner/utils/docUtils';
 import type { PdfReaderStackParamList } from '../navigation/types';
 import {
   mergePdfDocuments,
@@ -228,25 +229,33 @@ export default function PdfLibraryScreen() {
   };
 
   const handleOpenScannedDoc = async (doc: ScannedDocument) => {
-    // Reuse existing linked PDF if already generated for this scan
-    const existingPdf = pdfs.find((p) => p.id === `scan_pdf_${doc.id}`);
-    if (existingPdf) {
+    const id = `scan_pdf_${doc.id}`;
+    const safeOcr = getSafeDocumentOcrText(doc);
+    // Reuse existing linked PDF ONLY when it was generated at/after the scan's latest edit
+    // and does not retain an obsolete extractedPreview for a stale/redacted scan.
+    const existingPdf = pdfs.find((p) => p.id === id);
+    if (
+      existingPdf &&
+      existingPdf.updatedAt >= doc.updatedAt &&
+      !(existingPdf.extractedPreview && !safeOcr)
+    ) {
       navigation.navigate('PdfViewer', { pdfId: existingPdf.id });
       return;
     }
+
     setOpeningScanId(doc.id);
     try {
       const created = await saveScannedDocToPdfReader(doc);
-      const id = `scan_pdf_${doc.id}`;
       dispatch(
         addPdfFile({
           ...created,
           id,
-          extractedPreview: doc.ocrText?.slice(0, 1200),
+          extractedPreview: safeOcr?.slice(0, 1200),
         }),
       );
       navigation.navigate('PdfViewer', { pdfId: id });
     } catch (err) {
+      // Never fall back to opening an outdated linked PDF if regeneration fails
       showToast(err instanceof Error ? err.message : 'Could not open scan as PDF', 'error');
     } finally {
       setOpeningScanId(null);

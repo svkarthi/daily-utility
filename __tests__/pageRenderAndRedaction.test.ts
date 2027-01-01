@@ -1,7 +1,11 @@
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { Image, NativeModules, Platform } from 'react-native';
 
+import { parseSuiteBackup, serializeSuiteBackup } from '../src/core/backup/suiteBackup';
+import pdfFilesReducer, { addPdfFile } from '../src/features/pdfreader/store/pdfFilesSlice';
+import { filterAndSortPdfs } from '../src/features/pdfreader/utils/pdfUtils';
 import { buildDocxBytes } from '../src/features/scanner/services/docxExportService';
 import {
   documentHasSensitiveMarkup,
@@ -12,7 +16,42 @@ import documentsReducer, {
   setDocumentOcrText,
 } from '../src/features/scanner/store/documentsSlice';
 import type { ScannedDocument, ScannedPage } from '../src/features/scanner/types';
-import { buildPdfHtml, filterDocuments } from '../src/features/scanner/utils/docUtils';
+import { buildPdfHtml, filterDocuments, getSafeDocumentOcrText } from '../src/features/scanner/utils/docUtils';
+
+function readDocxXml(bytes: Uint8Array): string {
+  const buf = Buffer.from(bytes);
+  // Locate End of Central Directory (PK\x05\x06) to read exact entry offsets & sizes
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= 0; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd === -1) throw new Error('Invalid ZIP/DOCX buffer');
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  const cdEntries = buf.readUInt16LE(eocd + 10);
+  let pos = cdOffset;
+  for (let n = 0; n < cdEntries; n++) {
+    if (buf.readUInt32LE(pos) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(pos + 10);
+    const compSize = buf.readUInt32LE(pos + 20);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const commentLen = buf.readUInt16LE(pos + 32);
+    const localOffset = buf.readUInt32LE(pos + 42);
+    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
+    if (name === 'word/document.xml') {
+      const lNameLen = buf.readUInt16LE(localOffset + 26);
+      const lExtraLen = buf.readUInt16LE(localOffset + 28);
+      const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+      const slice = buf.subarray(dataStart, dataStart + compSize);
+      return (method === 8 ? zlib.inflateRawSync(slice) : slice).toString('utf8');
+    }
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  throw new Error('word/document.xml missing in generated docx');
+}
 
 const mockFiles = new Map<string, Uint8Array>();
 
@@ -155,9 +194,8 @@ describe('P0 Redaction burn-in & export sanitization', () => {
     };
 
     const docxBytes = await buildDocxBytes(redactedDoc);
-    const docxUtf8 = Buffer.from(docxBytes).toString('utf8');
-    // Uncompressed docx XML entries would contain any text added; verify sensitive OCR is absent
-    expect(docxUtf8).not.toContain('ACCT-9999-8888-7777');
+    const docxXml = await readDocxXml(docxBytes);
+    expect(docxXml).not.toContain('ACCT-9999-8888-7777');
     expect(NativeModules.ImageTransform.renderEditedPage).toHaveBeenCalledTimes(1);
   });
 
@@ -229,14 +267,68 @@ describe('P0 Redaction burn-in & export sanitization', () => {
     // Search must NOT match stale OCR text
     expect(filterDocuments(state.items, 'OLD-SECRET-554433', 'all', false)).toHaveLength(0);
 
-    // Word export must NOT include stale OCR text even though cleanPage has no redactions
-    const docxBytes = await buildDocxBytes(state.items[0]);
-    expect(Buffer.from(docxBytes).toString('utf8')).not.toContain('OLD-SECRET-554433');
+    // Word export must NOT include stale OCR text in decompressed word/document.xml
+    const staleDocxXml = await readDocxXml(await buildDocxBytes(state.items[0]));
+    expect(staleDocxXml).not.toContain('OLD-SECRET-554433');
 
-    // Refreshing OCR clears ocrStale
-    state = documentsReducer(state, setDocumentOcrText({ id: 'doc-stale', ocrText: 'Fresh text' }));
-    expect(state.items[0].ocrStale).toBeUndefined();
-    expect(filterDocuments(state.items, 'Fresh text', 'all', false)).toHaveLength(1);
+    // Suite backup round-trip must preserve ocrStale: true so restore never re-exposes stale OCR
+    const backupJson = serializeSuiteBackup({
+      places: [],
+      documents: state.items,
+      snaps: [],
+      pdfFiles: [],
+    });
+    const restored = parseSuiteBackup(backupJson);
+    expect(restored.documents[0].ocrStale).toBe(true);
+    expect(filterDocuments(restored.documents, 'OLD-SECRET-554433', 'all', false)).toHaveLength(0);
+    const restoredDocxXml = await readDocxXml(await buildDocxBytes(restored.documents[0]));
+    expect(restoredDocxXml).not.toContain('OLD-SECRET-554433');
+
+    // Positive control: refreshing OCR sets ocrStale: false and appears in search & decompressed DOCX XML
+    state = documentsReducer(state, setDocumentOcrText({ id: 'doc-stale', ocrText: 'Fresh Public Text' }));
+    expect(state.items[0].ocrStale).toBe(false);
+    expect(filterDocuments(state.items, 'Fresh Public Text', 'all', false)).toHaveLength(1);
+    const freshDocxXml = await readDocxXml(await buildDocxBytes(state.items[0]));
+    expect(freshDocxXml).toContain('Fresh Public Text');
+  });
+
+  it('clears obsolete extractedPreview on linked PDFs and suppresses legacy redacted scan OCR in search', () => {
+    // Legacy scan without ocrStale flag but containing a redact box must not leak OCR in search
+    expect(getSafeDocumentOcrText(redactedDoc)).toBeUndefined();
+    expect(filterDocuments([redactedDoc], 'ACCT-9999-8888-7777', 'all', false)).toHaveLength(0);
+
+    // Replacing a linked PDF under the same ID with extractedPreview: undefined must clear old searchable text
+    let pdfState = pdfFilesReducer(
+      undefined,
+      addPdfFile({
+        id: 'scan_pdf_doc-secret',
+        title: 'Bank Statement',
+        fileName: 'Bank_Statement.pdf',
+        fileUri: 'file:///pdf-library/v1.pdf',
+        fileSizeBytes: 500,
+        pageCount: 1,
+        category: 'work',
+        extractedPreview: 'ACCT-9999-8888-7777',
+      }),
+    );
+    expect(filterAndSortPdfs(pdfState.items, { query: 'ACCT-9999-8888-7777' })).toHaveLength(1);
+
+    pdfState = pdfFilesReducer(
+      pdfState,
+      addPdfFile({
+        id: 'scan_pdf_doc-secret',
+        title: 'Bank Statement',
+        fileName: 'Bank_Statement.pdf',
+        fileUri: 'file:///pdf-library/v2_redacted.pdf',
+        fileSizeBytes: 520,
+        pageCount: 1,
+        category: 'work',
+        extractedPreview: undefined,
+      }),
+    );
+    expect(pdfState.items[0].fileUri).toBe('file:///pdf-library/v2_redacted.pdf');
+    expect(pdfState.items[0].extractedPreview).toBeUndefined();
+    expect(filterAndSortPdfs(pdfState.items, { query: 'ACCT-9999-8888-7777' })).toHaveLength(0);
   });
 
   it('emits valid Android Kotlin bounds-decoding (never short-circuiting on inJustDecodeBounds null) and multiplicative brightness math', () => {

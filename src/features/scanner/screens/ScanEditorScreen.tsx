@@ -377,7 +377,7 @@ export default function ScanEditorScreen() {
       layout,
       notes: notes.trim() || undefined,
       ocrText: ocrText.trim() || undefined,
-      ocrStale: ocrText.trim() && ocrStale ? true : undefined,
+      ocrStale: ocrText.trim() ? ocrStale : undefined,
       pages,
       isFavorite: existing?.isFavorite ?? false,
       createdAt: existing?.createdAt ?? now,

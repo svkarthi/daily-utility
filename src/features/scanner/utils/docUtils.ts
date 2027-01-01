@@ -9,6 +9,7 @@ import {
   type ScannedDocument,
   type ScannedPage,
 } from '../types';
+import { hasSensitiveMarkup } from './imageGeometry';
 
 export type SignatureStroke = {
   color: string;
@@ -88,6 +89,23 @@ export function estimatePdfSizeLabel(pageCount: number, quality: PdfQuality): st
   return `~${totalKb} KB`;
 }
 
+/**
+ * Returns OCR text that is safe to search, display, copy, share, or export.
+ * Suppresses text when:
+ * - `ocrStale === true` (pages were retaken, removed, cropped, or redacted after OCR), OR
+ * - `ocrStale === undefined` (legacy pre-v2.3 scan) AND any page has sensitive redaction/whiteout.
+ * Explicit `ocrStale === false` means OCR was freshly run on sanitized pixels or manually reviewed.
+ */
+export function getSafeDocumentOcrText(doc: ScannedDocument): string | undefined {
+  const trimmed = doc.ocrText?.trim();
+  if (!trimmed) return undefined;
+  if (doc.ocrStale === true) return undefined;
+  if (doc.ocrStale !== false && doc.pages.some((p) => hasSensitiveMarkup(p.annotations))) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 export function filterDocuments(
   docs: ScannedDocument[],
   query: string,
@@ -100,7 +118,7 @@ export function filterDocuments(
     if (categoryFilter !== 'all' && doc.category !== categoryFilter) return false;
     if (!normalized) return true;
 
-    const searchableOcr = doc.ocrStale ? '' : (doc.ocrText ?? '');
+    const searchableOcr = getSafeDocumentOcrText(doc) ?? '';
     const haystack = [doc.title, doc.notes ?? '', searchableOcr, doc.category]
       .join(' ')
       .toLowerCase();

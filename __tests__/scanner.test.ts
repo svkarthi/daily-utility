@@ -169,6 +169,7 @@ describe('docUtils & signature SVG', () => {
         layout: 'standard' as const,
         notes: 'Renew next year',
         ocrText: 'Policy Number POL-884422 Tata AIG',
+        ocrStale: false,
         pages: samplePages,
         isFavorite: true,
         createdAt: '2026-12-13T08:00:00.000Z',

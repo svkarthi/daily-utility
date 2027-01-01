@@ -109,7 +109,7 @@ const documentsSlice = createSlice({
         layout: input.layout ?? 'standard',
         notes: input.notes?.trim() || undefined,
         ocrText: input.ocrText?.trim() || undefined,
-        ocrStale: input.ocrStale ? true : undefined,
+        ocrStale: input.ocrStale,
         pages: input.pages,
         isFavorite: input.isFavorite ?? false,
         createdAt: now,
@@ -133,7 +133,7 @@ const documentsSlice = createSlice({
             : existing.ocrText,
         ocrStale:
           action.payload.ocrStale !== undefined
-            ? action.payload.ocrStale || undefined
+            ? action.payload.ocrStale
             : existing.ocrStale,
         pages: action.payload.pages,
         updatedAt: new Date().toISOString(),
@@ -142,8 +142,9 @@ const documentsSlice = createSlice({
     setDocumentOcrText(state, action: PayloadAction<{ id: string; ocrText: string }>) {
       const doc = state.items.find((d) => d.id === action.payload.id);
       if (doc) {
-        doc.ocrText = action.payload.ocrText.trim() || undefined;
-        doc.ocrStale = undefined;
+        const cleaned = action.payload.ocrText.trim() || undefined;
+        doc.ocrText = cleaned;
+        doc.ocrStale = cleaned ? false : undefined;
         doc.updatedAt = new Date().toISOString();
       }
     },

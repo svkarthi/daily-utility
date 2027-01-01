@@ -86,13 +86,16 @@ const pdfFilesSlice = createSlice({
       const now = new Date().toISOString();
       const existing = findMatchingPdf(state.items, action.payload);
       if (existing) {
+        if (action.payload.title?.trim()) existing.title = action.payload.title.trim();
+        if (action.payload.fileName?.trim()) existing.fileName = action.payload.fileName.trim();
         if (action.payload.fileUri) existing.fileUri = action.payload.fileUri;
         if (action.payload.fileSizeBytes > 0) existing.fileSizeBytes = action.payload.fileSizeBytes;
         if (action.payload.pageCount && action.payload.pageCount > 0) {
           existing.pageCount = action.payload.pageCount;
         }
-        if (action.payload.extractedPreview?.trim()) {
-          existing.extractedPreview = action.payload.extractedPreview.trim();
+        // Explicitly allow clearing obsolete extractedPreview when caller passes extractedPreview: undefined
+        if ('extractedPreview' in action.payload) {
+          existing.extractedPreview = action.payload.extractedPreview?.trim() || undefined;
         }
         existing.lastOpenedAt = now;
         existing.updatedAt = now;

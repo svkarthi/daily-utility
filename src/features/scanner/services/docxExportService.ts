@@ -4,7 +4,8 @@ import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 
 import type { ScannedDocument, ScannedPage } from '../types';
-import { documentHasSensitiveMarkup, renderPageForExport } from './pageRenderService';
+import { getSafeDocumentOcrText } from '../utils/docUtils';
+import { renderPageForExport } from './pageRenderService';
 
 function sanitizeDocxFilename(title: string): string {
   const clean = title
@@ -75,10 +76,10 @@ export async function buildDocxBytes(doc: ScannedDocument): Promise<Uint8Array> 
     }),
   ];
 
-  // Omit stored OCR text if stale or if any page has redaction/whiteout so hidden/discarded text cannot leak
-  const omitOcr = Boolean(doc.ocrStale) || documentHasSensitiveMarkup(doc);
-  if (!omitOcr && doc.ocrText && doc.ocrText.trim()) {
-    const lines = doc.ocrText.trim().split(/\r?\n/);
+  // Omit stored OCR text if stale or unreviewed on redacted pages so hidden/discarded text cannot leak
+  const safeOcr = getSafeDocumentOcrText(doc);
+  if (safeOcr) {
+    const lines = safeOcr.split(/\r?\n/);
     for (const line of lines) {
       children.push(
         new Paragraph({

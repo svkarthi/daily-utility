@@ -16,6 +16,7 @@ type DocumentRow = {
   layout: string | null;
   notes: string | null;
   ocr_text: string | null;
+  ocr_stale?: number | null;
   pages_json: string;
   is_favorite: number;
   created_at: string;
@@ -38,6 +39,8 @@ function rowToDocument(row: DocumentRow): ScannedDocument {
     layout: (row.layout === 'idCard' ? 'idCard' : 'standard') as DocLayout,
     notes: row.notes ?? undefined,
     ocrText: row.ocr_text ?? undefined,
+    ocrStale:
+      row.ocr_stale === 1 ? true : row.ocr_stale === -1 ? false : undefined,
     pages,
     isFavorite: row.is_favorite === 1,
     createdAt: row.created_at,
@@ -60,14 +63,15 @@ export const documentsDriver: DocumentsStorageDriver = {
     const db = await getDatabase();
     await db.runAsync(
       `INSERT OR REPLACE INTO documents (
-        id, title, category, layout, notes, ocr_text, pages_json, is_favorite, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, title, category, layout, notes, ocr_text, ocr_stale, pages_json, is_favorite, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       doc.id,
       doc.title,
       doc.category,
       doc.layout ?? 'standard',
       doc.notes ?? null,
       doc.ocrText ?? null,
+      doc.ocrStale === true ? 1 : doc.ocrStale === false ? -1 : 0,
       JSON.stringify(doc.pages),
       doc.isFavorite ? 1 : 0,
       doc.createdAt,
@@ -81,14 +85,15 @@ export const documentsDriver: DocumentsStorageDriver = {
       for (const doc of docs) {
         await db.runAsync(
           `INSERT OR REPLACE INTO documents (
-            id, title, category, layout, notes, ocr_text, pages_json, is_favorite, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, title, category, layout, notes, ocr_text, ocr_stale, pages_json, is_favorite, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           doc.id,
           doc.title,
           doc.category,
           doc.layout ?? 'standard',
           doc.notes ?? null,
           doc.ocrText ?? null,
+          doc.ocrStale === true ? 1 : doc.ocrStale === false ? -1 : 0,
           JSON.stringify(doc.pages),
           doc.isFavorite ? 1 : 0,
           doc.createdAt,
