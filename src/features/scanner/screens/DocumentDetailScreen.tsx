@@ -88,9 +88,10 @@ export default function DocumentDetailScreen() {
         addPdfFile({
           ...created,
           id,
-          extractedPreview: documentHasSensitiveMarkup(doc)
-            ? undefined
-            : doc.ocrText?.slice(0, 1200),
+          extractedPreview:
+            doc.ocrStale || documentHasSensitiveMarkup(doc)
+              ? undefined
+              : doc.ocrText?.slice(0, 1200),
         }),
       );
       showToast('Opened in PDF Reader', 'success');
@@ -159,7 +160,16 @@ export default function DocumentDetailScreen() {
     try {
       const text = await extractTextFromPages(doc.pages);
       if (!text) {
-        showToast('No readable text detected on these pages', 'info');
+        const hadOld = Boolean(doc.ocrText?.trim());
+        if (hadOld) {
+          dispatch(setDocumentOcrText({ id: doc.id, ocrText: '' }));
+        }
+        showToast(
+          hadOld
+            ? 'No readable text detected — cleared previous extracted text'
+            : 'No readable text detected on these pages',
+          'info',
+        );
       } else {
         dispatch(setDocumentOcrText({ id: doc.id, ocrText: text }));
         showToast('Text extracted & indexed for search', 'success');
@@ -348,8 +358,20 @@ export default function DocumentDetailScreen() {
         />
       </Card>
 
-      {/* Extracted Text Card (shown only when text exists) */}
-      {doc.ocrText ? (
+      {/* Extracted Text Card (suppressed when stale or redacted to prevent disclosure) */}
+      {doc.ocrText && (doc.ocrStale || documentHasSensitiveMarkup(doc)) ? (
+        <Card style={styles.ocrCard}>
+          <View style={styles.ocrTitleRow}>
+            <MaterialCommunityIcons name="alert-outline" size={20} color="#D97706" />
+            <AppText bold size={14} color={colors.primaryDark}>
+              Extracted Text Hidden
+            </AppText>
+          </View>
+          <AppText size={12} color={colors.muted}>
+            Pages were edited or redacted after OCR ran. Tap Extract to refresh text from the updated pages, or open Edit to review.
+          </AppText>
+        </Card>
+      ) : doc.ocrText ? (
         <Card style={styles.ocrCard}>
           <View style={styles.rowBetween}>
             <View style={styles.ocrTitleRow}>

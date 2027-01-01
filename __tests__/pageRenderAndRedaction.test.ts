@@ -1,12 +1,18 @@
-import { NativeModules, Platform } from 'react-native';
+import fs from 'fs';
+import path from 'path';
+import { Image, NativeModules, Platform } from 'react-native';
 
 import { buildDocxBytes } from '../src/features/scanner/services/docxExportService';
 import {
   documentHasSensitiveMarkup,
   renderPageForExport,
 } from '../src/features/scanner/services/pageRenderService';
+import documentsReducer, {
+  addDocument,
+  setDocumentOcrText,
+} from '../src/features/scanner/store/documentsSlice';
 import type { ScannedDocument, ScannedPage } from '../src/features/scanner/types';
-import { buildPdfHtml } from '../src/features/scanner/utils/docUtils';
+import { buildPdfHtml, filterDocuments } from '../src/features/scanner/utils/docUtils';
 
 const mockFiles = new Map<string, Uint8Array>();
 
@@ -43,7 +49,10 @@ jest.mock('expo-file-system', () => ({
 }));
 
 jest.mock('expo-image-manipulator', () => ({
-  manipulateAsync: jest.fn(),
+  manipulateAsync: jest.fn().mockResolvedValue({
+    uri: 'file:///cache/manipulated.jpg',
+    base64: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]).toString('base64'),
+  }),
   SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
 }));
 
@@ -89,6 +98,13 @@ describe('P0 Redaction burn-in & export sanitization', () => {
     mockFiles.clear();
     Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
     NativeModules.ImageTransform = undefined;
+    jest.spyOn(Image, 'getSize').mockImplementation((_uri, onSuccess) => {
+      onSuccess(1000, 1400);
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   afterAll(() => {
@@ -170,5 +186,69 @@ describe('P0 Redaction burn-in & export sanitization', () => {
     expect(out.uri).toBe(untouched.uri);
     expect(out.burnedIn).toBe(false);
     expect(mockRender).not.toHaveBeenCalled();
+  });
+
+  it('blocks export of legacy pre-v2.3 redacted pages until confirmed in Markup', async () => {
+    const legacyRedacted: ScannedPage = {
+      ...redactedPage,
+      annotationSpace: undefined,
+    };
+    NativeModules.ImageTransform = {
+      renderEditedPage: jest.fn().mockResolvedValue('file:///cache/should-not-run.jpg'),
+    };
+
+    await expect(
+      renderPageForExport(legacyRedacted, { format: 'jpeg', quality: 'high' }),
+    ).rejects.toThrow(/older redaction markup/i);
+    expect(NativeModules.ImageTransform.renderEditedPage).not.toHaveBeenCalled();
+  });
+
+  it('persists ocrStale and suppresses stale OCR from search and Word export even after redactions are removed', async () => {
+    const cleanPage: ScannedPage = {
+      id: 'p-clean-after-retake',
+      uri: 'file:///scanned-docs/blank.jpg',
+      rotation: 0,
+      filter: 'original',
+      addedAt: '2027-01-01T00:00:00.000Z',
+    };
+    mockFiles.set(cleanPage.uri, new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+
+    let state = documentsReducer(
+      undefined,
+      addDocument({
+        id: 'doc-stale',
+        title: 'Retaken Form',
+        category: 'work',
+        ocrText: 'OLD-SECRET-554433',
+        ocrStale: true,
+        pages: [cleanPage],
+      }),
+    );
+    expect(state.items[0].ocrStale).toBe(true);
+
+    // Search must NOT match stale OCR text
+    expect(filterDocuments(state.items, 'OLD-SECRET-554433', 'all', false)).toHaveLength(0);
+
+    // Word export must NOT include stale OCR text even though cleanPage has no redactions
+    const docxBytes = await buildDocxBytes(state.items[0]);
+    expect(Buffer.from(docxBytes).toString('utf8')).not.toContain('OLD-SECRET-554433');
+
+    // Refreshing OCR clears ocrStale
+    state = documentsReducer(state, setDocumentOcrText({ id: 'doc-stale', ocrText: 'Fresh text' }));
+    expect(state.items[0].ocrStale).toBeUndefined();
+    expect(filterDocuments(state.items, 'Fresh text', 'all', false)).toHaveLength(1);
+  });
+
+  it('emits valid Android Kotlin bounds-decoding (never short-circuiting on inJustDecodeBounds null) and multiplicative brightness math', () => {
+    const pluginSrc = fs.readFileSync(
+      path.join(__dirname, '../plugins/withAndroidImageTransform.js'),
+      'utf8',
+    );
+    expect(pluginSrc).toContain('val boundsStream = openUriStream(fileUri) ?: return null');
+    expect(pluginSrc).toContain('boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }');
+    expect(pluginSrc).not.toContain(
+      'openUriStream(fileUri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null',
+    );
+    expect(pluginSrc).toContain('val scale = bFactor * c');
   });
 });

@@ -100,7 +100,8 @@ export function filterDocuments(
     if (categoryFilter !== 'all' && doc.category !== categoryFilter) return false;
     if (!normalized) return true;
 
-    const haystack = [doc.title, doc.notes ?? '', doc.ocrText ?? '', doc.category]
+    const searchableOcr = doc.ocrStale ? '' : (doc.ocrText ?? '');
+    const haystack = [doc.title, doc.notes ?? '', searchableOcr, doc.category]
       .join(' ')
       .toLowerCase();
     return haystack.includes(normalized);

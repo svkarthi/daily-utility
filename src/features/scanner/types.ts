@@ -59,6 +59,8 @@ export type ScannedDocument = {
   layout: DocLayout;
   notes?: string;
   ocrText?: string;
+  /** True when pages were replaced, removed, cropped, or redacted after OCR ran */
+  ocrStale?: boolean;
   pages: ScannedPage[];
   isFavorite: boolean;
   createdAt: string;

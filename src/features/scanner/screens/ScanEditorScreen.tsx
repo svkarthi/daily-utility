@@ -94,7 +94,7 @@ export default function ScanEditorScreen() {
   );
   const notes = existing?.notes ?? '';
   const [ocrText, setOcrText] = useState(existing?.ocrText ?? '');
-  const [ocrStale, setOcrStale] = useState(false);
+  const [ocrStale, setOcrStale] = useState(Boolean(existing?.ocrStale));
   const [pages, setPages] = useState<ScannedPage[]>(existing?.pages ?? []);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
@@ -297,11 +297,10 @@ export default function ScanEditorScreen() {
 
   const handleRemovePage = () => {
     if (!activePage) return;
-    setPages((prev) => {
-      const next = prev.filter((_, idx) => idx !== selectedIdx);
-      setSelectedIdx(Math.max(0, Math.min(selectedIdx, next.length - 1)));
-      return next;
-    });
+    const nextPages = pages.filter((_, idx) => idx !== selectedIdx);
+    setPages(nextPages);
+    setSelectedIdx(Math.max(0, Math.min(selectedIdx, nextPages.length - 1)));
+    if (ocrText.trim()) setOcrStale(true);
     showToast('Page removed', 'info');
   };
 
@@ -312,7 +311,15 @@ export default function ScanEditorScreen() {
     try {
       const text = await extractTextFromPages(pages, (_pct, status) => setOcrStatus(status));
       if (!text) {
-        showToast('No readable text detected on these pages', 'info');
+        const hadOldText = Boolean(ocrText.trim());
+        setOcrText('');
+        setOcrStale(false);
+        showToast(
+          hadOldText
+            ? 'No readable text detected — cleared previous extracted text'
+            : 'No readable text detected on these pages',
+          'info',
+        );
       } else {
         setOcrText(text);
         setOcrStale(false);
@@ -344,6 +351,7 @@ export default function ScanEditorScreen() {
           layout,
           notes,
           ocrText,
+          ocrStale: ocrText.trim() ? ocrStale : false,
           pages,
         }),
       );
@@ -356,6 +364,7 @@ export default function ScanEditorScreen() {
           layout,
           notes,
           ocrText,
+          ocrStale: ocrText.trim() ? ocrStale : false,
           pages,
         }),
       );
@@ -368,6 +377,7 @@ export default function ScanEditorScreen() {
       layout,
       notes: notes.trim() || undefined,
       ocrText: ocrText.trim() || undefined,
+      ocrStale: ocrText.trim() && ocrStale ? true : undefined,
       pages,
       isFavorite: existing?.isFavorite ?? false,
       createdAt: existing?.createdAt ?? now,

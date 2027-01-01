@@ -24,6 +24,7 @@ export type AddDocumentInput = {
   layout?: DocLayout;
   notes?: string;
   ocrText?: string;
+  ocrStale?: boolean;
   pages: ScannedPage[];
   isFavorite?: boolean;
 };
@@ -35,6 +36,7 @@ export type UpdateDocumentInput = {
   layout?: DocLayout;
   notes?: string;
   ocrText?: string;
+  ocrStale?: boolean;
   pages: ScannedPage[];
 };
 
@@ -86,7 +88,14 @@ const documentsSlice = createSlice({
             category: input.category,
             layout: input.layout ?? state.items[existingIdx].layout ?? 'standard',
             notes: input.notes?.trim() || undefined,
-            ocrText: input.ocrText?.trim() || state.items[existingIdx].ocrText,
+            ocrText:
+              input.ocrText !== undefined
+                ? input.ocrText.trim() || undefined
+                : state.items[existingIdx].ocrText,
+            ocrStale:
+              input.ocrStale !== undefined
+                ? input.ocrStale
+                : state.items[existingIdx].ocrStale,
             pages: input.pages,
             updatedAt: now,
           };
@@ -100,6 +109,7 @@ const documentsSlice = createSlice({
         layout: input.layout ?? 'standard',
         notes: input.notes?.trim() || undefined,
         ocrText: input.ocrText?.trim() || undefined,
+        ocrStale: input.ocrStale ? true : undefined,
         pages: input.pages,
         isFavorite: input.isFavorite ?? false,
         createdAt: now,
@@ -121,6 +131,10 @@ const documentsSlice = createSlice({
           action.payload.ocrText !== undefined
             ? action.payload.ocrText.trim() || undefined
             : existing.ocrText,
+        ocrStale:
+          action.payload.ocrStale !== undefined
+            ? action.payload.ocrStale || undefined
+            : existing.ocrStale,
         pages: action.payload.pages,
         updatedAt: new Date().toISOString(),
       };
@@ -129,6 +143,7 @@ const documentsSlice = createSlice({
       const doc = state.items.find((d) => d.id === action.payload.id);
       if (doc) {
         doc.ocrText = action.payload.ocrText.trim() || undefined;
+        doc.ocrStale = undefined;
         doc.updatedAt = new Date().toISOString();
       }
     },

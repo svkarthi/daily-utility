@@ -205,11 +205,13 @@ async function applyWebCanvasAdjustments(
         ctx.drawImage(img, 0, 0, w, h);
         const imgData = ctx.getImageData(0, 0, w, h);
         const d = imgData.data;
-        const translate = (-0.5 * contrast + 0.5) * 255 + brightness * 255;
+        const bFactor = Math.max(0.4, 1 + brightness);
+        const scale = bFactor * contrast;
+        const translate = bFactor * ((-0.5 * contrast + 0.5) * 255);
         for (let i = 0; i < d.length; i += 4) {
-          d[i] = Math.max(0, Math.min(255, Math.round(d[i] * contrast + translate)));
-          d[i + 1] = Math.max(0, Math.min(255, Math.round(d[i + 1] * contrast + translate)));
-          d[i + 2] = Math.max(0, Math.min(255, Math.round(d[i + 2] * contrast + translate)));
+          d[i] = Math.max(0, Math.min(255, Math.round(d[i] * scale + translate)));
+          d[i + 1] = Math.max(0, Math.min(255, Math.round(d[i + 1] * scale + translate)));
+          d[i + 2] = Math.max(0, Math.min(255, Math.round(d[i + 2] * scale + translate)));
         }
         ctx.putImageData(imgData, 0, 0);
         resolve(canvas.toDataURL('image/jpeg', 0.96));

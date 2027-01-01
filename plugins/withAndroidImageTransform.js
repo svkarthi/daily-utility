@@ -72,7 +72,8 @@ class ImageTransformModule(
 
   private fun decodeOrientedBitmap(fileUri: String, maxDecodeDim: Int = 4096): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    openUriStream(fileUri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    val boundsStream = openUriStream(fileUri) ?: return null
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
     var sampleSize = 1
@@ -380,14 +381,17 @@ class ImageTransformModule(
       }
 
       val c = contrast.coerceIn(0.5, 1.8).toFloat()
-      val b = (brightness.coerceIn(-0.45, 0.45) * 255.0).toFloat()
-      val translate = ((-0.5f * c + 0.5f) * 255f) + b
+      val bFactor = (1.0 + brightness.coerceIn(-0.45, 0.45)).toFloat().coerceAtLeast(0.4f)
+      // Match RN/CSS filter order: contrast(c) then brightness(bFactor)
+      // out = bFactor * (c * (v - 127.5) + 127.5) = (bFactor * c) * v + bFactor * (-0.5 * c + 0.5) * 255
+      val scale = bFactor * c
+      val translate = bFactor * ((-0.5f * c + 0.5f) * 255f)
 
       val cm = ColorMatrix(
         floatArrayOf(
-          c, 0f, 0f, 0f, translate,
-          0f, c, 0f, 0f, translate,
-          0f, 0f, c, 0f, translate,
+          scale, 0f, 0f, 0f, translate,
+          0f, scale, 0f, 0f, translate,
+          0f, 0f, scale, 0f, translate,
           0f, 0f, 0f, 1f, 0f
         )
       )

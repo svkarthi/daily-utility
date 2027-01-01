@@ -75,8 +75,8 @@ export async function buildDocxBytes(doc: ScannedDocument): Promise<Uint8Array> 
     }),
   ];
 
-  // Omit stored OCR text if any page has redaction/whiteout so hidden numbers cannot leak into Word
-  const omitOcr = documentHasSensitiveMarkup(doc);
+  // Omit stored OCR text if stale or if any page has redaction/whiteout so hidden/discarded text cannot leak
+  const omitOcr = Boolean(doc.ocrStale) || documentHasSensitiveMarkup(doc);
   if (!omitOcr && doc.ocrText && doc.ocrText.trim()) {
     const lines = doc.ocrText.trim().split(/\r?\n/);
     for (const line of lines) {

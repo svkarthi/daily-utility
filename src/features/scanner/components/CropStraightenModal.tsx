@@ -22,7 +22,8 @@ import {
   type QuadCorners,
 } from '../services/imageTransformService';
 import type { ScannedPage } from '../types';
-import { computeContainedRect, isConvexQuad } from '../utils/imageGeometry';
+import { computeContainedRect, hasSensitiveMarkup, isConvexQuad } from '../utils/imageGeometry';
+import { renderPageForExport } from '../services/pageRenderService';
 
 type CornerKey = keyof QuadCorners;
 type EdgeKey = 'top' | 'right' | 'bottom' | 'left';
@@ -298,7 +299,17 @@ export default function CropStraightenModal({
     const sid = sessionRef.current;
     setBusy(true);
     try {
-      const nextUri = await applyPerspectiveCropAndStraighten(page.uri, corners, tilt);
+      let sourceUri = page.uri;
+      // Burn redactions/whiteout into pixels BEFORE cropping so cropping can never
+      // remove a mask and uncover hidden content (keeps filter non-destructive).
+      if (hasSensitiveMarkup(page.annotations)) {
+        const sanitized = await renderPageForExport(
+          { ...page, filter: 'original' },
+          { format: 'jpeg', quality: 'high' },
+        );
+        sourceUri = sanitized.uri;
+      }
+      const nextUri = await applyPerspectiveCropAndStraighten(sourceUri, corners, tilt);
       if (sessionRef.current !== sid) return;
       onApplyUri(nextUri);
       onClose();

@@ -249,6 +249,14 @@ export async function renderPageForExport(
     includeBase64?: boolean;
   } = {},
 ): Promise<RenderedPageOutput> {
+  // P0 SAFETY GATE: Legacy pre-v2.3 canvas-relative redactions can shift on export.
+  // Require explicit confirmation in Edit -> Markup (which sets annotationSpace = 'image') first.
+  if (pageNeedsLegacyMarkupReview(page) && hasSensitiveMarkup(page.annotations)) {
+    throw new Error(
+      'This page has older redaction markup. Open Edit → Markup and tap Apply to confirm placement before exporting.',
+    );
+  }
+
   const format = options.format ?? 'jpeg';
   const quality = options.quality ?? 'high';
   const preset = PDF_QUALITY_PRESETS[quality];
