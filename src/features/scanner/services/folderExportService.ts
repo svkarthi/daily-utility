@@ -58,14 +58,14 @@ async function pickTargetDirectory(): Promise<Directory | null> {
   }
 }
 
-function writeFileToDirectory(
+async function writeFileToDirectory(
   dir: Directory,
   filename: string,
   mimeType: string,
   bytes: Uint8Array,
-): void {
+): Promise<void> {
   const dest = dir.createFile(filename, mimeType);
-  dest.write(bytes);
+  await dest.write(bytes);
 }
 
 /**
@@ -85,7 +85,7 @@ export async function saveDocumentPdfToFolder(
   if (!dir) return { cancelled: true };
 
   const { filename, bytes } = await generatePdfBytes(doc, options);
-  writeFileToDirectory(dir, filename, 'application/pdf', bytes);
+  await writeFileToDirectory(dir, filename, 'application/pdf', bytes);
   return { cancelled: false, savedCount: 1, folderName: getReadableFolderName(dir) };
 }
 
@@ -108,7 +108,7 @@ export async function saveDocumentDocxToFolder(
 
   const bytes = await buildDocxBytes(doc);
   const cleanTitle = sanitizeImageBaseName(doc.title);
-  writeFileToDirectory(
+  await writeFileToDirectory(
     dir,
     `${cleanTitle}.docx`,
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -153,7 +153,7 @@ export async function saveDocumentImagesToFolder(
     const renderedUri = await renderNativeImageFile(page, filename, format, quality);
     const srcFile = new File(renderedUri);
     const b64 = await srcFile.base64();
-    writeFileToDirectory(dir, filename, mimeType, base64ToUint8Array(b64));
+    await writeFileToDirectory(dir, filename, mimeType, base64ToUint8Array(b64));
   }
 
   return {

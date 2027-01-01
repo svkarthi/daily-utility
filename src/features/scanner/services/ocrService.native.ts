@@ -2,6 +2,7 @@ import { File } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
 
 import type { ScannedPage } from '../types';
+import { hasSensitiveMarkup } from '../utils/imageGeometry';
 
 export type OcrProgressCallback = (percent: number, status: string) => void;
 
@@ -143,16 +144,29 @@ async function extractTextFromSinglePage(
   const tempUris: string[] = [];
 
   try {
-    // 1. Normalize orientation (apply page.rotation + bake EXIF) and ensure
-    //    readable pixel dimensions so fine print isn't blurred or skipped.
+    // 1. If the page has redactions/whiteout, burn them into pixels BEFORE OCR
+    //    so hidden numbers can never re-enter extracted text.
     let workingUri = normalizeUriForMlKit(page.uri);
+    let alreadyRotated = false;
+    if (hasSensitiveMarkup(page.annotations)) {
+      const { renderPageForExport } = require('./pageRenderService') as typeof import('./pageRenderService');
+      const sanitized = await renderPageForExport(page, { format: 'jpeg', quality: 'high' });
+      workingUri = normalizeUriForMlKit(sanitized.uri);
+      if (sanitized.uri !== page.uri) {
+        tempUris.push(sanitized.uri);
+      }
+      alreadyRotated = sanitized.burnedIn;
+    }
+
+    // 2. Normalize orientation (apply page.rotation + bake EXIF) and ensure
+    //    readable pixel dimensions so fine print isn't blurred or skipped.
     let width = 0;
     let height = 0;
 
     if (typeof ImageManipulator?.manipulateAsync === 'function') {
       try {
         const actions: ImageManipulator.Action[] = [];
-        if (page.rotation && page.rotation % 360 !== 0) {
+        if (!alreadyRotated && page.rotation && page.rotation % 360 !== 0) {
           actions.push({ rotate: page.rotation });
         }
         const normalized = await ImageManipulator.manipulateAsync(workingUri, actions, {

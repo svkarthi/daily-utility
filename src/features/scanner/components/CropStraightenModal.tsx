@@ -11,6 +11,7 @@ import {
 import Svg, { Line, Path, Polygon } from 'react-native-svg';
 
 import { BottomSheetModal } from '@core/components/BottomSheetModal';
+import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText } from '@core/components/ui';
 import { radius, spacing, useTheme } from '@core/theme';
 import {
@@ -21,17 +22,11 @@ import {
   type QuadCorners,
 } from '../services/imageTransformService';
 import type { ScannedPage } from '../types';
+import { computeContainedRect, isConvexQuad } from '../utils/imageGeometry';
 
 type CornerKey = keyof QuadCorners;
 type EdgeKey = 'top' | 'right' | 'bottom' | 'left';
 type DragHandle = CornerKey | EdgeKey;
-
-type ImageRect = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
 
 type CropStraightenModalProps = {
   visible: boolean;
@@ -55,31 +50,6 @@ function isCornerHandle(handle: DragHandle | null): handle is CornerKey {
   return handle === 'tl' || handle === 'tr' || handle === 'br' || handle === 'bl';
 }
 
-/**
- * Computes the exact pixel rectangle where `resizeMode="contain"` renders the photo
- * inside the stage — eliminating letterbox offsets on tall phones and wide Foldables.
- */
-function computeContainedRect(
-  stageW: number,
-  stageH: number,
-  naturalW: number,
-  naturalH: number,
-): ImageRect {
-  if (stageW <= 0 || stageH <= 0 || naturalW <= 0 || naturalH <= 0) {
-    return { x: 0, y: 0, width: stageW, height: stageH };
-  }
-  const stageRatio = stageW / stageH;
-  const imgRatio = naturalW / naturalH;
-  if (imgRatio > stageRatio) {
-    const width = stageW;
-    const height = stageW / imgRatio;
-    return { x: 0, y: (stageH - height) / 2, width, height };
-  }
-  const height = stageH;
-  const width = stageH * imgRatio;
-  return { x: (stageW - width) / 2, y: 0, width, height };
-}
-
 export default function CropStraightenModal({
   visible,
   page,
@@ -87,6 +57,7 @@ export default function CropStraightenModal({
   onClose,
 }: CropStraightenModalProps) {
   const { colors } = useTheme();
+  const { showToast } = useToast();
   const [corners, setCorners] = useState<QuadCorners>(DEFAULT_QUAD_CORNERS);
   const [tilt, setTilt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -97,10 +68,16 @@ export default function CropStraightenModal({
 
   const imgRect = useMemo(
     () =>
-      naturalSize
-        ? computeContainedRect(canvasSize.width, canvasSize.height, naturalSize.width, naturalSize.height)
+      naturalSize && page
+        ? computeContainedRect(
+            canvasSize.width,
+            canvasSize.height,
+            naturalSize.width,
+            naturalSize.height,
+            page.rotation,
+          )
         : { x: 0, y: 0, width: canvasSize.width, height: canvasSize.height },
-    [canvasSize.width, canvasSize.height, naturalSize],
+    [canvasSize.width, canvasSize.height, naturalSize, page],
   );
 
   const cornersRef = useRef(corners);
@@ -109,30 +86,22 @@ export default function CropStraightenModal({
   rectRef.current = imgRect;
   const activeHandleRef = useRef<DragHandle | null>(null);
   const dragOriginRef = useRef<QuadCorners>(DEFAULT_QUAD_CORNERS);
+  const sessionRef = useRef(0);
 
   useEffect(() => {
-    if (!visible || !page) return;
+    sessionRef.current += 1;
+    if (!visible || !page) {
+      setBusy(false);
+      setDetecting(false);
+      setActiveCorner(null);
+      return;
+    }
     setCorners(DEFAULT_QUAD_CORNERS);
     setTilt(0);
     setBusy(false);
+    setDetecting(false);
     setActiveCorner(null);
-    let cancelled = false;
-    if (typeof Image.getSize === 'function') {
-      Image.getSize(
-        page.uri,
-        (width, height) => {
-          if (!cancelled && width > 0 && height > 0) {
-            setNaturalSize({ width, height });
-          }
-        },
-        () => {
-          if (!cancelled) setNaturalSize(null);
-        },
-      );
-    }
-    return () => {
-      cancelled = true;
-    };
+    setNaturalSize(null);
   }, [visible, page?.id, page?.uri]);
 
   const panResponder = useMemo(
@@ -235,31 +204,45 @@ export default function CropStraightenModal({
                 y: clamp(orig.bl.y + dy, prev.tl.y + MIN_GAP, 1),
               };
             } else if (key === 'top') {
-              const maxDelta = Math.min(orig.bl.y - orig.tl.y - MIN_GAP, orig.br.y - orig.tr.y - MIN_GAP);
+              const maxDelta = Math.min(
+                orig.bl.y - orig.tl.y - MIN_GAP,
+                orig.br.y - orig.tr.y - MIN_GAP,
+              );
               const minDelta = Math.max(-orig.tl.y, -orig.tr.y);
               const safeDy = clamp(dy, minDelta, maxDelta);
               updated.tl.y = orig.tl.y + safeDy;
               updated.tr.y = orig.tr.y + safeDy;
             } else if (key === 'bottom') {
-              const minDelta = Math.max(orig.tl.y - orig.bl.y + MIN_GAP, orig.tr.y - orig.br.y + MIN_GAP);
+              const minDelta = Math.max(
+                orig.tl.y - orig.bl.y + MIN_GAP,
+                orig.tr.y - orig.br.y + MIN_GAP,
+              );
               const maxDelta = Math.min(1 - orig.bl.y, 1 - orig.br.y);
               const safeDy = clamp(dy, minDelta, maxDelta);
               updated.bl.y = orig.bl.y + safeDy;
               updated.br.y = orig.br.y + safeDy;
             } else if (key === 'left') {
-              const maxDelta = Math.min(orig.tr.x - orig.tl.x - MIN_GAP, orig.br.x - orig.bl.x - MIN_GAP);
+              const maxDelta = Math.min(
+                orig.tr.x - orig.tl.x - MIN_GAP,
+                orig.br.x - orig.bl.x - MIN_GAP,
+              );
               const minDelta = Math.max(-orig.tl.x, -orig.bl.x);
               const safeDx = clamp(dx, minDelta, maxDelta);
               updated.tl.x = orig.tl.x + safeDx;
               updated.bl.x = orig.bl.x + safeDx;
             } else if (key === 'right') {
-              const minDelta = Math.max(orig.tl.x - orig.tr.x + MIN_GAP, orig.bl.x - orig.br.x + MIN_GAP);
+              const minDelta = Math.max(
+                orig.tl.x - orig.tr.x + MIN_GAP,
+                orig.bl.x - orig.br.x + MIN_GAP,
+              );
               const maxDelta = Math.min(1 - orig.tr.x, 1 - orig.br.x);
               const safeDx = clamp(dx, minDelta, maxDelta);
               updated.tr.x = orig.tr.x + safeDx;
               updated.br.x = orig.br.x + safeDx;
             }
-            return updated;
+
+            // Reject concave or self-intersecting selections (e.g. corner dragged past opposite diagonal)
+            return isConvexQuad(updated) ? updated : prev;
           });
         },
         onPanResponderRelease: () => {
@@ -282,26 +265,51 @@ export default function CropStraightenModal({
   };
 
   const handleAutoDetect = async () => {
-    if (!page) return;
+    if (!page || busy || detecting) return;
+    const sid = sessionRef.current;
     setDetecting(true);
     try {
-      const detected = await detectDocumentCorners(page.uri);
-      setCorners(detected);
-      setTilt(0);
+      const result = await detectDocumentCorners(page.uri);
+      if (sessionRef.current !== sid) return;
+      if (result.detected) {
+        setCorners(result.corners);
+        setTilt(0);
+        showToast('Document edges detected', 'success');
+      } else {
+        showToast(result.reason, 'info');
+      }
+    } catch (err) {
+      if (sessionRef.current !== sid) return;
+      showToast(
+        err instanceof Error ? err.message : 'Auto-detect failed — adjust corners manually',
+        'error',
+      );
     } finally {
-      setDetecting(false);
+      if (sessionRef.current === sid) setDetecting(false);
     }
   };
 
   const handleApply = async () => {
-    if (!page) return;
+    if (!page || busy || detecting) return;
+    if (!isConvexQuad(corners)) {
+      showToast('Corners must form a valid non-overlapping rectangle.', 'error');
+      return;
+    }
+    const sid = sessionRef.current;
     setBusy(true);
     try {
       const nextUri = await applyPerspectiveCropAndStraighten(page.uri, corners, tilt);
+      if (sessionRef.current !== sid) return;
       onApplyUri(nextUri);
       onClose();
+    } catch (err) {
+      if (sessionRef.current !== sid) return;
+      showToast(
+        err instanceof Error ? err.message : 'Could not crop & straighten page',
+        'error',
+      );
     } finally {
-      setBusy(false);
+      if (sessionRef.current === sid) setBusy(false);
     }
   };
 
@@ -321,6 +329,24 @@ export default function CropStraightenModal({
   const pts = `${tl.x},${tl.y} ${tr.x},${tr.y} ${br.x},${br.y} ${bl.x},${bl.y}`;
   const maskPath = `M 0 0 H ${cw} V ${ch} H 0 Z M ${tl.x} ${tl.y} L ${tr.x} ${tr.y} L ${br.x} ${br.y} L ${bl.x} ${bl.y} Z`;
 
+  // Real clipping boundary of the tilted source photo so users see white-margin edges when tilting
+  const tiltedImgBoundaryPts = (() => {
+    if (tilt === 0 || imgRect.width <= 0 || imgRect.height <= 0) return null;
+    const cx = imgRect.x + imgRect.width / 2;
+    const cy = imgRect.y + imgRect.height / 2;
+    const rad = (tilt * Math.PI) / 180;
+    const cosT = Math.cos(rad);
+    const sinT = Math.sin(rad);
+    const rotPt = (x: number, y: number) =>
+      `${cx + (x - cx) * cosT - (y - cy) * sinT},${cy + (x - cx) * sinT + (y - cy) * cosT}`;
+    return [
+      rotPt(imgRect.x, imgRect.y),
+      rotPt(imgRect.x + imgRect.width, imgRect.y),
+      rotPt(imgRect.x + imgRect.width, imgRect.y + imgRect.height),
+      rotPt(imgRect.x, imgRect.y + imgRect.height),
+    ].join(' ');
+  })();
+
   const edgeMidpoints = [
     { key: 'top', x: (tl.x + tr.x) / 2, y: (tl.y + tr.y) / 2, horizontal: true },
     { key: 'bottom', x: (bl.x + br.x) / 2, y: (bl.y + br.y) / 2, horizontal: true },
@@ -330,6 +356,7 @@ export default function CropStraightenModal({
 
   const activePoint = activeCorner ? corners[activeCorner] : null;
   const loupeOnRight = activeCorner === 'tl' || activeCorner === 'bl';
+  const quadValid = isConvexQuad(corners);
 
   return (
     <BottomSheetModal
@@ -341,7 +368,7 @@ export default function CropStraightenModal({
       <View style={styles.presetRow}>
         <Pressable
           accessibilityRole="button"
-          disabled={detecting}
+          disabled={detecting || busy}
           onPress={() => void handleAutoDetect()}
           style={[styles.presetChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
         >
@@ -352,6 +379,7 @@ export default function CropStraightenModal({
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          disabled={detecting || busy}
           onPress={() => {
             setCorners(FULL_QUAD_CORNERS);
             setTilt(0);
@@ -374,6 +402,13 @@ export default function CropStraightenModal({
         <Image
           source={{ uri: page.uri }}
           resizeMode="contain"
+          onLoad={({ nativeEvent }) => {
+            const w = nativeEvent?.source?.width;
+            const h = nativeEvent?.source?.height;
+            if (typeof w === 'number' && typeof h === 'number' && w > 0 && h > 0) {
+              setNaturalSize({ width: w, height: h });
+            }
+          }}
           style={[
             styles.image,
             tilt !== 0 ? { transform: [{ rotate: `${tilt}deg` }] } : undefined,
@@ -389,11 +424,22 @@ export default function CropStraightenModal({
           {/* Dimmed mask outside selected document quad */}
           <Path d={maskPath} fill="rgba(0, 0, 0, 0.52)" fillRule="evenodd" />
 
+          {/* Tilted source-image edge outline so user sees real clipping boundary */}
+          {tiltedImgBoundaryPts ? (
+            <Polygon
+              points={tiltedImgBoundaryPts}
+              fill="transparent"
+              stroke="rgba(255, 255, 255, 0.45)"
+              strokeWidth={1.2}
+              strokeDasharray="5,4"
+            />
+          ) : null}
+
           {/* Perspective Quad Outline */}
           <Polygon
             points={pts}
             fill="transparent"
-            stroke="#38BDF8"
+            stroke={quadValid ? '#38BDF8' : '#F87171'}
             strokeWidth={2.5}
           />
 
@@ -528,7 +574,7 @@ export default function CropStraightenModal({
         <AppButton
           label={busy ? 'Applying…' : 'Apply'}
           icon="check"
-          disabled={busy}
+          disabled={busy || detecting || !quadValid}
           onPress={() => void handleApply()}
           style={styles.flex}
         />

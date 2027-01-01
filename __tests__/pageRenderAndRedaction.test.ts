@@ -1,0 +1,174 @@
+import { NativeModules, Platform } from 'react-native';
+
+import { buildDocxBytes } from '../src/features/scanner/services/docxExportService';
+import {
+  documentHasSensitiveMarkup,
+  renderPageForExport,
+} from '../src/features/scanner/services/pageRenderService';
+import type { ScannedDocument, ScannedPage } from '../src/features/scanner/types';
+import { buildPdfHtml } from '../src/features/scanner/utils/docUtils';
+
+const mockFiles = new Map<string, Uint8Array>();
+
+jest.mock('expo-file-system', () => ({
+  Paths: { cache: 'file:///cache', document: 'file:///documents' },
+  File: class {
+    uri: string;
+    constructor(parent: string | { uri: string }, name?: string) {
+      const root = typeof parent === 'string' ? parent : parent.uri;
+      this.uri = name ? `${root}/${name}` : root;
+    }
+    get exists() {
+      return mockFiles.has(this.uri);
+    }
+    async base64() {
+      const bytes = mockFiles.get(this.uri) ?? new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+      return Buffer.from(bytes).toString('base64');
+    }
+    create() {
+      mockFiles.set(this.uri, new Uint8Array());
+    }
+    delete() {
+      mockFiles.delete(this.uri);
+    }
+    async write(bytes: Uint8Array) {
+      mockFiles.set(this.uri, bytes);
+    }
+    async copy(dest: { uri: string }) {
+      const data = mockFiles.get(this.uri);
+      if (!data) throw new Error('Missing file');
+      mockFiles.set(dest.uri, data.slice());
+    }
+  },
+}));
+
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: jest.fn(),
+  SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
+}));
+
+const redactedPage: ScannedPage = {
+  id: 'p-redacted',
+  uri: 'file:///scanned-docs/secret.jpg',
+  rotation: 0,
+  filter: 'document',
+  annotationSpace: 'image',
+  annotations: [
+    { id: 'r1', type: 'redact', x: 0.1, y: 0.1, width: 0.5, height: 0.08 },
+    {
+      id: 's1',
+      type: 'signature',
+      x: 0.5,
+      y: 0.75,
+      width: 0.3,
+      height: 0.15,
+      svgMarkup: '<svg viewBox="0 0 320 170"><path d="M 10 10 L 80 40" stroke="#111827" /></svg>',
+    },
+  ],
+  addedAt: '2027-01-01T00:00:00.000Z',
+};
+
+const redactedDoc: ScannedDocument = {
+  id: 'doc-secret',
+  title: 'Bank Statement',
+  category: 'work',
+  layout: 'standard',
+  ocrText: 'Account Number: ACCT-9999-8888-7777',
+  pages: [redactedPage],
+  isFavorite: false,
+  createdAt: '2027-01-01T00:00:00.000Z',
+  updatedAt: '2027-01-01T00:00:00.000Z',
+};
+
+describe('P0 Redaction burn-in & export sanitization', () => {
+  const originalPlatform = Platform.OS;
+  const originalNative = NativeModules.ImageTransform;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFiles.clear();
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    NativeModules.ImageTransform = undefined;
+  });
+
+  afterAll(() => {
+    Object.defineProperty(Platform, 'OS', { value: originalPlatform, configurable: true });
+    NativeModules.ImageTransform = originalNative;
+  });
+
+  it('burns redactions, filters, and signatures via Android native renderer instead of copying original bytes', async () => {
+    const rawBytes = new Uint8Array([1, 2, 3, 4]);
+    const sanitizedBytes = new Uint8Array([0xff, 0xd8, 0xaa, 0xbb]);
+    mockFiles.set(redactedPage.uri, rawBytes);
+    mockFiles.set('file:///cache/rendered_sanitized.jpg', sanitizedBytes);
+
+    const mockRender = jest.fn().mockResolvedValue('file:///cache/rendered_sanitized.jpg');
+    NativeModules.ImageTransform = { renderEditedPage: mockRender };
+
+    const out = await renderPageForExport(redactedPage, { format: 'jpeg', quality: 'high' });
+    expect(out.burnedIn).toBe(true);
+    expect(out.uri).toBe('file:///cache/rendered_sanitized.jpg');
+    expect(out.uri).not.toBe(redactedPage.uri);
+    expect(mockRender).toHaveBeenCalledWith(
+      redactedPage.uri,
+      0,
+      'document',
+      JSON.stringify(redactedPage.annotations),
+      0,
+      'jpeg',
+      96,
+    );
+  });
+
+  it('blocks unsafe export when redaction/whiteout cannot be burned into pixels', async () => {
+    mockFiles.set(redactedPage.uri, new Uint8Array([1, 2, 3]));
+    NativeModules.ImageTransform = undefined;
+
+    await expect(
+      renderPageForExport(redactedPage, { format: 'jpeg', quality: 'high' }),
+    ).rejects.toThrow(/redaction and whiteout must be burned/i);
+  });
+
+  it('omits stored OCR text from exported Word (.docx) when any page has redactions', async () => {
+    expect(documentHasSensitiveMarkup(redactedDoc)).toBe(true);
+
+    const sanitizedUri = 'file:///cache/rendered_word.jpg';
+    mockFiles.set(sanitizedUri, new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+    NativeModules.ImageTransform = {
+      renderEditedPage: jest.fn().mockResolvedValue(sanitizedUri),
+    };
+
+    const docxBytes = await buildDocxBytes(redactedDoc);
+    const docxUtf8 = Buffer.from(docxBytes).toString('utf8');
+    // Uncompressed docx XML entries would contain any text added; verify sensitive OCR is absent
+    expect(docxUtf8).not.toContain('ACCT-9999-8888-7777');
+    expect(NativeModules.ImageTransform.renderEditedPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('emits flat burned-in image in PDF HTML without separate overlay boxes or duplicate CSS filters', () => {
+    const html = buildPdfHtml(redactedDoc, [
+      { page: redactedPage, dataUri: 'data:image/jpeg;base64,SANITIZED', burnedIn: true },
+    ]);
+    expect(html).toContain('data:image/jpeg;base64,SANITIZED');
+    expect(html).not.toContain('background:#000000');
+    expect(html).not.toContain('contrast(1.38)');
+  });
+
+  it('allows zero-loss direct file path ONLY for genuinely untouched High-quality pages', async () => {
+    const untouched: ScannedPage = {
+      id: 'p-clean',
+      uri: 'file:///scanned-docs/clean.jpg',
+      rotation: 0,
+      filter: 'original',
+      addedAt: '2027-01-01T00:00:00.000Z',
+    };
+    mockFiles.set(untouched.uri, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+    const mockRender = jest.fn();
+    NativeModules.ImageTransform = { renderEditedPage: mockRender };
+
+    const out = await renderPageForExport(untouched, { format: 'jpeg', quality: 'high' });
+    expect(out.uri).toBe(untouched.uri);
+    expect(out.burnedIn).toBe(false);
+    expect(mockRender).not.toHaveBeenCalled();
+  });
+});

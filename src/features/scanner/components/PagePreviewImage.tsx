@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Image, Platform, StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
 import { radius, useTheme } from '@core/theme';
 import type { PageAnnotation, PageRotation, ScanFilter } from '../types';
 import { getCssFilter } from '../utils/docUtils';
+import { computeContainedRect } from '../utils/imageGeometry';
 
 type PagePreviewImageProps = {
   uri: string;
@@ -15,6 +16,7 @@ type PagePreviewImageProps = {
   frameWidth?: number;
   frameStyle?: StyleProp<ViewStyle>;
   style?: StyleProp<ImageStyle>;
+  onImageDimensions?: (size: { width: number; height: number }) => void;
 };
 
 export function getNativeFilterStyle(filter: ScanFilter): ViewStyle | undefined {
@@ -52,12 +54,32 @@ export default function PagePreviewImage({
   frameWidth,
   frameStyle,
   style,
+  onImageDimensions,
 }: PagePreviewImageProps) {
   const { colors } = useTheme();
   const filterStyle = getNativeFilterStyle(filter);
   const [measuredWidth, setMeasuredWidth] = useState(0);
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const sideways = rotation === 90 || rotation === 270;
   const width = frameWidth ?? measuredWidth;
+
+  useEffect(() => {
+    setNaturalSize(null);
+  }, [uri]);
+
+  const annotationFrameStyle = useMemo(() => {
+    if (!naturalSize || width <= 0 || height <= 0) {
+      return StyleSheet.absoluteFill;
+    }
+    const rect = computeContainedRect(width, height, naturalSize.width, naturalSize.height, rotation);
+    return {
+      position: 'absolute' as const,
+      left: rect.x,
+      top: rect.y,
+      width: rect.width,
+      height: rect.height,
+    };
+  }, [naturalSize, width, height, rotation]);
 
   // A rotated photo is laid out in its unrotated, swapped box and then turned
   // around its centre. This keeps contain-fitting identical to the bounds the
@@ -91,6 +113,14 @@ export default function PagePreviewImage({
           source={{ uri }}
           resizeMode="contain"
           resizeMethod="resize"
+          onLoad={({ nativeEvent }) => {
+            const w = nativeEvent?.source?.width;
+            const h = nativeEvent?.source?.height;
+            if (typeof w === 'number' && typeof h === 'number' && w > 0 && h > 0) {
+              setNaturalSize({ width: w, height: h });
+              onImageDimensions?.({ width: w, height: h });
+            }
+          }}
           style={[
             styles.image,
             unrotatedBox,
@@ -101,7 +131,7 @@ export default function PagePreviewImage({
       </View>
 
       {annotations && annotations.length > 0 ? (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <View pointerEvents="none" style={annotationFrameStyle}>
           {annotations.map((ann) => {
             const boxStyle = {
               position: 'absolute' as const,

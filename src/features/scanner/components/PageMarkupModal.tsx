@@ -13,6 +13,7 @@ import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { AppButton, AppText, Chip } from '@core/components/ui';
 import { radius, spacing, useTheme } from '@core/theme';
 import type { PageAnnotation, ScannedPage } from '../types';
+import { computeContainedRect } from '../utils/imageGeometry';
 import PagePreviewImage, { SignatureOverlay } from './PagePreviewImage';
 import SignaturePadModal from './SignaturePadModal';
 
@@ -57,6 +58,7 @@ export default function PageMarkupModal({
   const [zoomPercent, setZoomPercent] = useState(100);
 
   const [canvasSize, setCanvasSize] = useState({ width: 300, height: 360 });
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [draftRect, setDraftRect] = useState<{
     x: number;
     y: number;
@@ -70,6 +72,20 @@ export default function PageMarkupModal({
     height: number;
   } | null>(null);
 
+  const imgRect = useMemo(
+    () =>
+      naturalSize && page
+        ? computeContainedRect(
+            canvasSize.width,
+            canvasSize.height,
+            naturalSize.width,
+            naturalSize.height,
+            page.rotation,
+          )
+        : { x: 0, y: 0, width: canvasSize.width, height: canvasSize.height },
+    [canvasSize.width, canvasSize.height, naturalSize, page],
+  );
+
   // Keep refs fresh for PanResponder callbacks
   const toolRef = useRef(tool);
   toolRef.current = tool;
@@ -79,6 +95,8 @@ export default function PageMarkupModal({
   sizeRef.current = stampSize;
   const canvasRef = useRef(canvasSize);
   canvasRef.current = canvasSize;
+  const imgRectRef = useRef(imgRect);
+  imgRectRef.current = imgRect;
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const tapPointRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -107,13 +125,19 @@ export default function PageMarkupModal({
 
   const toPagePoint = (locationX: number, locationY: number) => {
     const { width, height } = canvasRef.current;
-    if (width <= 0 || height <= 0) return { x: 0.5, y: 0.5 };
+    const rect = imgRectRef.current;
+    if (width <= 0 || height <= 0 || rect.width <= 0 || rect.height <= 0) {
+      return { x: 0.5, y: 0.5 };
+    }
     const { scale, x, y } = zoomRef.current;
     const centerX = width / 2;
     const centerY = height / 2;
     const contentX = (locationX - centerX - x) / scale + centerX;
     const contentY = (locationY - centerY - y) / scale + centerY;
-    return { x: clamp01(contentX / width), y: clamp01(contentY / height) };
+    return {
+      x: clamp01((contentX - rect.x) / rect.width),
+      y: clamp01((contentY - rect.y) / rect.height),
+    };
   };
 
   const resetZoom = () => {
@@ -194,17 +218,17 @@ export default function PageMarkupModal({
   };
 
   useEffect(() => {
-    if (visible && page) {
-      setAnnotations(page.annotations ?? []);
-      setDraftRect(null);
-      draftRef.current = null;
-      dragStartRef.current = null;
-      tapPointRef.current = null;
-      pinchRef.current = null;
-      gestureModeRef.current = 'idle';
-      applyZoomValues(1, 0, 0);
-      setZoomPercent(100);
-    }
+    if (!visible || !page) return;
+    setAnnotations(page.annotations ?? []);
+    setNaturalSize(null);
+    setDraftRect(null);
+    draftRef.current = null;
+    dragStartRef.current = null;
+    tapPointRef.current = null;
+    pinchRef.current = null;
+    gestureModeRef.current = 'idle';
+    applyZoomValues(1, 0, 0);
+    setZoomPercent(100);
   }, [visible, page]);
 
   const panResponder = useMemo(
@@ -500,9 +524,19 @@ export default function PageMarkupModal({
               height={canvasSize.height}
               frameWidth={canvasSize.width}
               frameStyle={styles.markupPage}
+              onImageDimensions={setNaturalSize}
             />
 
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: imgRect.x,
+                top: imgRect.y,
+                width: imgRect.width,
+                height: imgRect.height,
+              }}
+            >
               {annotations.map((ann) => {
                 const boxStyle = {
                   position: 'absolute' as const,

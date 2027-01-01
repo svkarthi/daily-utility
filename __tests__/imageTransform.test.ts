@@ -7,8 +7,14 @@ import {
   DEFAULT_QUAD_CORNERS,
   detectDocumentCorners,
   FULL_QUAD_CORNERS,
+  isNativeAdjustAvailable,
   isNativePerspectiveAvailable,
 } from '../src/features/scanner/services/imageTransformService';
+import {
+  computeContainedRect,
+  isConvexQuad,
+  rotateAnnotations90Cw,
+} from '../src/features/scanner/utils/imageGeometry';
 
 const withAndroidImageTransform = require('../plugins/withAndroidImageTransform');
 
@@ -17,7 +23,7 @@ jest.mock('expo-image-manipulator', () => ({
   SaveFormat: { JPEG: 'jpeg', PNG: 'png' },
 }));
 
-describe('imageTransformService & Android native plugin', () => {
+describe('imageTransformService, geometry utils & Android native plugin', () => {
   const originalPlatform = Platform.OS;
   const originalNativeMod = NativeModules.ImageTransform;
 
@@ -45,6 +51,46 @@ describe('imageTransformService & Android native plugin', () => {
     expect(twice).toBe(once);
   });
 
+  it('computes exact contained photo rects for landscape, portrait & rotated images', () => {
+    // 2:1 landscape card inside 300x300 square canvas -> starts at y=75, height=150
+    expect(computeContainedRect(300, 300, 2000, 1000, 0)).toEqual({
+      x: 0,
+      y: 75,
+      width: 300,
+      height: 150,
+    });
+    // Rotated 90 deg -> becomes 1:2 portrait -> starts at x=75, width=150
+    expect(computeContainedRect(300, 300, 2000, 1000, 90)).toEqual({
+      x: 75,
+      y: 0,
+      width: 150,
+      height: 300,
+    });
+  });
+
+  it('rejects concave / self-intersecting quads when a corner crosses the opposite diagonal', async () => {
+    const concave = {
+      tl: { x: 0.8, y: 0.8 },
+      tr: { x: 1, y: 0 },
+      br: { x: 1, y: 1 },
+      bl: { x: 0, y: 1 },
+    };
+    expect(isConvexQuad(concave)).toBe(false);
+    await expect(
+      applyPerspectiveCropAndStraighten('file:///scanned-docs/raw.jpg', concave, 0),
+    ).rejects.toThrow(/convex/i);
+  });
+
+  it('rotates normalized annotation coordinates 90 degrees clockwise accurately', () => {
+    const rotated = rotateAnnotations90Cw([
+      { id: 'a1', type: 'redact', x: 0.1, y: 0.05, width: 0.4, height: 0.1 },
+    ]);
+    expect(rotated?.[0].x).toBeCloseTo(0.85);
+    expect(rotated?.[0].y).toBeCloseTo(0.1);
+    expect(rotated?.[0].width).toBeCloseTo(0.1);
+    expect(rotated?.[0].height).toBeCloseTo(0.4);
+  });
+
   it('uses native Android Matrix.setPolyToPoly module when available and clamps inputs', async () => {
     const nativePerspective = jest.fn().mockResolvedValue('file:///scanned-docs/warped.jpg');
     const nativeAdjust = jest.fn().mockResolvedValue('file:///scanned-docs/adjusted.jpg');
@@ -54,6 +100,7 @@ describe('imageTransformService & Android native plugin', () => {
     };
 
     expect(isNativePerspectiveAvailable()).toBe(true);
+    expect(isNativeAdjustAvailable()).toBe(true);
 
     const out = await applyPerspectiveCropAndStraighten(
       'file:///scanned-docs/raw.jpg',
@@ -81,17 +128,23 @@ describe('imageTransformService & Android native plugin', () => {
     );
 
     const adj = await applyImageAdjustments('file:///scanned-docs/raw.jpg', 0.9, 0.2);
-    expect(adj).toBe('file:///scanned-docs/adjusted.jpg');
+    expect(adj).toEqual({ status: 'applied', uri: 'file:///scanned-docs/adjusted.jpg' });
     expect(nativeAdjust).toHaveBeenCalledWith('file:///scanned-docs/raw.jpg', 0.4, 0.6);
   });
 
-  it('returns the original URI without calling native when adjustments are neutral', async () => {
+  it('reports explicit unchanged and unavailable statuses for adjustImage instead of faking success', async () => {
     const nativeAdjust = jest.fn();
     NativeModules.ImageTransform = { adjustImage: nativeAdjust };
 
-    const out = await applyImageAdjustments('file:///scanned-docs/raw.jpg', 0, 1);
-    expect(out).toBe('file:///scanned-docs/raw.jpg');
+    const unchanged = await applyImageAdjustments('file:///scanned-docs/raw.jpg', 0, 1);
+    expect(unchanged).toEqual({ status: 'unchanged', uri: 'file:///scanned-docs/raw.jpg' });
     expect(nativeAdjust).not.toHaveBeenCalled();
+
+    // Remove native module -> must report unavailable, never applied
+    NativeModules.ImageTransform = undefined;
+    expect(isNativeAdjustAvailable()).toBe(false);
+    const unavailable = await applyImageAdjustments('file:///scanned-docs/raw.jpg', 0.15, 1.3);
+    expect(unavailable.status).toBe('unavailable');
   });
 
   it('falls back to expo-image-manipulator bounding crop + tilt when native module is absent', async () => {
@@ -116,7 +169,7 @@ describe('imageTransformService & Android native plugin', () => {
         { crop: { originX: 40, originY: 80, width: 920, height: 1840 } },
         { rotate: -4.5 },
       ],
-      { compress: 0.92, format: 'jpeg' },
+      { compress: 0.96, format: 'jpeg' },
     );
   });
 
@@ -130,29 +183,38 @@ describe('imageTransformService & Android native plugin', () => {
     expect(ImageManipulator.manipulateAsync).not.toHaveBeenCalled();
   });
 
-  it('detects document corners natively on Android and falls back cleanly when unavailable', async () => {
-    await expect(detectDocumentCorners('file:///scanned-docs/raw.jpg')).resolves.toEqual(
-      DEFAULT_QUAD_CORNERS,
-    );
+  it('returns honest detected/not-detected results so manual corners are never overwritten on failure', async () => {
+    const noMod = await detectDocumentCorners('file:///scanned-docs/raw.jpg');
+    expect(noMod.detected).toBe(false);
 
-    const nativeDetect = jest.fn().mockResolvedValue({
-      tlX: 0.1,
-      tlY: 0.12,
-      trX: 0.91,
-      trY: 0.08,
-      brX: 0.94,
-      brY: 0.89,
-      blX: 0.07,
-      blY: 0.92,
-    });
+    const nativeDetect = jest
+      .fn()
+      .mockResolvedValueOnce({ detected: false })
+      .mockResolvedValueOnce({
+        detected: true,
+        tlX: 0.1,
+        tlY: 0.12,
+        trX: 0.91,
+        trY: 0.08,
+        brX: 0.94,
+        brY: 0.89,
+        blX: 0.07,
+        blY: 0.92,
+      });
     NativeModules.ImageTransform = { detectDocumentCorners: nativeDetect };
+
+    const blank = await detectDocumentCorners('file:///scanned-docs/blank.jpg');
+    expect(blank.detected).toBe(false);
 
     const detected = await detectDocumentCorners('file:///scanned-docs/raw.jpg');
     expect(detected).toEqual({
-      tl: { x: 0.1, y: 0.12 },
-      tr: { x: 0.91, y: 0.08 },
-      br: { x: 0.94, y: 0.89 },
-      bl: { x: 0.07, y: 0.92 },
+      detected: true,
+      corners: {
+        tl: { x: 0.1, y: 0.12 },
+        tr: { x: 0.91, y: 0.08 },
+        br: { x: 0.94, y: 0.89 },
+        bl: { x: 0.07, y: 0.92 },
+      },
     });
   });
 });

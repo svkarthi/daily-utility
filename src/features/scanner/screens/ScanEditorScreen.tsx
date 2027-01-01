@@ -28,6 +28,7 @@ import PageMarkupModal from '../components/PageMarkupModal';
 import PagePreviewImage from '../components/PagePreviewImage';
 import type { ScannerStackParamList } from '../navigation/types';
 import { extractTextFromPages } from '../services/ocrService';
+import { pageNeedsLegacyMarkupReview } from '../services/pageRenderService';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
 import {
   captureScanPages,
@@ -54,6 +55,7 @@ import {
   type ScannedPage,
 } from '../types';
 import { movePage, nextRotation } from '../utils/docUtils';
+import { hasSensitiveMarkup, rotateAnnotations90Cw } from '../utils/imageGeometry';
 
 function defaultScanTitle(layout: DocLayout): string {
   const today = new Date().toLocaleDateString(undefined, {
@@ -81,6 +83,7 @@ export default function ScanEditorScreen() {
   const savedSignatureSvg = useAppSelector((s) => s.settings.savedSignatureSvg);
   const copiedPage = useAppSelector((s) => s.documents.copiedPage);
   const titleInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const [title, setTitle] = useState(existing?.title ?? '');
   const [layout, setLayout] = useState<DocLayout>(
@@ -91,6 +94,7 @@ export default function ScanEditorScreen() {
   );
   const notes = existing?.notes ?? '';
   const [ocrText, setOcrText] = useState(existing?.ocrText ?? '');
+  const [ocrStale, setOcrStale] = useState(false);
   const [pages, setPages] = useState<ScannedPage[]>(existing?.pages ?? []);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
@@ -158,10 +162,11 @@ export default function ScanEditorScreen() {
     setPages((prev) =>
       prev.map((p, idx) => {
         if (idx !== selectedIdx) return p;
+        const rotatedAnns = rotateAnnotations90Cw(p.annotations);
         if (rotatedUri) {
-          return { ...p, uri: rotatedUri, rotation: 0 };
+          return { ...p, uri: rotatedUri, rotation: 0, annotations: rotatedAnns };
         }
-        return { ...p, rotation: nextRotation(p.rotation) };
+        return { ...p, rotation: nextRotation(p.rotation), annotations: rotatedAnns };
       }),
     );
     showToast('Rotated 90°', 'info');
@@ -171,9 +176,10 @@ export default function ScanEditorScreen() {
     if (!activePage) return;
     try {
       const source: ScanSource = Platform.OS === 'web' ? 'library' : 'camera';
-      const { pages: captured } = await captureScanPages(source);
+      const { pages: captured } = await captureScanPages(source, { maxPages: 1 });
       if (captured.length === 0) return;
       const replacement = captured[0];
+      const hadMarkup = Boolean(activePage.annotations?.length);
       setPages((prev) =>
         prev.map((p, idx) =>
           idx === selectedIdx
@@ -181,32 +187,59 @@ export default function ScanEditorScreen() {
                 ...p,
                 uri: replacement.uri,
                 rotation: 0,
+                annotations: undefined,
+                annotationSpace: undefined,
               }
             : p,
         ),
       );
-      showToast('Page retaken', 'success');
+      if (ocrText.trim()) setOcrStale(true);
+      showToast(hadMarkup ? 'Page retaken (previous markup cleared)' : 'Page retaken', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not retake page', 'error');
     }
   };
 
-  const handleApplyTransformedUri = (newUri: string, toastMessage: string) => {
+  const handleApplyCroppedUri = (newUri: string) => {
+    const hadMarkup = Boolean(activePage?.annotations?.length);
     setPages((prev) =>
-      prev.map((p, idx) => (idx === selectedIdx ? { ...p, uri: newUri, rotation: 0 } : p)),
+      prev.map((p, idx) =>
+        idx === selectedIdx
+          ? {
+              ...p,
+              uri: newUri,
+              rotation: 0,
+              annotations: undefined,
+              annotationSpace: undefined,
+            }
+          : p,
+      ),
     );
-    showToast(toastMessage, 'success');
+    if (ocrText.trim()) setOcrStale(true);
+    showToast(
+      hadMarkup ? 'Cropped & straightened — re-apply markup if needed' : 'Cropped & straightened',
+      'success',
+    );
+  };
+
+  const handleApplyAdjustedUri = (newUri: string) => {
+    // Brightness & contrast preserve exact page geometry, so keep rotation & markup intact
+    setPages((prev) =>
+      prev.map((p, idx) => (idx === selectedIdx ? { ...p, uri: newUri } : p)),
+    );
+    showToast('Adjustments applied', 'success');
   };
 
   const handleDuplicatePage = () => {
     if (!activePage) return;
     const copy = cloneScannedPage(activePage);
+    const insertAt = Math.min(pages.length, selectedIdx + 1);
     setPages((prev) => {
       const next = [...prev];
-      next.splice(selectedIdx + 1, 0, copy);
+      next.splice(insertAt, 0, copy);
       return next;
     });
-    setSelectedIdx((idx) => idx + 1);
+    setSelectedIdx(insertAt);
     showToast('Page duplicated', 'success');
   };
 
@@ -222,24 +255,31 @@ export default function ScanEditorScreen() {
       return;
     }
     const pasted = cloneScannedPage(copiedPage);
+    const insertAt = pages.length === 0 ? 0 : Math.min(pages.length, selectedIdx + 1);
     setPages((prev) => {
-      if (prev.length === 0) {
-        setSelectedIdx(0);
-        return [pasted];
-      }
       const next = [...prev];
-      const insertAt = Math.min(prev.length, selectedIdx + 1);
       next.splice(insertAt, 0, pasted);
-      setSelectedIdx(insertAt);
       return next;
     });
+    setSelectedIdx(insertAt);
     showToast('Page pasted', 'success');
   };
 
   const handleApplyAnnotations = (annotations: PageAnnotation[]) => {
     setPages((prev) =>
-      prev.map((p, idx) => (idx === selectedIdx ? { ...p, annotations } : p)),
+      prev.map((p, idx) =>
+        idx === selectedIdx
+          ? {
+              ...p,
+              annotations,
+              annotationSpace: annotations.length > 0 ? 'image' : undefined,
+            }
+          : p,
+      ),
     );
+    if (hasSensitiveMarkup(annotations) && ocrText.trim()) {
+      setOcrStale(true);
+    }
     showToast(
       annotations.length > 0
         ? `Applied ${annotations.length} markup item${annotations.length === 1 ? '' : 's'}`
@@ -275,6 +315,7 @@ export default function ScanEditorScreen() {
         showToast('No readable text detected on these pages', 'info');
       } else {
         setOcrText(text);
+        setOcrStale(false);
         showToast('Extracted text offline (OCR)', 'success');
       }
     } catch (err) {
@@ -380,6 +421,7 @@ export default function ScanEditorScreen() {
       behavior="padding"
     >
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[
           styles.container,
           { backgroundColor: colors.bg, paddingBottom: spacing.lg },
@@ -484,6 +526,20 @@ export default function ScanEditorScreen() {
                     </Pressable>
                   ) : null}
                 </View>
+              ) : null}
+
+              {/* Legacy markup alignment notice for pre-v2.3 marked pages */}
+              {pageNeedsLegacyMarkupReview(activePage) ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setMarkupOpen(true)}
+                  style={styles.legacyNotice}
+                >
+                  <MaterialCommunityIcons name="alert-outline" size={15} color="#FDE68A" />
+                  <AppText size={11} semibold color="#FEF3C7" style={styles.flex}>
+                    Older markup found — tap Markup to verify placement before exporting.
+                  </AppText>
+                </Pressable>
               ) : null}
 
               {/* Adobe-style Horizontal Dark Scanner Toolbar */}
@@ -632,7 +688,10 @@ export default function ScanEditorScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Rename document"
-                  onPress={() => titleInputRef.current?.focus()}
+                  onPress={() => {
+                    scrollRef.current?.scrollTo({ y: 0, animated: true });
+                    titleInputRef.current?.focus();
+                  }}
                   style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
                 >
                   <MaterialCommunityIcons name="pencil-outline" size={22} color="#E2E8F0" />
@@ -872,9 +931,20 @@ export default function ScanEditorScreen() {
                 <AppText size={11} bold color={colors.muted} style={styles.kicker}>
                   EXTRACTED TEXT
                 </AppText>
+                {ocrStale ? (
+                  <View style={[styles.staleOcrBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                    <MaterialCommunityIcons name="alert-outline" size={15} color="#D97706" />
+                    <AppText size={11} color={colors.muted} style={styles.flex}>
+                      Pages changed — re-run Edit text or edit below so outdated text isn&apos;t kept.
+                    </AppText>
+                  </View>
+                ) : null}
                 <TextInput
                   value={ocrText}
-                  onChangeText={setOcrText}
+                  onChangeText={(val) => {
+                    setOcrText(val);
+                    setOcrStale(false);
+                  }}
                   multiline
                   numberOfLines={3}
                   style={[
@@ -951,14 +1021,14 @@ export default function ScanEditorScreen() {
       <CropStraightenModal
         visible={cropOpen}
         page={activePage}
-        onApplyUri={(uri) => handleApplyTransformedUri(uri, 'Cropped & straightened')}
+        onApplyUri={handleApplyCroppedUri}
         onClose={() => setCropOpen(false)}
       />
 
       <AdjustPageModal
         visible={adjustOpen}
         page={activePage}
-        onApplyUri={(uri) => handleApplyTransformedUri(uri, 'Adjustments applied')}
+        onApplyUri={handleApplyAdjustedUri}
         onClose={() => setAdjustOpen(false)}
       />
 
@@ -1045,6 +1115,26 @@ const styles = StyleSheet.create({
   },
   studioChipIdle: {
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  legacyNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(217, 119, 6, 0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.45)',
+  },
+  staleOcrBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radius.sm,
+    borderWidth: 1,
   },
   studioToolbar: {
     flexDirection: 'row',

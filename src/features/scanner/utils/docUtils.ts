@@ -139,7 +139,16 @@ function renderAnnotatedPageBlock(
   page: ScannedPage,
   dataUri: string,
   cardMode: boolean,
+  burnedIn = false,
 ): string {
+  // When pixels are already sanitized & burned-in by renderPageForExport, emit the
+  // flat sanitized raster directly without double-applying CSS filters, rotation, or overlays.
+  if (burnedIn) {
+    return `<div class="${cardMode ? 'card-slot' : 'page-frame'}">
+    <img src="${dataUri}" style="width: 100%; height: 100%; object-fit: contain;" />
+  </div>`;
+  }
+
   const cssFilter = getCssFilter(page.filter);
   const transform = page.rotation ? `rotate(${page.rotation}deg)` : 'none';
   const rotatedSideways = page.rotation === 90 || page.rotation === 270;
@@ -167,11 +176,11 @@ function renderAnnotatedPageBlock(
 /**
  * Generates clean, watermark-free A4 HTML for expo-print PDF export.
  * Supports Standard (1 page/sheet) and ID Card Mode (Front + Back stacked on 1 A4 sheet),
- * with baked-in redaction boxes, vector e-signatures, rotations, and enhance filters.
+ * with burned-in redactions, vector e-signatures, rotations, and enhance filters.
  */
 export function buildPdfHtml(
   doc: ScannedDocument,
-  resolvedPages: { page: ScannedPage; dataUri: string }[],
+  resolvedPages: { page: ScannedPage; dataUri: string; burnedIn?: boolean }[],
   overrideLayout?: DocLayout,
   extra: PdfExtraOptions = {},
 ): string {
@@ -202,8 +211,15 @@ export function buildPdfHtml(
       const sheetIdx = Math.floor(i / 2);
       const front = resolvedPages[i];
       const back = resolvedPages[i + 1];
-      const frontHtml = renderAnnotatedPageBlock(front.page, front.dataUri, true);
-      const backHtml = back ? renderAnnotatedPageBlock(back.page, back.dataUri, true) : '';
+      const frontHtml = renderAnnotatedPageBlock(
+        front.page,
+        front.dataUri,
+        true,
+        Boolean(front.burnedIn),
+      );
+      const backHtml = back
+        ? renderAnnotatedPageBlock(back.page, back.dataUri, true, Boolean(back.burnedIn))
+        : '';
       sheets.push(
         `<section class="page id-sheet">
           <div class="id-label">FRONT</div>
@@ -219,8 +235,8 @@ export function buildPdfHtml(
     const totalSheets = resolvedPages.length;
     sectionsHtml = resolvedPages
       .map(
-        ({ page, dataUri }, idx) =>
-          `<section class="page">${renderAnnotatedPageBlock(page, dataUri, false)}${watermarkHtml}${buildFooter(idx, totalSheets)}</section>`,
+        ({ page, dataUri, burnedIn }, idx) =>
+          `<section class="page">${renderAnnotatedPageBlock(page, dataUri, false, Boolean(burnedIn))}${watermarkHtml}${buildFooter(idx, totalSheets)}</section>`,
       )
       .join('\n');
   }

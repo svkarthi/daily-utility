@@ -1,5 +1,4 @@
 import { File, Paths } from 'expo-file-system';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { PDFDocument } from '@cantoo/pdf-lib';
@@ -18,83 +17,42 @@ import {
   type ScannedPage,
 } from '../types';
 import { buildPdfHtml, sanitizePdfFilename } from '../utils/docUtils';
+import { renderPageForExport } from './pageRenderService';
 
 export type PdfExportOptions = {
   quality?: PdfQuality;
   layout?: DocLayout;
 } & PdfExtraOptions;
 
-async function compressWebDataUri(
-  uri: string,
-  maxWidth: number,
-  jpegQuality: number,
-): Promise<string> {
-  if (typeof document === 'undefined') return uri;
-  return new Promise((resolve) => {
-    const img = new window.Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const scale = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
-        const w = Math.max(1, Math.round(img.naturalWidth * scale));
-        const h = Math.max(1, Math.round(img.naturalHeight * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(uri);
-          return;
-        }
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', jpegQuality));
-      } catch {
-        resolve(uri);
-      }
-    };
-    img.onerror = () => resolve(uri);
-    img.src = uri;
-  });
-}
-
-async function resolveCompressedPageDataUri(
+async function resolveExportedPage(
   page: ScannedPage,
   quality: PdfQuality,
-): Promise<string> {
+): Promise<{ page: ScannedPage; dataUri: string; burnedIn: boolean }> {
   const preset = PDF_QUALITY_PRESETS[quality];
+  const rendered = await renderPageForExport(page, {
+    format: 'jpeg',
+    quality,
+    maxWidthOverride: preset.maxWidth,
+    includeBase64: true,
+  });
 
-  if (Platform.OS === 'web') {
-    if (quality === 'high' && page.uri.startsWith('data:')) {
-      return page.uri;
-    }
-    return compressWebDataUri(page.uri, preset.maxWidth, preset.jpegQuality);
+  if (rendered.uri.startsWith('data:')) {
+    return { page, dataUri: rendered.uri, burnedIn: rendered.burnedIn };
   }
-
-  // Native: compress & resize with expo-image-manipulator before encoding to base64
-  try {
-    const manipulated = await manipulateAsync(
-      page.uri,
-      [{ resize: { width: preset.maxWidth } }],
-      {
-        compress: preset.jpegQuality,
-        format: SaveFormat.JPEG,
-        base64: true,
-      },
-    );
-    if (manipulated.base64) {
-      return `data:image/jpeg;base64,${manipulated.base64}`;
-    }
-    const f = new File(manipulated.uri);
-    const b64 = await f.base64();
-    return `data:image/jpeg;base64,${b64}`;
-  } catch {
-    if (page.uri.startsWith('data:')) return page.uri;
-    const f = new File(page.uri);
-    const b64 = await f.base64();
-    return `data:image/jpeg;base64,${b64}`;
+  if (rendered.base64) {
+    return {
+      page,
+      dataUri: `data:image/jpeg;base64,${rendered.base64}`,
+      burnedIn: rendered.burnedIn,
+    };
   }
+  const f = new File(rendered.uri);
+  const b64 = await f.base64();
+  return {
+    page,
+    dataUri: `data:image/jpeg;base64,${b64}`,
+    burnedIn: rendered.burnedIn,
+  };
 }
 
 export async function exportDocumentAsPdf(
@@ -109,10 +67,7 @@ export async function exportDocumentAsPdf(
   const layout: DocLayout = options.layout ?? doc.layout ?? 'standard';
 
   const resolvedPages = await Promise.all(
-    doc.pages.map(async (page) => ({
-      page,
-      dataUri: await resolveCompressedPageDataUri(page, quality),
-    })),
+    doc.pages.map((page) => resolveExportedPage(page, quality)),
   );
 
   const html = buildPdfHtml(doc, resolvedPages, layout, {
@@ -210,9 +165,9 @@ export async function exportDocumentAsPdf(
       });
       const encryptedBytes = await pdfDoc.save();
       namedFile.create({ overwrite: true });
-      namedFile.write(encryptedBytes);
+      await namedFile.write(encryptedBytes);
     } else {
-      tempFile.copy(namedFile);
+      await tempFile.copy(namedFile);
     }
     shareUri = namedFile.uri;
   } catch {
@@ -250,10 +205,7 @@ export async function generatePdfBytes(
   const password = (options.password ?? '').trim();
 
   const resolvedPages = await Promise.all(
-    doc.pages.map(async (page) => ({
-      page,
-      dataUri: await resolveCompressedPageDataUri(page, quality),
-    })),
+    doc.pages.map((page) => resolveExportedPage(page, quality)),
   );
 
   if (Platform.OS === 'web') {
@@ -344,10 +296,7 @@ export async function saveScannedDocToPdfReader(
   const filename = sanitizePdfFilename(doc.title);
 
   const resolvedPages = await Promise.all(
-    doc.pages.map(async (page) => ({
-      page,
-      dataUri: await resolveCompressedPageDataUri(page, quality),
-    })),
+    doc.pages.map((page) => resolveExportedPage(page, quality)),
   );
 
   if (Platform.OS === 'web') {

@@ -48,18 +48,22 @@ async function persistNativeFile(uri: string): Promise<string> {
       `scan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`,
     );
     const src = new File(normalized);
-    src.copy(dest);
+    await src.copy(dest);
     return dest.uri;
   } catch {
     return normalized;
   }
 }
 
-export async function captureScanPages(source: ScanSource): Promise<CaptureScanResult> {
+export async function captureScanPages(
+  source: ScanSource,
+  captureOpts?: { maxPages?: number },
+): Promise<CaptureScanResult> {
+  const maxPages = captureOpts?.maxPages ?? 24;
   // Prefer native Google ML Kit (Android) / Apple VisionKit (iOS) automatic paper corner
   // detection & perspective de-warping whenever available in native builds.
   if (source === 'camera' && Platform.OS !== 'web') {
-    const autoOutcome = await scanWithAutoCornerDetection(24);
+    const autoOutcome = await scanWithAutoCornerDetection(maxPages);
     if (autoOutcome.kind === 'cancelled') {
       return { pages: [], usedAutoCornerDetection: true };
     }
@@ -98,7 +102,7 @@ export async function captureScanPages(source: ScanSource): Promise<CaptureScanR
   const options: ImagePicker.ImagePickerOptions = {
     mediaTypes: ['images'],
     allowsEditing: source === 'camera',
-    allowsMultipleSelection: source === 'library',
+    allowsMultipleSelection: source === 'library' && maxPages > 1,
     quality: 1,
     base64: Platform.OS === 'web',
   };

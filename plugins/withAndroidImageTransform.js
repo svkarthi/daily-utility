@@ -14,23 +14,36 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.media.ExifInterface
+import android.net.Uri
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.URLDecoder
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * 100% offline Android image transform module for Doc Scanner:
- * - perspectiveCropAndStraighten: true 4-corner homography via Matrix.setPolyToPoly + optional fine tilt.
+ * 100% offline Android image transform & rasterizer module for Doc Scanner:
+ * - perspectiveCropAndStraighten: convex 4-corner homography (Matrix.setPolyToPoly) with
+ *   proportional aspect-ratio scaling and preview-matched inverse-tilt mapping.
  * - adjustImage: native ColorMatrix brightness & contrast adjustment.
+ * - detectDocumentCorners: noise-filtered offline border-contrast corner detector.
+ * - renderEditedPage: authoritative pixel burn-in renderer (rotation, filters, opaque redaction,
+ *   whiteout, highlights, vector signatures) so exports never leak hidden underlying pixels.
  */
 class ImageTransformModule(
   private val reactCtx: ReactApplicationContext
@@ -38,7 +51,14 @@ class ImageTransformModule(
 
   override fun getName(): String = "ImageTransform"
 
-  private fun decodeOrientedBitmap(fileUri: String): Bitmap? {
+  private fun openUriStream(fileUri: String): InputStream? {
+    if (fileUri.startsWith("content://")) {
+      return try {
+        reactCtx.contentResolver.openInputStream(Uri.parse(fileUri))
+      } catch (_: Throwable) {
+        null
+      }
+    }
     val rawPath = fileUri.removePrefix("file://")
     val decodedPath = try {
       URLDecoder.decode(rawPath, "UTF-8")
@@ -47,13 +67,17 @@ class ImageTransformModule(
     }
     val file = File(decodedPath)
     if (!file.exists()) return null
+    return file.inputStream()
+  }
 
-    // Cap decode dimension at ~4096px to preserve crisp 12MP scans while staying memory-safe
+  private fun decodeOrientedBitmap(fileUri: String, maxDecodeDim: Int = 4096): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    openUriStream(fileUri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
     var sampleSize = 1
     val maxDim = max(bounds.outWidth, bounds.outHeight)
-    while (maxDim / sampleSize > 4096) {
+    while (maxDim / sampleSize > maxDecodeDim) {
       sampleSize *= 2
     }
 
@@ -61,11 +85,16 @@ class ImageTransformModule(
       inSampleSize = sampleSize
       inPreferredConfig = Bitmap.Config.ARGB_8888
     }
-    val raw = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+    val raw = openUriStream(fileUri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
 
     val exifDegrees = try {
-      val exif = ExifInterface(file.absolutePath)
-      when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+      val orientation = openUriStream(fileUri)?.use { stream ->
+        ExifInterface(stream).getAttributeInt(
+          ExifInterface.TAG_ORIENTATION,
+          ExifInterface.ORIENTATION_NORMAL
+        )
+      } ?: ExifInterface.ORIENTATION_NORMAL
+      when (orientation) {
         ExifInterface.ORIENTATION_ROTATE_90 -> 90f
         ExifInterface.ORIENTATION_ROTATE_180 -> 180f
         ExifInterface.ORIENTATION_ROTATE_270 -> 270f
@@ -82,14 +111,157 @@ class ImageTransformModule(
     return rotated
   }
 
-  private fun saveJpeg(bitmap: Bitmap, prefix: String): String {
-    val dir = File(reactCtx.filesDir, "scanned-docs")
+  private fun saveBitmap(
+    bitmap: Bitmap,
+    dir: File,
+    prefix: String,
+    format: String = "jpeg",
+    jpegQuality: Int = 96
+  ): String {
     if (!dir.exists()) dir.mkdirs()
-    val outFile = File(dir, "\${prefix}_\${System.currentTimeMillis()}.jpg")
+    val isPng = format.equals("png", ignoreCase = true)
+    val ext = if (isPng) "png" else "jpg"
+    val outFile = File(dir, "\${prefix}_\${System.currentTimeMillis()}_\${(Math.random() * 10000).toInt()}.\${ext}")
     FileOutputStream(outFile).use { fos ->
-      bitmap.compress(Bitmap.CompressFormat.JPEG, 96, fos)
+      if (isPng) {
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+      } else {
+        bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(40, 100), fos)
+      }
     }
     return "file://" + outFile.absolutePath
+  }
+
+  private fun isConvexClockwise(
+    x0: Float, y0: Float,
+    x1: Float, y1: Float,
+    x2: Float, y2: Float,
+    x3: Float, y3: Float
+  ): Boolean {
+    val xs = floatArrayOf(x0, x1, x2, x3)
+    val ys = floatArrayOf(y0, y1, y2, y3)
+    for (i in 0 until 4) {
+      val ox = xs[i]; val oy = ys[i]
+      val ax = xs[(i + 1) % 4]; val ay = ys[(i + 1) % 4]
+      val bx = xs[(i + 2) % 4]; val by = ys[(i + 2) % 4]
+      val cross = (ax - ox) * (by - oy) - (ay - oy) * (bx - ox)
+      if (cross <= 1e-3f) return false
+    }
+    return true
+  }
+
+  private fun quadPixelArea(
+    x0: Float, y0: Float,
+    x1: Float, y1: Float,
+    x2: Float, y2: Float,
+    x3: Float, y3: Float
+  ): Float {
+    val sum = (x0 * y1 - x1 * y0) +
+      (x1 * y2 - x2 * y1) +
+      (x2 * y3 - x3 * y2) +
+      (x3 * y0 - x0 * y3)
+    return abs(sum) * 0.5f
+  }
+
+  private fun buildFilterColorMatrix(filter: String): ColorMatrix? {
+    if (filter == "document") {
+      val cm = ColorMatrix()
+      cm.setSaturation(0.82f)
+      val c = 1.38f
+      val b = 0.06f * 255f
+      val t = ((-0.5f * c + 0.5f) * 255f) + b
+      cm.postConcat(
+        ColorMatrix(
+          floatArrayOf(
+            c, 0f, 0f, 0f, t,
+            0f, c, 0f, 0f, t,
+            0f, 0f, c, 0f, t,
+            0f, 0f, 0f, 1f, 0f
+          )
+        )
+      )
+      return cm
+    }
+    if (filter == "bw") {
+      val cm = ColorMatrix()
+      cm.setSaturation(0f)
+      val c = 1.65f
+      val b = 0.10f * 255f
+      val t = ((-0.5f * c + 0.5f) * 255f) + b
+      cm.postConcat(
+        ColorMatrix(
+          floatArrayOf(
+            c, 0f, 0f, 0f, t,
+            0f, c, 0f, 0f, t,
+            0f, 0f, c, 0f, t,
+            0f, 0f, 0f, 1f, 0f
+          )
+        )
+      )
+      return cm
+    }
+    return null
+  }
+
+  private fun drawSignatureSvg(canvas: Canvas, svgMarkup: String, box: RectF) {
+    val vbRegex = Regex("""viewBox\\s*=\\s*["']\\s*([0-9.-]+)\\s+([0-9.-]+)\\s+([0-9.-]+)\\s+([0-9.-]+)\\s*["']""")
+    val vbMatch = vbRegex.find(svgMarkup)
+    val vbX = vbMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+    val vbY = vbMatch?.groupValues?.get(2)?.toFloatOrNull() ?: 0f
+    val vbW = (vbMatch?.groupValues?.get(3)?.toFloatOrNull() ?: 320f).coerceAtLeast(1f)
+    val vbH = (vbMatch?.groupValues?.get(4)?.toFloatOrNull() ?: 170f).coerceAtLeast(1f)
+
+    // Aspect-ratio contain inside box (matches Preview & PDF object-fit: contain)
+    val scale = min(box.width() / vbW, box.height() / vbH)
+    val drawW = vbW * scale
+    val drawH = vbH * scale
+    val offsetX = box.left + (box.width() - drawW) / 2f
+    val offsetY = box.top + (box.height() - drawH) / 2f
+
+    val pathRegex = Regex("""<path\\b([^>]*)/?>""")
+    val dAttrRegex = Regex("""\\bd\\s*=\\s*["']([^"']+)["']""")
+    val strokeAttrRegex = Regex("""\\bstroke\\s*=\\s*["']([^"']+)["']""")
+    val widthAttrRegex = Regex("""\\bstroke-width\\s*=\\s*["']([0-9.]+)["']""")
+    val cmdRegex = Regex("""([ML])\\s*([0-9.-]+)[,\\s]+([0-9.-]+)""")
+
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeCap = Paint.Cap.ROUND
+      strokeJoin = Paint.Join.ROUND
+    }
+
+    for (tag in pathRegex.findAll(svgMarkup)) {
+      val attrs = tag.groupValues[1]
+      val d = dAttrRegex.find(attrs)?.groupValues?.get(1) ?: continue
+      val strokeHex = strokeAttrRegex.find(attrs)?.groupValues?.get(1) ?: "#111827"
+      val strokeW = widthAttrRegex.find(attrs)?.groupValues?.get(1)?.toFloatOrNull() ?: 3.2f
+
+      paint.color = try {
+        Color.parseColor(strokeHex)
+      } catch (_: Throwable) {
+        Color.BLACK
+      }
+      paint.strokeWidth = (strokeW * scale).coerceAtLeast(1.5f)
+
+      val path = Path()
+      var hasMove = false
+      for (cmd in cmdRegex.findAll(d)) {
+        val op = cmd.groupValues[1]
+        val px = cmd.groupValues[2].toFloatOrNull() ?: continue
+        val py = cmd.groupValues[3].toFloatOrNull() ?: continue
+        val sx = offsetX + (px - vbX) * scale
+        val sy = offsetY + (py - vbY) * scale
+        if (op == "M" || !hasMove) {
+          path.moveTo(sx, sy)
+          hasMove = true
+        } else {
+          path.lineTo(sx, sy)
+        }
+      }
+      if (hasMove) {
+        canvas.drawPath(path, paint)
+      }
+    }
   }
 
   @ReactMethod
@@ -107,7 +279,7 @@ class ImageTransformModule(
     promise: Promise
   ) {
     try {
-      var srcBmp = decodeOrientedBitmap(fileUri)
+      val srcBmp = decodeOrientedBitmap(fileUri)
       if (srcBmp == null) {
         promise.reject("ENOENT", "Source image could not be decoded")
         return
@@ -116,24 +288,53 @@ class ImageTransformModule(
       val w = srcBmp.width.toFloat()
       val h = srcBmp.height.toFloat()
 
-      val x0 = (tlX.coerceIn(0.0, 1.0) * w).toFloat()
-      val y0 = (tlY.coerceIn(0.0, 1.0) * h).toFloat()
-      val x1 = (trX.coerceIn(0.0, 1.0) * w).toFloat()
-      val y1 = (trY.coerceIn(0.0, 1.0) * h).toFloat()
-      val x2 = (brX.coerceIn(0.0, 1.0) * w).toFloat()
-      val y2 = (brY.coerceIn(0.0, 1.0) * h).toFloat()
-      val x3 = (blX.coerceIn(0.0, 1.0) * w).toFloat()
-      val y3 = (blY.coerceIn(0.0, 1.0) * h).toFloat()
+      val sx0 = (tlX.coerceIn(0.0, 1.0) * w).toFloat()
+      val sy0 = (tlY.coerceIn(0.0, 1.0) * h).toFloat()
+      val sx1 = (trX.coerceIn(0.0, 1.0) * w).toFloat()
+      val sy1 = (trY.coerceIn(0.0, 1.0) * h).toFloat()
+      val sx2 = (brX.coerceIn(0.0, 1.0) * w).toFloat()
+      val sy2 = (brY.coerceIn(0.0, 1.0) * h).toFloat()
+      val sx3 = (blX.coerceIn(0.0, 1.0) * w).toFloat()
+      val sy3 = (blY.coerceIn(0.0, 1.0) * h).toFloat()
 
-      val topW = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble())
-      val botW = hypot((x2 - x3).toDouble(), (y2 - y3).toDouble())
-      val leftH = hypot((x3 - x0).toDouble(), (y3 - y0).toDouble())
-      val rightH = hypot((x2 - x1).toDouble(), (y2 - y1).toDouble())
+      if (!isConvexClockwise(sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3) ||
+        quadPixelArea(sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3) < (w * h * 0.008f)
+      ) {
+        srcBmp.recycle()
+        promise.reject("INVALID_QUAD", "Selected corners must form a valid convex document area")
+        return
+      }
 
-      val outW = max(topW, botW).roundToInt().coerceIn(64, 2400)
-      val outH = max(leftH, rightH).roundToInt().coerceIn(64, 3200)
+      val topW = hypot((sx1 - sx0).toDouble(), (sy1 - sy0).toDouble())
+      val botW = hypot((sx2 - sx3).toDouble(), (sy2 - sy3).toDouble())
+      val leftH = hypot((sx3 - sx0).toDouble(), (sy3 - sy0).toDouble())
+      val rightH = hypot((sx2 - sx1).toDouble(), (sy2 - sy1).toDouble())
 
-      val srcPts = floatArrayOf(x0, y0, x1, y1, x2, y2, x3, y3)
+      // Single proportional scale factor preserves exact aspect ratio for landscape, portrait & panoramic crops
+      val rawW = max(topW, botW).coerceAtLeast(64.0)
+      val rawH = max(leftH, rightH).coerceAtLeast(64.0)
+      val maxOutDim = 4096.0
+      val downScale = if (max(rawW, rawH) > maxOutDim) maxOutDim / max(rawW, rawH) else 1.0
+      val outW = (rawW * downScale).roundToInt().coerceAtLeast(64)
+      val outH = (rawH * downScale).roundToInt().coerceAtLeast(64)
+
+      // Preview rotates the image by +tiltDegrees around its center beneath upright handles.
+      // Mapping screen-space corners inversely by -tiltDegrees yields the exact unrotated source
+      // coordinates in ONE crisp perspective pass with zero double-resampling or corner clipping.
+      val cx = w / 2f
+      val cy = h / 2f
+      val rad = Math.toRadians(-tiltDegrees.coerceIn(-15.0, 15.0))
+      val cosT = cos(rad).toFloat()
+      val sinT = sin(rad).toFloat()
+      fun unrotateX(sx: Float, sy: Float): Float = cx + (sx - cx) * cosT - (sy - cy) * sinT
+      fun unrotateY(sx: Float, sy: Float): Float = cy + (sx - cx) * sinT + (sy - cy) * cosT
+
+      val srcPts = floatArrayOf(
+        unrotateX(sx0, sy0), unrotateY(sx0, sy0),
+        unrotateX(sx1, sy1), unrotateY(sx1, sy1),
+        unrotateX(sx2, sy2), unrotateY(sx2, sy2),
+        unrotateX(sx3, sy3), unrotateY(sx3, sy3)
+      )
       val dstPts = floatArrayOf(
         0f, 0f,
         outW.toFloat(), 0f,
@@ -156,21 +357,8 @@ class ImageTransformModule(
       canvas.drawBitmap(srcBmp, polyMatrix, paint)
       srcBmp.recycle()
 
-      var finalBmp = warped
-      if (kotlin.math.abs(tiltDegrees) >= 0.25) {
-        val rotMatrix = Matrix().apply {
-          postRotate(tiltDegrees.toFloat(), warped.width / 2f, warped.height / 2f)
-        }
-        val tilted = Bitmap.createBitmap(warped.width, warped.height, Bitmap.Config.ARGB_8888)
-        val tCanvas = Canvas(tilted)
-        tCanvas.drawColor(Color.WHITE)
-        tCanvas.drawBitmap(warped, rotMatrix, paint)
-        warped.recycle()
-        finalBmp = tilted
-      }
-
-      val outUri = saveJpeg(finalBmp, "straightened")
-      finalBmp.recycle()
+      val outUri = saveBitmap(warped, File(reactCtx.filesDir, "scanned-docs"), "straightened", "jpeg", 96)
+      warped.recycle()
       promise.resolve(outUri)
     } catch (e: Throwable) {
       promise.reject("TRANSFORM_FAILED", e.message ?: "Failed to crop and straighten image", e)
@@ -212,7 +400,7 @@ class ImageTransformModule(
       canvas.drawBitmap(srcBmp, 0f, 0f, paint)
       srcBmp.recycle()
 
-      val outUri = saveJpeg(outBmp, "adjusted")
+      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "adjusted", "jpeg", 96)
       outBmp.recycle()
       promise.resolve(outUri)
     } catch (e: Throwable) {
@@ -221,13 +409,116 @@ class ImageTransformModule(
   }
 
   /**
+   * Authoritative offline page rasterizer used by ALL exports (JPG, PNG, PDF, Word, Folder).
+   * Permanently burns rotation, color filter, opaque black redaction, opaque whiteout,
+   * translucent highlight, and vector signatures directly into the exported bitmap pixels.
+   */
+  @ReactMethod
+  fun renderEditedPage(
+    fileUri: String,
+    rotationDegrees: Int,
+    filter: String,
+    annotationsJson: String,
+    maxWidth: Int,
+    format: String,
+    jpegQuality: Int,
+    promise: Promise
+  ) {
+    try {
+      var bmp = decodeOrientedBitmap(fileUri)
+      if (bmp == null) {
+        promise.reject("ENOENT", "Source image could not be decoded")
+        return
+      }
+
+      val rot = ((rotationDegrees % 360) + 360) % 360
+      if (rot != 0) {
+        val m = Matrix().apply { postRotate(rot.toFloat()) }
+        val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+        if (rotated !== bmp) bmp.recycle()
+        bmp = rotated
+      }
+
+      // Downscale proportionally ONLY when maxWidth > 0 and source is wider (never upscale)
+      if (maxWidth > 0 && bmp.width > maxWidth) {
+        val scale = maxWidth.toFloat() / bmp.width.toFloat()
+        val targetH = (bmp.height * scale).roundToInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(bmp, maxWidth, targetH, true)
+        if (scaled !== bmp) bmp.recycle()
+        bmp = scaled
+      }
+
+      val outW = bmp.width
+      val outH = bmp.height
+      val outBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(outBmp)
+      canvas.drawColor(Color.WHITE)
+
+      val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+      val filterCm = buildFilterColorMatrix(filter)
+      if (filterCm != null) {
+        imgPaint.colorFilter = ColorMatrixColorFilter(filterCm)
+      }
+      canvas.drawBitmap(bmp, 0f, 0f, imgPaint)
+      bmp.recycle()
+
+      if (annotationsJson.isNotBlank() && annotationsJson != "[]") {
+        val arr = JSONArray(annotationsJson)
+        val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val type = obj.optString("type")
+          val ax = obj.optDouble("x", 0.0).coerceIn(0.0, 1.0).toFloat()
+          val ay = obj.optDouble("y", 0.0).coerceIn(0.0, 1.0).toFloat()
+          val aw = obj.optDouble("width", 0.0).coerceIn(0.0, 1.0).toFloat()
+          val ah = obj.optDouble("height", 0.0).coerceIn(0.0, 1.0).toFloat()
+          val rect = RectF(
+            ax * outW,
+            ay * outH,
+            ((ax + aw).coerceAtMost(1f)) * outW,
+            ((ay + ah).coerceAtMost(1f)) * outH
+          )
+
+          when (type) {
+            "redact" -> {
+              boxPaint.color = Color.BLACK
+              canvas.drawRect(rect, boxPaint)
+            }
+            "whiteout" -> {
+              boxPaint.color = Color.WHITE
+              canvas.drawRect(rect, boxPaint)
+            }
+            "highlight" -> {
+              boxPaint.color = Color.argb(97, 250, 204, 21)
+              canvas.drawRect(rect, boxPaint)
+            }
+            "signature" -> {
+              val svg = obj.optString("svgMarkup", "")
+              if (svg.isNotBlank()) {
+                drawSignatureSvg(canvas, svg, rect)
+              }
+            }
+          }
+        }
+      }
+
+      val outUri = saveBitmap(outBmp, reactCtx.cacheDir, "rendered_page", format, jpegQuality)
+      outBmp.recycle()
+      promise.resolve(outUri)
+    } catch (e: Throwable) {
+      promise.reject("RENDER_FAILED", e.message ?: "Failed to render edited page", e)
+    }
+  }
+
+  /**
    * Fast offline document corner detector (Samsung/Adobe-style Auto-detect for Gallery photos).
-   * Samples border background color and finds the 4 extreme corners of the foreground page.
+   * Uses a 4-neighbor foreground filter to ignore isolated table specks and returns
+   * { detected: false } when no clear page borders exist (preserving manual user corners).
    */
   @ReactMethod
   fun detectDocumentCorners(fileUri: String, promise: Promise) {
     try {
-      val srcBmp = decodeOrientedBitmap(fileUri)
+      val srcBmp = decodeOrientedBitmap(fileUri, 1200)
       if (srcBmp == null) {
         promise.reject("DECODE_FAILED", "Could not read image file")
         return
@@ -265,34 +556,48 @@ class ImageTransformModule(
       val meanG = (bgG / bgCount.coerceAtLeast(1)).toInt()
       val meanB = (bgB / bgCount.coerceAtLeast(1)).toInt()
 
-      // Find extreme corners of pixels significantly distinct from border background
-      var bestTl = Double.MAX_VALUE
-      var bestTr = -Double.MAX_VALUE
-      var bestBr = -Double.MAX_VALUE
-      var bestBl = Double.MAX_VALUE
-      var tlX = w * 0.04; var tlY = h * 0.04
-      var trX = w * 0.96; var trY = h * 0.04
-      var brX = w * 0.96; var brY = h * 0.96
-      var blX = w * 0.04; var blY = h * 0.96
-      var fgCount = 0
-
-      val threshold = 48
+      val threshold = 96
+      val fgMask = BooleanArray(w * h)
       for (y in border until (h - border)) {
         val rowOff = y * w
         for (x in border until (w - border)) {
           val c = pixels[rowOff + x]
-          val dr = kotlin.math.abs(Color.red(c) - meanR)
-          val dg = kotlin.math.abs(Color.green(c) - meanG)
-          val db = kotlin.math.abs(Color.blue(c) - meanB)
-          if (dr + dg + db > threshold * 2) {
-            fgCount++
-            val s1 = (x + y).toDouble()
-            val s2 = (x - y).toDouble()
-            if (s1 < bestTl) { bestTl = s1; tlX = x.toDouble(); tlY = y.toDouble() }
-            if (s2 > bestTr) { bestTr = s2; trX = x.toDouble(); trY = y.toDouble() }
-            if (s1 > bestBr) { bestBr = s1; brX = x.toDouble(); brY = y.toDouble() }
-            if (s2 < bestBl) { bestBl = s2; blX = x.toDouble(); blY = y.toDouble() }
+          val diff = abs(Color.red(c) - meanR) + abs(Color.green(c) - meanG) + abs(Color.blue(c) - meanB)
+          if (diff > threshold) {
+            fgMask[rowOff + x] = true
           }
+        }
+      }
+
+      // Find extreme corners of noise-filtered foreground pixels (>= 2 orthogonal neighbors)
+      var bestTl = Double.MAX_VALUE
+      var bestTr = -Double.MAX_VALUE
+      var bestBr = -Double.MAX_VALUE
+      var bestBl = Double.MAX_VALUE
+      var tlX = 0.0; var tlY = 0.0
+      var trX = 0.0; var trY = 0.0
+      var brX = 0.0; var brY = 0.0
+      var blX = 0.0; var blY = 0.0
+      var fgCount = 0
+
+      for (y in (border + 1) until (h - border - 1)) {
+        val rowOff = y * w
+        for (x in (border + 1) until (w - border - 1)) {
+          if (!fgMask[rowOff + x]) continue
+          var neighbors = 0
+          if (fgMask[rowOff + x - 1]) neighbors++
+          if (fgMask[rowOff + x + 1]) neighbors++
+          if (fgMask[rowOff - w + x]) neighbors++
+          if (fgMask[rowOff + w + x]) neighbors++
+          if (neighbors < 2) continue
+
+          fgCount++
+          val s1 = (x + y).toDouble()
+          val s2 = (x - y).toDouble()
+          if (s1 < bestTl) { bestTl = s1; tlX = x.toDouble(); tlY = y.toDouble() }
+          if (s2 > bestTr) { bestTr = s2; trX = x.toDouble(); trY = y.toDouble() }
+          if (s1 > bestBr) { bestBr = s1; brX = x.toDouble(); brY = y.toDouble() }
+          if (s2 < bestBl) { bestBl = s2; blX = x.toDouble(); blY = y.toDouble() }
         }
       }
 
@@ -300,12 +605,19 @@ class ImageTransformModule(
       val coverage = fgCount.toDouble() / (w * h).toDouble()
       val validQuad =
         coverage in 0.12..0.94 &&
+        isConvexClockwise(
+          tlX.toFloat(), tlY.toFloat(),
+          trX.toFloat(), trY.toFloat(),
+          brX.toFloat(), brY.toFloat(),
+          blX.toFloat(), blY.toFloat()
+        ) &&
         trX - tlX > w * 0.25 &&
         brX - blX > w * 0.25 &&
         blY - tlY > h * 0.25 &&
         brY - trY > h * 0.25
 
       if (validQuad) {
+        res.putBoolean("detected", true)
         res.putDouble("tlX", (tlX / w).coerceIn(0.0, 0.9))
         res.putDouble("tlY", (tlY / h).coerceIn(0.0, 0.9))
         res.putDouble("trX", (trX / w).coerceIn(0.1, 1.0))
@@ -315,10 +627,7 @@ class ImageTransformModule(
         res.putDouble("blX", (blX / w).coerceIn(0.0, 0.9))
         res.putDouble("blY", (blY / h).coerceIn(0.1, 1.0))
       } else {
-        res.putDouble("tlX", 0.04); res.putDouble("tlY", 0.04)
-        res.putDouble("trX", 0.96); res.putDouble("trY", 0.04)
-        res.putDouble("brX", 0.96); res.putDouble("brY", 0.96)
-        res.putDouble("blX", 0.04); res.putDouble("blY", 0.96)
+        res.putBoolean("detected", false)
       }
       promise.resolve(res)
     } catch (e: Throwable) {

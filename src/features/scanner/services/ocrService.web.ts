@@ -1,4 +1,5 @@
 import type { ScannedPage } from '../types';
+import { hasSensitiveMarkup } from '../utils/imageGeometry';
 
 export type OcrProgressCallback = (percent: number, status: string) => void;
 
@@ -29,9 +30,15 @@ export async function extractTextFromPages(
         Math.round((i / pages.length) * 100),
         `Reading page ${i + 1} of ${pages.length}...`,
       );
+      let ocrSourceUri = pages[i].uri;
+      if (hasSensitiveMarkup(pages[i].annotations)) {
+        const { renderPageForExport } = require('./pageRenderService') as typeof import('./pageRenderService');
+        const sanitized = await renderPageForExport(pages[i], { format: 'jpeg', quality: 'high' });
+        ocrSourceUri = sanitized.uri;
+      }
       const {
         data: { text },
-      } = await worker.recognize(pages[i].uri);
+      } = await worker.recognize(ocrSourceUri);
       const cleaned = text.trim();
       if (cleaned) {
         sections.push(pages.length > 1 ? `--- Page ${i + 1} ---\n${cleaned}` : cleaned);

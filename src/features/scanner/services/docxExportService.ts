@@ -1,10 +1,10 @@
 import { Document, HeadingLevel, ImageRun, Packer, Paragraph, TextRun } from 'docx';
 import { File, Paths } from 'expo-file-system';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 
-import type { ScannedDocument } from '../types';
+import type { ScannedDocument, ScannedPage } from '../types';
+import { documentHasSensitiveMarkup, renderPageForExport } from './pageRenderService';
 
 function sanitizeDocxFilename(title: string): string {
   const clean = title
@@ -38,35 +38,33 @@ function bytesToBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64');
 }
 
-async function readPageImageBytes(uri: string): Promise<Uint8Array | null> {
-  try {
-    if (Platform.OS === 'web') {
-      if (uri.startsWith('data:')) {
-        return base64ToUint8Array(uri);
-      }
-      const res = await fetch(uri);
-      const buf = await res.arrayBuffer();
-      return new Uint8Array(buf);
-    }
-    const manipulated = await manipulateAsync(
-      uri,
-      [{ resize: { width: 1200 } }],
-      { compress: 0.72, format: SaveFormat.JPEG, base64: true },
-    );
-    if (manipulated.base64) {
-      return base64ToUint8Array(manipulated.base64);
-    }
-    const f = new File(manipulated.uri);
-    const b64 = await f.base64();
-    return base64ToUint8Array(b64);
-  } catch {
-    return null;
+async function readSanitizedPageImageBytes(page: ScannedPage): Promise<Uint8Array | null> {
+  const rendered = await renderPageForExport(page, {
+    format: 'jpeg',
+    quality: 'medium',
+    maxWidthOverride: 1400,
+    includeBase64: true,
+  });
+  if (rendered.base64) {
+    return base64ToUint8Array(rendered.base64);
   }
+  if (rendered.uri.startsWith('data:')) {
+    return base64ToUint8Array(rendered.uri);
+  }
+  if (Platform.OS === 'web') {
+    const res = await fetch(rendered.uri);
+    const buf = await res.arrayBuffer();
+    return new Uint8Array(buf);
+  }
+  const f = new File(rendered.uri);
+  const b64 = await f.base64();
+  return base64ToUint8Array(b64);
 }
 
 /**
  * Generates a genuine Word (.docx) file containing the document title,
- * extracted OCR text paragraphs, and embedded scanned page images.
+ * sanitized page images (with redactions/whiteout/signatures/filters burned into pixels),
+ * and extracted OCR text (omitted when pages contain redactions/whiteout to prevent leakage).
  */
 export async function buildDocxBytes(doc: ScannedDocument): Promise<Uint8Array> {
   const children: Paragraph[] = [
@@ -77,7 +75,9 @@ export async function buildDocxBytes(doc: ScannedDocument): Promise<Uint8Array> 
     }),
   ];
 
-  if (doc.ocrText && doc.ocrText.trim()) {
+  // Omit stored OCR text if any page has redaction/whiteout so hidden numbers cannot leak into Word
+  const omitOcr = documentHasSensitiveMarkup(doc);
+  if (!omitOcr && doc.ocrText && doc.ocrText.trim()) {
     const lines = doc.ocrText.trim().split(/\r?\n/);
     for (const line of lines) {
       children.push(
@@ -90,7 +90,7 @@ export async function buildDocxBytes(doc: ScannedDocument): Promise<Uint8Array> 
   }
 
   for (let i = 0; i < doc.pages.length; i++) {
-    const imgBytes = await readPageImageBytes(doc.pages[i].uri);
+    const imgBytes = await readSanitizedPageImageBytes(doc.pages[i]);
     if (imgBytes) {
       children.push(
         new Paragraph({
@@ -139,7 +139,7 @@ export async function exportDocumentAsDocx(doc: ScannedDocument): Promise<void> 
     outFile.delete();
   }
   outFile.create({ overwrite: true });
-  outFile.write(bytes);
+  await outFile.write(bytes);
 
   const canShare = await Sharing.isAvailableAsync();
   if (!canShare) {
