@@ -7,7 +7,7 @@
   <meta name="description" content="Pin a location, sign a scan, search your screenshots and reopen PDFs where you left off. Watch the Daily Utility demo in English or Tamil." />
   <meta property="og:title" content="Daily Utility — Find your places, scans, screenshots and PDFs" />
   <meta property="og:description" content="Search saved items, scan and sign documents, and pick up reading where you left off." />
-  <meta property="og:image" content="https://svkarthi.github.io/daily-utility/daily-utility-trip.jpg?v=2" />
+  <meta property="og:image" content="https://svkarthi.github.io/daily-utility/daily-utility-trip.jpg?v=3" />
   <meta property="og:type" content="website" />
   <meta name="theme-color" content="#3B0764" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -50,6 +50,7 @@
     .animate-scan { animation: scanLine 2.4s ease-in-out infinite; }
     .animate-ring { animation: pulseRing 2.2s ease-in-out infinite; }
     #main-reel { width: min(100%, 360px, 45vh); max-width: 360px; aspect-ratio: 9/16; border-radius: 1rem; background: #1d1138; }
+    :lang(ta) [data-ta] { line-height: 1.6; letter-spacing: normal; }
     #main-reel::cue { font-size: 65%; }
     .reel-ch[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--primary); }
     @media (prefers-reduced-motion: reduce) {
@@ -83,7 +84,7 @@
           <button id="lang-ta" onclick="setLang('ta')" class="px-2.5 py-1 rounded-md font-semibold transition">தமிழ்</button>
         </div>
 
-        <a href="https://play.google.com/store/apps/details?id=com.svkarthi.dailyutility" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">Get it on Google Play</a>
+        <a href="https://play.google.com/store/apps/details?id=com.svkarthi.dailyutility" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition" data-ta="Google Play இல் பெறுங்கள்">Get it on Google Play</a>
       </div>
     </header>
 
@@ -93,17 +94,17 @@
         <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           <!-- Single 9:16 Video Player -->
           <div class="md:col-span-5 flex flex-col items-center">
-            <video id="main-reel" controls autoplay muted loop playsinline preload="auto" poster="daily-utility-trip.jpg?v=2" aria-label="Daily Utility on Android — one trip to Chennai in 60 seconds" class="w-full max-w-[300px] rounded-2xl shadow-lg border border-[var(--border)]" style="aspect-ratio:9/16">
-              <source src="daily-utility-trip.mp4?v=2" type="video/mp4">
-              <track kind="captions" src="daily-utility-trip.vtt?v=2" srclang="en" label="English">
-              <a href="daily-utility-trip.mp4?v=2">Download promo video</a>
+            <video id="main-reel" controls autoplay muted loop playsinline preload="auto" poster="daily-utility-trip.jpg?v=3" aria-label="Daily Utility on Android — one trip to Chennai in 60 seconds" class="w-full max-w-[300px] rounded-2xl shadow-lg border border-[var(--border)]" style="aspect-ratio:9/16">
+              <source src="daily-utility-trip.mp4?v=3" type="video/mp4">
+              <track kind="captions" src="daily-utility-trip.vtt?v=3" srclang="en" label="English">
+              <a href="daily-utility-trip.mp4?v=3" data-ta="வீடியோவை டவுன்லோட் பண்ணுங்க">Download promo video</a>
             </video>
           </div>
 
           <!-- Title, Live Chapters & Actions -->
           <div class="md:col-span-7 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--primary)]/15 text-[var(--primary)]">Android · 60-second story</span>
+              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--primary)]/15 text-[var(--primary)]" data-ta="Android · 60 விநாடிக் கதை">Android · 60-second story</span>
               <button id="btn-sound" onclick="toggleMainSound()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition">
                 <span id="sound-icon">🔇</span>
                 <span id="sound-label">Unmute</span>
@@ -111,67 +112,67 @@
             </div>
 
             <div>
-              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">One trip. Four tools.</h1>
-              <p class="text-sm sm:text-base text-[var(--muted-foreground)] mt-1.5">Follow a trip to Chennai in this animated demo. Find the hotel gate, scan the bill, pull up a booking code and sign the travel claim.</p>
+              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight" data-ta="ஒரு பயணம். நாலு டூல்ஸ்.">One trip. Four tools.</h1>
+              <p class="text-sm sm:text-base text-[var(--muted-foreground)] mt-1.5" data-ta="சென்னைக்குப் போறீங்களா? ஹோட்டல் கேட்டைத் தேடுறதுல இருந்து பில்லை ஸ்கேன் பண்ணி, ஃபார்ம்ல கையெழுத்து போடுற வரைக்கும் Daily Utility எப்படி உதவுதுன்னு பாருங்க.">Follow a trip to Chennai in this animated demo. Find the hotel gate, scan the bill, pull up a booking code and sign the travel claim.</p>
             </div>
 
             <!-- Clickable Live Chapters -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button type="button" data-ch="4" onclick="jumpToChapter(4)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">Home search</span>
+                  <span class="font-bold text-sm" data-ta="முகப்புத் தேடல்">Home search</span>
                   <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:04</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Find all four items with one search</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5" data-ta="ஒரே தடவை தேடினா நாலுமே கிடைக்கும்">Find all four items with one search</div>
               </button>
               <button type="button" data-ch="10" onclick="jumpToChapter(10)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">Saved Places</span>
+                  <span class="font-bold text-sm" data-ta="சேமித்த இடங்கள்">Saved Places</span>
                   <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:10</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Pin Gate 2 and add a landmark photo</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5" data-ta="கேட் நம்பர் 2-ஐ பின் பண்ணி போட்டோவும் சேர்க்கலாம்">Pin Gate 2 and add a landmark photo</div>
               </button>
               <button type="button" data-ch="19" onclick="jumpToChapter(19)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">Doc Scanner</span>
+                  <span class="font-bold text-sm" data-ta="ஆவண ஸ்கேனர்">Doc Scanner</span>
                   <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:19</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Scan, redact and export the hotel bill</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5" data-ta="பில்லை ஸ்கேன் பண்ணி, வேண்டாததை மறைக்கலாம்">Scan, redact and export the hotel bill</div>
               </button>
               <button type="button" data-ch="29" onclick="jumpToChapter(29)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">Snap Vault</span>
+                  <span class="font-bold text-sm" data-ta="ஸ்னாப் வால்ட்">Snap Vault</span>
                   <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:29</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Find text in a screenshot and share a note</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5" data-ta="ஸ்கிரீன்ஷாட்ல தேடி, குறிப்பு சேர்த்து ஷேர் பண்ணலாம்">Find text in a screenshot and share a note</div>
               </button>
               <button type="button" data-ch="37" onclick="jumpToChapter(37)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">PDF Reader</span>
+                  <span class="font-bold text-sm" data-ta="PDF ரீடர்">PDF Reader</span>
                   <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:37</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Resume, highlight, zoom and sign</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5" data-ta="விட்ட இடத்துல இருந்து படிக்கலாம், ஜூம் பண்ணலாம், கையெழுத்தும் போடலாம்">Resume, highlight, zoom and sign</div>
               </button>
               <button type="button" data-ch="49" onclick="jumpToChapter(49)" class="reel-ch text-left p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] transition hover:opacity-90">
                 <div class="flex items-center justify-between">
-                  <span class="font-bold text-sm">Lock &amp; backup</span>
+                  <span class="font-bold text-sm" data-ta="லாக் & பேக்கப்">Lock &amp; backup</span>
                   <span class="text-[11px] font-mono text-[var(--muted-foreground)]">0:49</span>
                 </div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Lock the app and restore selected files</div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-0.5" data-ta="ஆப்பை லாக் பண்ணலாம், ஃபைல்களை மீட்டுக்கலாம்">Lock the app and restore selected files</div>
               </button>
             </div>
 
             <!-- Downloads & Switch to Interactive Demo -->
             <div class="flex flex-wrap items-center gap-2.5 pt-1">
-              <a href="daily-utility-trip.mp4?v=2" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition">⬇ Download promo (1:00)</a>
-              <button type="button" onclick="setMode('demo')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition">📱 Interactive Slides</button>
+              <a href="daily-utility-trip.mp4?v=3" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition" data-ta="⬇ தமிழ் வீடியோவை டவுன்லோட் பண்ணுங்க (1:00)">⬇ Download promo (1:00)</a>
+              <button type="button" onclick="setMode('demo')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition" data-ta="📱 செயலி டெமோ">📱 Interactive Slides</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
-              <a href="daily-utility-complete-promo.mp4" class="text-[var(--primary)] font-semibold hover:underline">Original walkthrough (1:32)</a>
-              <span>Episodes</span>
-              <a href="tutorials/saved-places.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Places</a>·
-              <a href="tutorials/doc-scanner.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Scanner</a>·
-              <a href="tutorials/snap-vault.mp4" download class="text-[var(--primary)] font-semibold hover:underline">Snaps</a>·
+              <a href="daily-utility-complete-promo.mp4" class="text-[var(--primary)] font-semibold hover:underline" data-ta="முழு விளக்கம் (ஆங்கிலம், 1:32)">Original walkthrough (1:32)</a>
+              <span data-ta="ஆங்கிலக் காணொளிகள்">Episodes</span>
+              <a href="tutorials/saved-places.mp4" download class="text-[var(--primary)] font-semibold hover:underline" data-ta="இடங்கள்">Places</a>·
+              <a href="tutorials/doc-scanner.mp4" download class="text-[var(--primary)] font-semibold hover:underline" data-ta="ஸ்கேனர்">Scanner</a>·
+              <a href="tutorials/snap-vault.mp4" download class="text-[var(--primary)] font-semibold hover:underline" data-ta="படங்கள்">Snaps</a>·
               <a href="tutorials/pdf-reader.mp4" download class="text-[var(--primary)] font-semibold hover:underline">PDF</a>
             </div>
           </div>
@@ -215,6 +216,8 @@
   <script>
     // Unified Promo Video <-> Interactive App Demo switcher
     let activeMode = 'video';
+    let lang = 'en';
+    let pendingSeek = null;
     const mainReel = document.getElementById('main-reel');
     const reelChapters = Array.from(document.querySelectorAll('.reel-ch'));
 
@@ -251,7 +254,9 @@
       const label = document.getElementById('sound-label');
       const muted = mainReel ? mainReel.muted : true;
       if (icon) icon.textContent = muted ? '🔇' : '🔊';
-      if (label) label.textContent = muted ? 'Unmute' : 'Mute';
+      if (label) label.textContent = lang === 'ta'
+        ? (muted ? 'ஒலியை இயக்கு' : 'ஒலியை நிறுத்து')
+        : (muted ? 'Unmute' : 'Mute');
     }
 
     function toggleMainSound() {
@@ -282,6 +287,7 @@
     }
 
     function jumpToChapter(sec) {
+      if (pendingSeek !== null) pendingSeek = sec;
       if (!mainReel) return;
       const seekAndPlay = () => {
         try { mainReel.currentTime = sec; } catch (_) {}
@@ -307,7 +313,6 @@
 
     let currentIndex = 0;
     let isPlaying = false;
-    let lang = 'en';
     let pdfDemoTheme = 'light';
     let progress = 0;
     const SLIDE_DURATION_MS = 10500;
@@ -753,9 +758,54 @@
       isPlaying = !isPlaying;
       render();
     }
+    const promoLabels = Array.from(document.querySelectorAll('[data-ta]'), el => [el, el.textContent]);
+    const englishTitle = document.title;
+    const englishVideoLabel = mainReel.getAttribute('aria-label');
+    const source = mainReel.querySelector('source');
+    const englishSrc = source.getAttribute('src');
+
     function setLang(l) {
+      const tamil = l === 'ta';
+      const changed = l !== lang;
       lang = l;
       document.documentElement.lang = l;
+      document.title = tamil ? 'Daily Utility — ஒரு பயணம். நாலு டூல்ஸ்.' : englishTitle;
+      for (const [el, english] of promoLabels) el.textContent = tamil ? el.dataset.ta : english;
+      for (const code of ['en', 'ta']) {
+        document.getElementById('lang-' + code).setAttribute('aria-pressed', String(code === l));
+      }
+      if (changed) {
+        const url = new URL(location.href);
+        if (tamil) url.searchParams.set('lang', 'ta');
+        else url.searchParams.delete('lang');
+        if (url.protocol.startsWith('http')) history.replaceState(null, '', url);
+
+        const src = tamil ? 'daily-utility-trip-ta.mp4?v=2' : englishSrc;
+        const resume = !mainReel.paused && activeMode === 'video';
+        const rate = mainReel.playbackRate;
+        const captions = mainReel.querySelector('track');
+        const showCaptions = captions.track.mode === 'showing';
+        pendingSeek = pendingSeek ?? mainReel.currentTime;
+        mainReel.autoplay = false;
+        mainReel.pause();
+        mainReel.poster = src.replace('.mp4', '.jpg');
+        mainReel.setAttribute('aria-label', tamil ? 'Daily Utility — சென்னைப் பயணம்' : englishVideoLabel);
+        source.src = src;
+        captions.srclang = l;
+        captions.label = tamil ? 'தமிழ்' : 'English';
+        captions.src = src.replace('.mp4', '.vtt');
+        document.querySelectorAll('#panel-video a[href*="daily-utility-trip"]').forEach(link => link.href = src);
+        mainReel.onloadedmetadata = () => {
+          mainReel.onloadedmetadata = null;
+          mainReel.currentTime = pendingSeek;
+          pendingSeek = null;
+          mainReel.playbackRate = rate;
+          captions.track.mode = showCaptions ? 'showing' : 'disabled';
+        };
+        mainReel.load();
+        if (resume) mainReel.play().catch(() => {});
+      }
+      updateMainSoundBtn();
       render();
     }
     function setPdfTheme(t) {
@@ -795,7 +845,7 @@
       }
     }, TICK_MS);
 
-    render();
+    setLang(new URLSearchParams(location.search).get('lang') === 'ta' ? 'ta' : 'en');
   </script>
 </body>
 </html>
