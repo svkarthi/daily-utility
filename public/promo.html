@@ -94,10 +94,10 @@
         <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           <!-- Single 9:16 Video Player -->
           <div class="md:col-span-5 flex flex-col items-center">
-            <video id="main-reel" controls autoplay muted loop playsinline preload="auto" poster="daily-utility-trip.jpg?v=3" aria-label="Daily Utility on Android — one trip to Chennai in 60 seconds" class="w-full max-w-[300px] rounded-2xl shadow-lg border border-[var(--border)]" style="aspect-ratio:9/16">
-              <source src="daily-utility-trip.mp4?v=3" type="video/mp4">
-              <track kind="captions" src="daily-utility-trip.vtt?v=3" srclang="en" label="English">
-              <a href="daily-utility-trip.mp4?v=3" data-ta="வீடியோவை டவுன்லோட் பண்ணுங்க">Download promo video</a>
+            <video id="main-reel" controls loop playsinline preload="auto" poster="daily-utility-trip.jpg?v=3" aria-label="Daily Utility on Android — one trip to Chennai in 60 seconds" class="w-full max-w-[300px] rounded-2xl shadow-lg border border-[var(--border)]" style="aspect-ratio:9/16">
+              <source src="daily-utility-trip.mp4?v=4" type="video/mp4">
+              <track kind="captions" src="daily-utility-trip.vtt?v=4" srclang="en" label="English">
+              <a href="daily-utility-trip.mp4?v=4" data-ta="வீடியோவை டவுன்லோட் பண்ணுங்க">Download promo video</a>
             </video>
           </div>
 
@@ -106,8 +106,8 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--primary)]/15 text-[var(--primary)]" data-ta="Android · 60 விநாடிக் கதை">Android · 60-second story</span>
               <button id="btn-sound" onclick="toggleMainSound()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition">
-                <span id="sound-icon">🔇</span>
-                <span id="sound-label">Unmute</span>
+                <span id="sound-icon">🔊</span>
+                <span id="sound-label">Mute</span>
               </button>
             </div>
 
@@ -164,7 +164,7 @@
 
             <!-- Downloads & Switch to Interactive Demo -->
             <div class="flex flex-wrap items-center gap-2.5 pt-1">
-              <a href="daily-utility-trip.mp4?v=3" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition" data-ta="⬇ தமிழ் வீடியோவை டவுன்லோட் பண்ணுங்க (1:00)">⬇ Download promo (1:00)</a>
+              <a href="daily-utility-trip.mp4?v=4" download class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shadow-sm hover:opacity-90 transition" data-ta="⬇ தமிழ் வீடியோவை டவுன்லோட் பண்ணுங்க (1:00)">⬇ Download promo (1:00)</a>
               <button type="button" onclick="setMode('demo')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85 transition" data-ta="📱 செயலி டெமோ">📱 Interactive Slides</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
@@ -252,7 +252,12 @@
     function updateMainSoundBtn() {
       const icon = document.getElementById('sound-icon');
       const label = document.getElementById('sound-label');
-      const muted = mainReel ? mainReel.muted : true;
+      if (mainReel.paused && !mainReel.muted) {
+        icon.textContent = '▶';
+        label.textContent = lang === 'ta' ? 'ஒலியுடன் பார்க்க' : 'Play with sound';
+        return;
+      }
+      const muted = mainReel.muted;
       if (icon) icon.textContent = muted ? '🔇' : '🔊';
       if (label) label.textContent = lang === 'ta'
         ? (muted ? 'ஒலியை இயக்கு' : 'ஒலியை நிறுத்து')
@@ -261,7 +266,7 @@
 
     function toggleMainSound() {
       if (!mainReel) return;
-      mainReel.muted = !mainReel.muted;
+      mainReel.muted = !mainReel.paused && !mainReel.muted;
       updateMainSoundBtn();
       if (mainReel.paused) {
         const p = mainReel.play();
@@ -306,9 +311,8 @@
     if (mainReel) {
       mainReel.addEventListener('timeupdate', () => highlightReelChapter(mainReel.currentTime));
       mainReel.addEventListener('volumechange', updateMainSoundBtn);
-      mainReel.muted = true;
-      const p = mainReel.play();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
+      mainReel.addEventListener('play', updateMainSoundBtn);
+      mainReel.addEventListener('pause', updateMainSoundBtn);
     }
 
     let currentIndex = 0;
@@ -786,7 +790,6 @@
         const captions = mainReel.querySelector('track');
         const showCaptions = captions.track.mode === 'showing';
         pendingSeek = pendingSeek ?? mainReel.currentTime;
-        mainReel.autoplay = false;
         mainReel.pause();
         mainReel.poster = src.replace('.mp4', '.jpg');
         mainReel.setAttribute('aria-label', tamil ? 'Daily Utility — சென்னைப் பயணம்' : englishVideoLabel);
@@ -846,6 +849,8 @@
     }, TICK_MS);
 
     setLang(new URLSearchParams(location.search).get('lang') === 'ta' ? 'ta' : 'en');
+    // If audible autoplay is blocked, wait at the beginning for a user gesture.
+    mainReel.play().catch(updateMainSoundBtn);
   </script>
 </body>
 </html>
