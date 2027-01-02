@@ -18,7 +18,7 @@ import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { AppButton, AppText, Chip } from '@core/components/ui';
 import { radius, spacing, useTheme } from '@core/theme';
 import type { PageAnnotation, ScannedPage, ShapeKind } from '../types';
-import { computeContainedRect } from '../utils/imageGeometry';
+import { computeContainedRect, getShapeLineRotation } from '../utils/imageGeometry';
 import InkStampExtractorModal from './InkStampExtractorModal';
 import PagePreviewImage, { SignatureOverlay } from './PagePreviewImage';
 import SignaturePadModal from './SignaturePadModal';
@@ -714,12 +714,27 @@ export default function PageMarkupModal({
 
   const handleDuplicateSelected = () => {
     if (!selectedAnn) return;
-    const copy: PageAnnotation = {
-      ...selectedAnn,
-      id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      x: clamp01(Math.min(1 - selectedAnn.width, selectedAnn.x + 0.04)),
-      y: clamp01(Math.min(1 - selectedAnn.height, selectedAnn.y + 0.04)),
-    };
+    const nextX = clamp01(Math.min(1 - selectedAnn.width, selectedAnn.x + 0.04));
+    const nextY = clamp01(Math.min(1 - selectedAnn.height, selectedAnn.y + 0.04));
+    const nextId = `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const copy: PageAnnotation =
+      selectedAnn.type === 'path'
+        ? {
+            ...selectedAnn,
+            id: nextId,
+            x: nextX,
+            y: nextY,
+            points: selectedAnn.points.map(([px, py]): [number, number] => [
+              clamp01(px + (nextX - selectedAnn.x)),
+              clamp01(py + (nextY - selectedAnn.y)),
+            ]),
+          }
+        : {
+            ...selectedAnn,
+            id: nextId,
+            x: nextX,
+            y: nextY,
+          };
     commitAnnotations((prev) => [...prev, copy]);
     setSelectedId(copy.id);
   };
@@ -815,8 +830,12 @@ export default function PageMarkupModal({
         {/* Selected Object Transform Inspector */}
         {tool === 'select' && selectedAnn ? (
           <View style={[styles.inspectorRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Chip label="− Size" onPress={() => handleScaleSelected(-0.05)} active={false} />
-            <Chip label="+ Size" onPress={() => handleScaleSelected(0.05)} active={false} />
+            {selectedAnn.type !== 'path' ? (
+              <>
+                <Chip label="− Size" onPress={() => handleScaleSelected(-0.05)} active={false} />
+                <Chip label="+ Size" onPress={() => handleScaleSelected(0.05)} active={false} />
+              </>
+            ) : null}
             <Chip label="Front" onPress={() => handleReorderSelected('front')} active={false} />
             <Chip label="Back" onPress={() => handleReorderSelected('back')} active={false} />
             <Chip label="Copy" icon="content-copy" onPress={handleDuplicateSelected} active={false} />
@@ -1040,27 +1059,102 @@ export default function PageMarkupModal({
                         selOutline,
                       ]}
                     >
-                      <Text numberOfLines={1} style={[styles.textAnnLabel, { color: ann.color }]}>
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.4}
+                        style={[
+                          styles.textAnnLabel,
+                          {
+                            color: ann.color,
+                            fontSize: Math.max(12, Math.round(ann.height * imgRect.height * 0.58)),
+                          },
+                        ]}
+                      >
                         {ann.text}
                       </Text>
                     </View>
                   );
                 }
                 if (ann.type === 'shape') {
+                  const strokePx = Math.max(2, ann.strokeWidth * Math.min(imgRect.width, imgRect.height));
+                  const lineDir = getShapeLineRotation(ann);
+                  const lineCoords =
+                    lineDir === 90
+                      ? { x1: 4, y1: 4, x2: 96, y2: 96 }
+                      : lineDir === 180
+                        ? { x1: 96, y1: 4, x2: 4, y2: 96 }
+                        : lineDir === 270
+                          ? { x1: 96, y1: 96, x2: 4, y2: 4 }
+                          : { x1: 4, y1: 96, x2: 96, y2: 4 };
+                  const arrowCoords =
+                    lineDir === 90
+                      ? { x1: 6, y1: 6, x2: 94, y2: 94 }
+                      : lineDir === 180
+                        ? { x1: 94, y1: 6, x2: 6, y2: 94 }
+                        : lineDir === 270
+                          ? { x1: 94, y1: 94, x2: 6, y2: 6 }
+                          : { x1: 6, y1: 94, x2: 94, y2: 6 };
+                  const arrowHead =
+                    lineDir === 90
+                      ? 'M 68 94 L 94 94 L 94 68'
+                      : lineDir === 180
+                        ? 'M 32 94 L 6 94 L 6 68'
+                        : lineDir === 270
+                          ? 'M 32 6 L 6 6 L 6 32'
+                          : 'M 68 6 L 94 6 L 94 32';
                   return (
                     <View key={ann.id} style={[boxStyle, selOutline]}>
                       <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
                         {ann.shape === 'ellipse' ? (
-                          <Ellipse cx="50" cy="50" rx="46" ry="46" stroke={ann.color} strokeWidth="6" fill="none" />
+                          <Ellipse
+                            cx="50"
+                            cy="50"
+                            rx="46"
+                            ry="46"
+                            stroke={ann.color}
+                            strokeWidth={strokePx}
+                            vectorEffect="non-scaling-stroke"
+                            fill="none"
+                          />
                         ) : ann.shape === 'line' ? (
-                          <Line x1="4" y1="96" x2="96" y2="4" stroke={ann.color} strokeWidth="6" strokeLinecap="round" />
+                          <Line
+                            {...lineCoords}
+                            stroke={ann.color}
+                            strokeWidth={strokePx}
+                            vectorEffect="non-scaling-stroke"
+                            strokeLinecap="round"
+                          />
                         ) : ann.shape === 'arrow' ? (
                           <>
-                            <Line x1="6" y1="94" x2="94" y2="6" stroke={ann.color} strokeWidth="6" strokeLinecap="round" />
-                            <Path d="M 70 6 L 94 6 L 94 30" stroke={ann.color} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                            <Line
+                              {...arrowCoords}
+                              stroke={ann.color}
+                              strokeWidth={strokePx}
+                              vectorEffect="non-scaling-stroke"
+                              strokeLinecap="round"
+                            />
+                            <Path
+                              d={arrowHead}
+                              stroke={ann.color}
+                              strokeWidth={strokePx}
+                              vectorEffect="non-scaling-stroke"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              fill="none"
+                            />
                           </>
                         ) : (
-                          <Rect x="4" y="4" width="92" height="92" stroke={ann.color} strokeWidth="6" fill="none" />
+                          <Rect
+                            x="4"
+                            y="4"
+                            width="92"
+                            height="92"
+                            stroke={ann.color}
+                            strokeWidth={strokePx}
+                            vectorEffect="non-scaling-stroke"
+                            fill="none"
+                          />
                         )}
                       </Svg>
                     </View>
@@ -1076,7 +1170,8 @@ export default function PageMarkupModal({
                         <Path
                           d={d}
                           stroke={ann.color}
-                          strokeWidth={Math.max(4, ann.strokeWidth * 1000)}
+                          strokeWidth={Math.max(2, ann.strokeWidth * Math.min(imgRect.width, imgRect.height))}
+                          vectorEffect="non-scaling-stroke"
                           strokeLinecap="round"
                           strokeLinejoin="round"
                           fill="none"
@@ -1248,7 +1343,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   healBox: {
-    backgroundColor: '#F8F7F4',
+    backgroundColor: 'rgba(148, 163, 184, 0.35)',
     borderWidth: 1,
     borderColor: 'rgba(124, 58, 237, 0.45)',
     borderStyle: 'dashed',
@@ -1266,7 +1361,7 @@ const styles = StyleSheet.create({
   },
   textAnnLabel: {
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: 12,
     textAlign: 'center',
   },
   highlightBox: {
@@ -1285,7 +1380,7 @@ const styles = StyleSheet.create({
     borderColor: '#7C3AED',
   },
   draftHeal: {
-    backgroundColor: 'rgba(248, 247, 244, 0.85)',
+    backgroundColor: 'rgba(148, 163, 184, 0.35)',
     borderColor: '#7C3AED',
   },
   draftHighlight: {

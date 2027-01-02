@@ -358,11 +358,12 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
     setInkStampOpen(false);
     setSigningBusy(true);
     try {
-      dispatch(setSavedInkStampUri(stampUri));
       const created = await signOrStampExistingPdf(pdf, {
         page1Based: currentPage,
         signatureImageUri: stampUri,
       });
+      // Only overwrite the saved stamp reference after stamping actually succeeds.
+      dispatch(setSavedInkStampUri(stampUri));
       const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       dispatch(addPdfFile({ ...created, id, allowDuplicate: true }));
       showToast(`Stamped Page ${currentPage} — saved new PDF`, 'success');
@@ -967,6 +968,18 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
               }
             }}
           />
+          {savedInkStampUri ? (
+            <AppButton
+              label="Change Ink Stamp"
+              icon="stamper"
+              variant="secondary"
+              disabled={signingBusy}
+              onPress={() => {
+                setToolsOpen(false);
+                setInkStampOpen(true);
+              }}
+            />
+          ) : null}
           <AppButton
             label={`Copy Text From Page ${currentPage}`}
             icon="content-copy"

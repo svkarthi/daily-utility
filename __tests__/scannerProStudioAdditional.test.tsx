@@ -10,6 +10,7 @@ import settingsReducer, {
 import AutoRedactModal from '../src/features/scanner/components/AutoRedactModal';
 import PageMarkupModal from '../src/features/scanner/components/PageMarkupModal';
 import RestoreAndExpandModal from '../src/features/scanner/components/RestoreAndExpandModal';
+import SplitSpreadModal from '../src/features/scanner/components/SplitSpreadModal';
 import ToneLabModal from '../src/features/scanner/components/ToneLabModal';
 import {
   applyToneRecipe,
@@ -452,5 +453,172 @@ describe('Additional Pro Studio — Modals & Safety Gates', () => {
 
     await fireEvent.press(screen.getByText('Text'));
     expect(screen.getByText('APPROVED')).toBeTruthy();
+  });
+});
+
+
+describe('Release review v2.4.0 regressions — Pro Studio', () => {
+  it('AutoRedactModal renders rotated pages before OCR and resets scanning state after close', async () => {
+    const onApplyRedactions = jest.fn();
+    const onClose = jest.fn();
+    const rotatedPage: ScannedPage = { ...samplePage, rotation: 90 };
+    const recognize = NativeModules.ImageTransform.recognizeTextBlocks as jest.Mock;
+    recognize.mockReset();
+    let resolveFirst: ((boxes: unknown[]) => void) | null = null;
+    recognize
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce([
+        { text: 'Email: alice@example.com', x: 0.1, y: 0.1, width: 0.4, height: 0.04 },
+      ]);
+
+    const view = await render(
+      <AutoRedactModal
+        visible
+        page={rotatedPage}
+        onApplyRedactions={onApplyRedactions}
+        onClose={onClose}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(recognize).toHaveBeenCalledWith('file:///cache/sanitized_redacted.jpg');
+      expect(mockRenderPageForExport).toHaveBeenCalledWith(
+        expect.objectContaining({ rotation: 90 }),
+        expect.any(Object),
+      );
+    });
+    expect(screen.getByText('Scanning page offline for sensitive details…')).toBeTruthy();
+
+    // Close while OCR is in flight, then reopen.
+    await view.rerender(
+      <AutoRedactModal
+        visible={false}
+        page={rotatedPage}
+        onApplyRedactions={onApplyRedactions}
+        onClose={onClose}
+      />,
+    );
+    await view.rerender(
+      <AutoRedactModal
+        visible
+        page={rotatedPage}
+        onApplyRedactions={onApplyRedactions}
+        onClose={onClose}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Email: alice@example.com')).toBeTruthy();
+      expect(screen.getByText('Redact Selected (1)')).toBeTruthy();
+    });
+    await act(async () => {
+      resolveFirst?.([]);
+    });
+  });
+
+  it('SplitSpreadModal burns non-sensitive annotations and filters into split source pixels', async () => {
+    const onApplySplit = jest.fn();
+    const onClose = jest.fn();
+    (NativeModules.ImageTransform as Record<string, unknown>).splitSpreadImage = jest.fn(
+      async () => ({
+        firstUri: 'file:///scanned-docs/split_a.jpg',
+        secondUri: 'file:///scanned-docs/split_b.jpg',
+      }),
+    );
+    const annotatedPage: ScannedPage = {
+      ...samplePage,
+      filter: 'document',
+      annotationSpace: 'image',
+      annotations: [
+        { id: 'h1', type: 'highlight', x: 0.1, y: 0.1, width: 0.3, height: 0.1 },
+        { id: 's1', type: 'signature', x: 0.4, y: 0.6, width: 0.3, height: 0.1, svgMarkup: '<svg />' },
+      ],
+    };
+
+    await render(
+      <SplitSpreadModal visible page={annotatedPage} onApplySplit={onApplySplit} onClose={onClose} />,
+    );
+    await act(async () => {
+      fireEvent.press(screen.getByText('Split Into 2 Pages'));
+    });
+    await waitFor(() => {
+      expect(mockRenderPageForExport).toHaveBeenCalledWith(
+        expect.objectContaining({ filter: 'original', annotations: annotatedPage.annotations }),
+        expect.any(Object),
+      );
+      expect(NativeModules.ImageTransform.splitSpreadImage).toHaveBeenCalledWith(
+        'file:///cache/sanitized_redacted.jpg',
+        'vertical',
+        0.5,
+        true,
+      );
+      expect(onApplySplit).toHaveBeenCalledWith(
+        'file:///scanned-docs/split_a.jpg',
+        'file:///scanned-docs/split_b.jpg',
+      );
+    });
+  });
+
+  it('ToneLabModal applies preset filter, supports deleting presets, and shows approximate label', async () => {
+    const onApplyUri = jest.fn();
+    const onClose = jest.fn();
+    const onDeletePreset = jest.fn();
+    const preset = {
+      id: 'preset_receipt',
+      name: 'Receipt',
+      filter: 'document' as const,
+      toneRecipe: { ...DEFAULT_TONE_RECIPE, sharpen: 0.4 },
+    };
+    await render(
+      <ToneLabModal
+        visible
+        page={samplePage}
+        savedPresets={[preset]}
+        onSavePreset={jest.fn()}
+        onDeletePreset={onDeletePreset}
+        onApplyUri={onApplyUri}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByText(/Approximate live preview/i)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Receipt'));
+    await act(async () => {
+      fireEvent.press(screen.getByText('Apply Tone Lab'));
+    });
+    await waitFor(() => {
+      expect(onApplyUri).toHaveBeenCalledWith(
+        expect.stringContaining('_toned.jpg'),
+        expect.objectContaining({ sharpen: 0.4 }),
+        expect.objectContaining({ filter: 'document' }),
+      );
+    });
+    await fireEvent.press(screen.getByLabelText('Delete preset Receipt'));
+    expect(onDeletePreset).toHaveBeenCalledWith('preset_receipt');
+  });
+
+  it('rotateAnnotations90Cw rotates line/arrow orientation through all four directions', () => {
+    const arrow = {
+      id: 'a1',
+      type: 'shape' as const,
+      shape: 'arrow' as const,
+      x: 0.2,
+      y: 0.2,
+      width: 0.3,
+      height: 0.1,
+      color: '#DC2626',
+      strokeWidth: 0.007,
+    };
+    const r1 = rotateAnnotations90Cw([arrow])?.[0];
+    expect(r1?.type === 'shape' && r1.lineRotation).toBe(90);
+    const r2 = rotateAnnotations90Cw([r1!])?.[0];
+    expect(r2?.type === 'shape' && r2.lineRotation).toBe(180);
+    const r3 = rotateAnnotations90Cw([r2!])?.[0];
+    expect(r3?.type === 'shape' && r3.lineRotation).toBe(270);
+    const r4 = rotateAnnotations90Cw([r3!])?.[0];
+    expect(r4?.type === 'shape' && r4.lineRotation).toBe(0);
   });
 });

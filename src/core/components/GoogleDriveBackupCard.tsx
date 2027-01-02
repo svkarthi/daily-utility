@@ -27,6 +27,7 @@ import {
 } from '../backup/localBackup';
 import { deleteRestoredMediaFile } from '../backup/mediaFileIo';
 import {
+  type BackupSettings,
   filterBackupForAvailableFiles,
   parseSuiteBackup,
   serializeSuiteBackup,
@@ -41,6 +42,9 @@ import {
   setGoogleDriveSession,
   setGoogleDriveSyncFiles,
   setGoogleLastBackedUpAt,
+  setSavedEditPresets,
+  setSavedInkStampUri,
+  setSavedSignatureSvg,
 } from '../store/settingsSlice';
 import {
   downloadSuiteBackupFromDrive,
@@ -74,6 +78,14 @@ export function GoogleDriveBackupCard() {
   const documents = useAppSelector((s) => s.documents.items);
   const snaps = useAppSelector((s) => s.snaps.items);
   const pdfFiles = useAppSelector(selectCurrentPdfs);
+  const savedSignatureSvg = useAppSelector((s) => s.settings.savedSignatureSvg);
+  const savedInkStampUri = useAppSelector((s) => s.settings.savedInkStampUri ?? null);
+  const savedEditPresets = useAppSelector((s) => s.settings.savedEditPresets ?? []);
+  const backupSettings: BackupSettings = {
+    savedSignatureSvg,
+    savedInkStampUri,
+    savedEditPresets,
+  };
 
   const envDefaults = getDefaultGoogleClientIds();
   const webId = googleDrive?.webClientId?.trim() || envDefaults.webClientId;
@@ -90,6 +102,13 @@ export function GoogleDriveBackupCard() {
   };
   const allSelected =
     syncFiles.placePhotos && syncFiles.scans && syncFiles.snaps && syncFiles.pdfs;
+
+  const restoreBackupSettings = (settings?: BackupSettings) => {
+    if (!settings) return;
+    dispatch(setSavedSignatureSvg(settings.savedSignatureSvg ?? null));
+    dispatch(setSavedInkStampUri(settings.savedInkStampUri ?? null));
+    dispatch(setSavedEditPresets(settings.savedEditPresets ?? []));
+  };
 
   const [configSheetOpen, setConfigSheetOpen] = useState(false);
   const [overwriteConfirm, setOverwriteConfirm] = useState<{
@@ -240,7 +259,7 @@ export function GoogleDriveBackupCard() {
 
       const media = await uploadSelectedDriveMedia(
         accessToken,
-        { places, documents, snaps, pdfFiles },
+        { places, documents, snaps, pdfFiles, settings: backupSettings },
         syncFiles,
         setProgress,
       );
@@ -256,7 +275,7 @@ export function GoogleDriveBackupCard() {
             media.driveFiles,
             syncFiles,
             new Set(media.failedKeys),
-            { places, documents, snaps, pdfFiles },
+            { places, documents, snaps, pdfFiles, settings: backupSettings },
           );
         } catch (err) {
           if (
@@ -285,7 +304,7 @@ export function GoogleDriveBackupCard() {
       }
 
       const sanitized = stripDeselectedDataUris(
-        { places, documents, snaps, pdfFiles },
+        { places, documents, snaps, pdfFiles, settings: backupSettings },
         syncFiles,
       );
       const json = serializeSuiteBackup({
@@ -366,6 +385,7 @@ export function GoogleDriveBackupCard() {
       if (parsed.documents.length > 0) dispatch(importDocuments(parsed.documents));
       if (parsed.snaps.length > 0) dispatch(importSnaps(parsed.snaps));
       if (parsed.pdfFiles.length > 0) dispatch(importPdfFiles(parsed.pdfFiles));
+      restoreBackupSettings(parsed.settings);
 
       if (restored.createdUris.length > 0) {
         const retainedUris = new Set<string>();
@@ -373,8 +393,14 @@ export function GoogleDriveBackupCard() {
           if (p.photoUri) retainedUris.add(p.photoUri);
         }
         for (const d of parsed.documents) {
-          for (const pg of d.pages) retainedUris.add(pg.uri);
+          for (const pg of d.pages) {
+            retainedUris.add(pg.uri);
+            for (const ann of pg.annotations ?? []) {
+              if (ann.type === 'stamp' && ann.imageUri) retainedUris.add(ann.imageUri);
+            }
+          }
         }
+        if (parsed.settings?.savedInkStampUri) retainedUris.add(parsed.settings.savedInkStampUri);
         for (const s of parsed.snaps) retainedUris.add(s.imageUri);
         const existingPdfById = new Map(pdfFiles.map((p) => [p.id, p]));
         for (const incoming of parsed.pdfFiles) {
@@ -420,7 +446,7 @@ export function GoogleDriveBackupCard() {
     setProgress(null);
     try {
       const built = await buildLocalBackupJson(
-        { places, documents, snaps, pdfFiles },
+        { places, documents, snaps, pdfFiles, settings: backupSettings },
         syncFiles,
       );
       await shareLocalBackupFile(built.json);
@@ -477,6 +503,7 @@ export function GoogleDriveBackupCard() {
       if (parsed.documents.length > 0) dispatch(importDocuments(parsed.documents));
       if (parsed.snaps.length > 0) dispatch(importSnaps(parsed.snaps));
       if (parsed.pdfFiles.length > 0) dispatch(importPdfFiles(parsed.pdfFiles));
+      restoreBackupSettings(parsed.settings);
 
       if (restored.createdUris.length > 0) {
         const retainedUris = new Set<string>();
@@ -484,8 +511,14 @@ export function GoogleDriveBackupCard() {
           if (p.photoUri) retainedUris.add(p.photoUri);
         }
         for (const d of parsed.documents) {
-          for (const pg of d.pages) retainedUris.add(pg.uri);
+          for (const pg of d.pages) {
+            retainedUris.add(pg.uri);
+            for (const ann of pg.annotations ?? []) {
+              if (ann.type === 'stamp' && ann.imageUri) retainedUris.add(ann.imageUri);
+            }
+          }
         }
+        if (parsed.settings?.savedInkStampUri) retainedUris.add(parsed.settings.savedInkStampUri);
         for (const s of parsed.snaps) retainedUris.add(s.imageUri);
         const existingPdfById = new Map(pdfFiles.map((p) => [p.id, p]));
         for (const incoming of parsed.pdfFiles) {

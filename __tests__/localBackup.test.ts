@@ -266,4 +266,67 @@ describe('localBackup', () => {
     expect(next.items[0].bookmarks.map((b) => b.page)).toEqual([2, 5]);
     expect(next.items[0].annotations.map((a) => a.id).sort()).toEqual(['a_new', 'a_old']);
   });
+  it('backs up and restores ink stamp annotations and scanner settings', async () => {
+    const stampUri = 'data:image/png;base64,c3RhbXA=';
+    const stampDoc: ScannedDocument = {
+      ...sampleDoc,
+      pages: [
+        {
+          ...sampleDoc.pages[0],
+          annotations: [
+            { id: 'st1', type: 'stamp', x: 0.1, y: 0.1, width: 0.2, height: 0.1, imageUri: stampUri },
+          ],
+        },
+      ],
+    };
+    const settings = {
+      savedInkStampUri: 'file:///signatures/ink_stamp_1.png',
+      savedSignatureSvg: '<svg />',
+      savedEditPresets: [
+        {
+          id: 'preset_1',
+          name: 'Receipt',
+          filter: 'document' as const,
+          toneRecipe: {
+            blackPoint: 10,
+            whitePoint: 240,
+            gamma: 1,
+            curvePreset: 'crispInk' as const,
+            temperature: 0,
+            tint: 0,
+            autoWhiteBalance: false,
+            saturation: 1,
+            sharpen: 0.4,
+            deshadow: 0,
+          },
+        },
+      ],
+    };
+    const built = await buildLocalBackupJson(
+      { places: [], documents: [stampDoc], snaps: [], pdfFiles: [], settings },
+      { placePhotos: false, scans: true, snaps: false, pdfs: false },
+    );
+    expect(built.embeddedCount).toBe(3);
+    const rawParsed = parseSuiteBackup(built.json);
+    expect(rawParsed.documents[0].pages[0].annotations?.[0].type === 'stamp' && rawParsed.documents[0].pages[0].annotations?.[0].imageUri).toBe('');
+    expect(rawParsed.settings?.savedEditPresets?.[0].name).toBe('Receipt');
+
+    const restored = await restoreEmbeddedLocalMedia(built.json, {
+      placePhotos: false,
+      scans: true,
+      snaps: false,
+      pdfs: false,
+    });
+    expect(restored.restoredFilesCount).toBe(3);
+    const stamp = restored.backup.documents[0].pages[0].annotations?.[0];
+    expect(stamp?.type).toBe('stamp');
+    expect(stamp && stamp.type === 'stamp' ? stamp.imageUri : '').toContain('/scanned-docs/');
+    expect(restored.backup.settings?.savedInkStampUri).toContain('/scanned-docs/');
+    expect(restored.backup.settings?.savedEditPresets?.[0]).toMatchObject({
+      id: 'preset_1',
+      name: 'Receipt',
+      filter: 'document',
+    });
+  });
+
 });

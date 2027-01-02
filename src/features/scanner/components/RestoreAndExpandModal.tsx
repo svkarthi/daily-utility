@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { useToast } from '@core/components/ToastProvider';
@@ -15,6 +15,7 @@ import {
 import { renderPageForExport } from '../services/pageRenderService';
 import type { CanvasExpandAspect, ScannedPage } from '../types';
 import { hasSensitiveMarkup } from '../utils/imageGeometry';
+import PagePreviewImage from './PagePreviewImage';
 
 type Mode = 'restore' | 'expand';
 
@@ -145,11 +146,9 @@ export default function RestoreAndExpandModal({
       </View>
 
       <View style={styles.previewWrap}>
-        <Image
-          source={{ uri: page.uri }}
-          resizeMode="contain"
+        <View
           style={[
-            styles.previewImg,
+            styles.previewFilterWrap,
             mode === 'expand'
               ? {
                   transform: [
@@ -160,8 +159,20 @@ export default function RestoreAndExpandModal({
                 }
               : undefined,
           ]}
-        />
+        >
+          <PagePreviewImage
+            uri={page.uri}
+            filter={page.filter}
+            rotation={page.rotation}
+            annotations={page.annotations}
+            height={180}
+            frameStyle={styles.previewFrame}
+          />
+        </View>
       </View>
+      <AppText size={10} color={colors.muted}>
+        Approximate preview — saved output uses the full offline restoration pipeline.
+      </AppText>
 
       {mode === 'restore' ? (
         <View style={styles.section}>
@@ -292,9 +303,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  previewImg: {
+  previewFilterWrap: {
     width: '100%',
     height: '100%',
+  },
+  previewFrame: {
+    borderWidth: 0,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
   },
   controlRow: {
     flexDirection: 'row',

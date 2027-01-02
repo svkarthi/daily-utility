@@ -860,6 +860,16 @@ async function applyWebToneRecipe(uri: string, recipe: ToneRecipe): Promise<stri
           d[i + 1] = g;
           d[i + 2] = b;
         }
+        const sharpen = Math.max(0, Math.min(1, recipe.sharpen));
+        if (sharpen >= 0.02 && d.length >= w * h * 4) {
+          const blurred = boxBlurRgba(d, w, h, 1);
+          const amt = sharpen * 1.35;
+          for (let i = 0; i < d.length; i += 4) {
+            d[i] = Math.max(0, Math.min(255, Math.round(d[i] + (d[i] - blurred[i]) * amt)));
+            d[i + 1] = Math.max(0, Math.min(255, Math.round(d[i + 1] + (d[i + 1] - blurred[i + 1]) * amt)));
+            d[i + 2] = Math.max(0, Math.min(255, Math.round(d[i + 2] + (d[i + 2] - blurred[i + 2]) * amt)));
+          }
+        }
         ctx.putImageData(imgData, 0, 0);
         resolve(canvas.toDataURL('image/jpeg', 0.96));
       } catch (err) {
@@ -893,6 +903,138 @@ export async function applyToneRecipe(
   };
 }
 
+function medianHistogram(hist: Int32Array, total: number): number {
+  if (total <= 0) return 255;
+  const half = total / 2;
+  let acc = 0;
+  for (let i = 0; i < 256; i++) {
+    acc += hist[i];
+    if (acc >= half) return i;
+  }
+  return 255;
+}
+
+async function applyWebCanvasRestore(uri: string, options: RestoreOptions): Promise<string> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    throw new Error('Browser canvas unavailable.');
+  }
+  const strength = clamp01(options.strength);
+  const deshadowed = strength >= 0.01 ? await applyWebCanvasDeshadow(uri, strength) : uri;
+  if (!options.removeBleedThrough && !options.despeckle && !options.preserveWarmPaper) {
+    return deshadowed;
+  }
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = Math.max(1, img.naturalWidth);
+        const h = Math.max(1, img.naturalHeight);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Could not initialize canvas context.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+        const hasFullPixels = d.length >= w * h * 4;
+
+        let warmR = 255;
+        let warmG = 255;
+        let warmB = 255;
+        if (options.preserveWarmPaper && hasFullPixels) {
+          const rHist = new Int32Array(256);
+          const gHist = new Int32Array(256);
+          const bHist = new Int32Array(256);
+          let cnt = 0;
+          const step = Math.max(1, Math.floor(Math.min(w, h) / 40));
+          const topY = Math.min(h - 1, 6);
+          const botY = Math.max(0, h - 7);
+          for (let x = 0; x < w; x += step) {
+            const idxTop = (topY * w + x) * 4;
+            const idxBot = (botY * w + x) * 4;
+            rHist[d[idxTop]]++;
+            gHist[d[idxTop + 1]]++;
+            bHist[d[idxTop + 2]]++;
+            rHist[d[idxBot]]++;
+            gHist[d[idxBot + 1]]++;
+            bHist[d[idxBot + 2]]++;
+            cnt += 2;
+          }
+          warmR = Math.max(210, medianHistogram(rHist, cnt));
+          warmG = Math.max(205, medianHistogram(gHist, cnt));
+          warmB = Math.max(195, medianHistogram(bHist, cnt));
+        }
+
+        if (options.removeBleedThrough && hasFullPixels) {
+          for (let i = 0; i < d.length; i += 4) {
+            const r = d[i];
+            const g = d[i + 1];
+            const b = d[i + 2];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const sat = Math.max(r, g, b) - Math.min(r, g, b);
+            if (lum > 182 && sat < 28) {
+              const lift = Math.max(0, Math.min(1, (lum - 182) / 73));
+              d[i] = Math.round(r + (255 - r) * lift);
+              d[i + 1] = Math.round(g + (255 - g) * lift);
+              d[i + 2] = Math.round(b + (255 - b) * lift);
+            }
+          }
+        }
+
+        if (options.despeckle && w > 4 && h > 4 && hasFullPixels) {
+          const copy = new Uint8ClampedArray(d);
+          for (let y = 1; y < h - 1; y++) {
+            const row = y * w;
+            for (let x = 1; x < w - 1; x++) {
+              const c = (row + x) * 4;
+              const lum = (copy[c] + copy[c + 1] + copy[c + 2]) / 3;
+              if (lum < 170) {
+                const n1 = (row + x - 1) * 4;
+                const n2 = (row + x + 1) * 4;
+                const n3 = (row - w + x) * 4;
+                const n4 = (row + w + x) * 4;
+                let brightN = 0;
+                if ((copy[n1] + copy[n1 + 1] + copy[n1 + 2]) / 3 > 215) brightN++;
+                if ((copy[n2] + copy[n2 + 1] + copy[n2 + 2]) / 3 > 215) brightN++;
+                if ((copy[n3] + copy[n3 + 1] + copy[n3 + 2]) / 3 > 215) brightN++;
+                if ((copy[n4] + copy[n4 + 1] + copy[n4 + 2]) / 3 > 215) brightN++;
+                if (brightN >= 3) {
+                  d[c] = (copy[n1] + copy[n2] + copy[n3] + copy[n4]) / 4;
+                  d[c + 1] = (copy[n1 + 1] + copy[n2 + 1] + copy[n3 + 1] + copy[n4 + 1]) / 4;
+                  d[c + 2] = (copy[n1 + 2] + copy[n2 + 2] + copy[n3 + 2] + copy[n4 + 2]) / 4;
+                }
+              }
+            }
+          }
+        }
+
+        if (options.preserveWarmPaper && hasFullPixels) {
+          const tr = warmR / 255;
+          const tg = warmG / 255;
+          const tb = warmB / 255;
+          for (let i = 0; i < d.length; i += 4) {
+            d[i] = Math.max(0, Math.min(255, Math.round(d[i] * tr)));
+            d[i + 1] = Math.max(0, Math.min(255, Math.round(d[i + 1] * tg)));
+            d[i + 2] = Math.max(0, Math.min(255, Math.round(d[i + 2] * tb)));
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        resolve(canvas.toDataURL('image/jpeg', 0.96));
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('Failed to restore document.'));
+      }
+    };
+    img.onerror = () => reject(new Error('Could not load image for document restoration.'));
+    img.src = deshadowed;
+  });
+}
+
 /**
  * 100% offline Scanner Restoration Suite (bleed-through removal, despeckle, preserve warm paper).
  */
@@ -906,7 +1048,7 @@ export async function restoreDocumentImage(
     return { status: 'applied', uri: outUri };
   }
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
-    const outUri = await applyWebCanvasDeshadow(uri, clamp01(options.strength));
+    const outUri = await applyWebCanvasRestore(uri, options);
     return { status: 'applied', uri: outUri };
   }
   return {
@@ -948,6 +1090,13 @@ export async function expandCanvasImage(
             outH = Math.round(sh / safeScale);
             outW = Math.round(outH * ratio);
           }
+          // Match Android native cap for consistent output resolution.
+          const maxDim = 3200;
+          if (Math.max(outW, outH) > maxDim) {
+            const ds = maxDim / Math.max(outW, outH);
+            outW = Math.max(64, Math.round(outW * ds));
+            outH = Math.max(64, Math.round(outH * ds));
+          }
           const canvas = document.createElement('canvas');
           canvas.width = outW;
           canvas.height = outH;
@@ -956,7 +1105,41 @@ export async function expandCanvasImage(
             reject(new Error('Canvas context unavailable.'));
             return;
           }
-          ctx.fillStyle = '#F8F7F4';
+          // Sample outer border median RGB like Android for seamless paper extension.
+          let paperFill = '#F8F7F4';
+          try {
+            const sampleScale = Math.min(1, 256 / Math.max(1, sw, sh));
+            const sW = Math.max(1, Math.round(sw * sampleScale));
+            const sH = Math.max(1, Math.round(sh * sampleScale));
+            const sampleCanvas = document.createElement('canvas');
+            sampleCanvas.width = sW;
+            sampleCanvas.height = sH;
+            const sCtx = sampleCanvas.getContext('2d');
+            if (sCtx) {
+              sCtx.drawImage(img, 0, 0, sW, sH);
+              const data = sCtx.getImageData(0, 0, sW, sH).data;
+              const rHist = new Int32Array(256);
+              const gHist = new Int32Array(256);
+              const bHist = new Int32Array(256);
+              let cnt = 0;
+              const ring = Math.max(2, Math.round(Math.min(sW, sH) * 0.05));
+              for (let y = 0; y < sH; y++) {
+                for (let x = 0; x < sW; x++) {
+                  if (x < ring || x >= sW - ring || y < ring || y >= sH - ring) {
+                    const idx = (y * sW + x) * 4;
+                    rHist[data[idx]]++;
+                    gHist[data[idx + 1]]++;
+                    bHist[data[idx + 2]]++;
+                    cnt++;
+                  }
+                }
+              }
+              paperFill = `rgb(${medianHistogram(rHist, cnt)}, ${medianHistogram(gHist, cnt)}, ${medianHistogram(bHist, cnt)})`;
+            }
+          } catch {
+            // Fall back to neutral paper tone if pixel sampling is unavailable.
+          }
+          ctx.fillStyle = paperFill;
           ctx.fillRect(0, 0, outW, outH);
           const drawScale = Math.min(outW / sw, outH / sh) * safeScale;
           const dw = sw * drawScale;

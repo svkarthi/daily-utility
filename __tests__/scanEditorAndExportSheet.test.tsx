@@ -23,6 +23,8 @@ const mockSaveGallery = jest.fn();
 const mockSavePdfFolder = jest.fn();
 const mockSaveDocxFolder = jest.fn();
 const mockSaveImagesFolder = jest.fn();
+const mockApplyToneRecipe = jest.fn();
+const mockRenderPageForExport = jest.fn();
 let mockRouteParams: Record<string, unknown> = { documentId: 'doc-edit' };
 
 jest.mock('@react-navigation/native', () => ({
@@ -165,6 +167,66 @@ jest.mock('../src/features/scanner/services/folderExportService', () => ({
   saveDocumentDocxToFolder: (...args: unknown[]) => mockSaveDocxFolder(...args),
   saveDocumentImagesToFolder: (...args: unknown[]) => mockSaveImagesFolder(...args),
 }));
+jest.mock('../src/features/scanner/services/imageTransformService', () => {
+  const actual = jest.requireActual('../src/features/scanner/services/imageTransformService');
+  return {
+    ...actual,
+    applyToneRecipe: (...args: unknown[]) => mockApplyToneRecipe(...args),
+  };
+});
+jest.mock('../src/features/scanner/services/pageRenderService', () => {
+  const actual = jest.requireActual('../src/features/scanner/services/pageRenderService');
+  return {
+    ...actual,
+    renderPageForExport: (...args: unknown[]) => mockRenderPageForExport(...args),
+  };
+});
+jest.mock('../src/features/scanner/components/ToneLabModal', () => ({
+  __esModule: true,
+  default: ({
+    visible,
+    onApplyUri,
+  }: {
+    visible: boolean;
+    onApplyUri: (uri: string, recipe: unknown, meta?: unknown) => void;
+  }) =>
+    visible
+      ? require('react').createElement(
+          require('react-native').Pressable,
+          {
+            onPress: () =>
+              onApplyUri(
+                'file:///scanned-docs/toned_keep.jpg',
+                { sharpen: 0.4 },
+                undefined,
+              ),
+          },
+          require('react').createElement(require('react-native').Text, null, 'Apply Mock Tone'),
+        )
+      : null,
+}));
+jest.mock('../src/features/scanner/components/AutoRedactModal', () => ({
+  __esModule: true,
+  default: ({
+    visible,
+    onApplyRedactions,
+  }: {
+    visible: boolean;
+    onApplyRedactions: (anns: unknown[]) => void;
+  }) =>
+    visible
+      ? require('react').createElement(
+          require('react-native').Pressable,
+          {
+            onPress: () =>
+              onApplyRedactions([
+                { id: 'ar1', type: 'redact', x: 0.1, y: 0.1, width: 0.2, height: 0.1 },
+              ]),
+          },
+          require('react').createElement(require('react-native').Text, null, 'Apply Mock AutoRedact'),
+        )
+      : null,
+}));
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -182,6 +244,14 @@ beforeEach(() => {
   mockSavePdfFolder.mockResolvedValue({ saved: true, count: 1 });
   mockSaveDocxFolder.mockResolvedValue({ saved: true, count: 1 });
   mockSaveImagesFolder.mockResolvedValue({ saved: true, count: 1 });
+  mockRenderPageForExport.mockResolvedValue({
+    uri: 'file:///cache/sanitized_redacted.jpg',
+    burnedIn: true,
+  });
+  mockApplyToneRecipe.mockResolvedValue({
+    status: 'applied',
+    uri: 'file:///scanned-docs/toned.jpg',
+  });
 });
 
 describe('ExportPdfSheet', () => {
@@ -305,5 +375,96 @@ describe('ScanEditorScreen full toolbar', () => {
     // 9. Save updated document
     await fireEvent.press(screen.getByText('Save'));
     expect(mockPopTo).toHaveBeenCalledWith('ScannerList');
+  });
+});
+
+
+describe('ScanEditor release review regressions', () => {
+  it('keeps annotations and reports an error when Paste Edits tone application is unavailable', async () => {
+    const store = configureStore({ reducer: { documents, settings } });
+    store.dispatch(
+      addDocument({
+        id: 'doc-edit',
+        title: 'Redacted Scan',
+        category: 'personal',
+        layout: 'standard',
+        pages: [
+          {
+            id: 'p1',
+            uri: 'file:///scanned-docs/source.jpg',
+            rotation: 0,
+            filter: 'original',
+            annotationSpace: 'image',
+            annotations: [
+              { id: 'r1', type: 'redact', x: 0.1, y: 0.1, width: 0.3, height: 0.1 },
+            ],
+            addedAt: '2027-01-02T00:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    await render(
+      <Provider store={store}>
+        <ScanEditorScreen />
+      </Provider>,
+    );
+    await fireEvent.press(screen.getByText('Tone Lab'));
+    await fireEvent.press(screen.getByText('Apply Mock Tone'));
+    await fireEvent.press(screen.getByText('Copy Edits'));
+
+    mockApplyToneRecipe.mockResolvedValueOnce({
+      status: 'unavailable',
+      message: 'Offline Tone Lab requires the native Android app build.',
+    });
+    mockToast.mockClear();
+    await fireEvent.press(screen.getByText('Paste Edits'));
+
+    expect(mockRenderPageForExport).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledWith(
+      'Offline Tone Lab requires the native Android app build.',
+      'error',
+    );
+    expect(mockToast).not.toHaveBeenCalledWith('Pasted edits onto page', 'success');
+
+    await fireEvent.press(screen.getByText('Save'));
+    const saved = store.getState().documents.items.find((d) => d.id === 'doc-edit');
+    expect(saved?.pages[0].uri).toBe('file:///scanned-docs/toned_keep.jpg');
+    expect(saved?.pages[0].annotations).toHaveLength(1);
+    expect(saved?.pages[0].annotationSpace).toBe('image');
+  });
+
+  it('sets annotationSpace to image when appending Auto-Redact boxes', async () => {
+    const store = configureStore({ reducer: { documents, settings } });
+    store.dispatch(
+      addDocument({
+        id: 'doc-edit',
+        title: 'Marked Up',
+        category: 'personal',
+        layout: 'standard',
+        pages: [
+          {
+            id: 'p1',
+            uri: 'file:///scanned-docs/marked.jpg',
+            rotation: 0,
+            filter: 'original',
+            annotations: [
+              { id: 'h1', type: 'highlight', x: 0.1, y: 0.1, width: 0.2, height: 0.1 },
+            ],
+            addedAt: '2027-01-02T00:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    await render(
+      <Provider store={store}>
+        <ScanEditorScreen />
+      </Provider>,
+    );
+    await fireEvent.press(screen.getByText('Auto-Redact'));
+    await fireEvent.press(screen.getByText('Apply Mock AutoRedact'));
+    await fireEvent.press(screen.getByText('Save'));
+    const saved = store.getState().documents.items.find((d) => d.id === 'doc-edit');
+    expect(saved?.pages[0].annotations).toHaveLength(2);
+    expect(saved?.pages[0].annotationSpace).toBe('image');
   });
 });

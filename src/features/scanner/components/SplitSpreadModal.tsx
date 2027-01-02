@@ -1,7 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Image,
   PanResponder,
   Pressable,
   StyleSheet,
@@ -16,7 +15,8 @@ import { radius, spacing, useTheme } from '@core/theme';
 import { splitSpreadImage } from '../services/imageTransformService';
 import { renderPageForExport } from '../services/pageRenderService';
 import type { ScannedPage } from '../types';
-import { hasSensitiveMarkup } from '../utils/imageGeometry';
+import { computeContainedRect, type ContainedRect } from '../utils/imageGeometry';
+import PagePreviewImage from './PagePreviewImage';
 
 type SplitSpreadModalProps = {
   visible: boolean;
@@ -38,11 +38,13 @@ export default function SplitSpreadModal({
   const [deshadowGutter, setDeshadowGutter] = useState(true);
   const [busy, setBusy] = useState(false);
   const [stageSize, setStageSize] = useState({ width: 300, height: 220 });
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const stageRef = useRef(stageSize);
   stageRef.current = stageSize;
   const orientationRef = useRef(orientation);
   orientationRef.current = orientation;
   const sessionRef = useRef(0);
+  const imageRectRef = useRef<ContainedRect | null>(null);
 
   useEffect(() => {
     sessionRef.current += 1;
@@ -51,17 +53,33 @@ export default function SplitSpreadModal({
       setSplitRatio(0.5);
       setDeshadowGutter(true);
       setBusy(false);
+      setNaturalSize(null);
     }
   }, [visible, page?.id]);
 
+  const containedRect: ContainedRect =
+    page && naturalSize
+      ? computeContainedRect(
+          stageSize.width,
+          stageSize.height,
+          naturalSize.width,
+          naturalSize.height,
+          page.rotation,
+        )
+      : { x: 0, y: 0, width: stageSize.width, height: stageSize.height };
+  imageRectRef.current = containedRect;
+
   const updateFromTouch = (x: number, y: number) => {
     const { width, height } = stageRef.current;
+    const rect = imageRectRef.current ?? { x: 0, y: 0, width, height };
     if (orientationRef.current === 'horizontal') {
-      if (height <= 0) return;
-      setSplitRatio(Math.max(0.2, Math.min(0.8, Math.round((y / height) * 100) / 100)));
+      if (rect.height <= 0) return;
+      const ratio = (y - rect.y) / rect.height;
+      setSplitRatio(Math.max(0.2, Math.min(0.8, Math.round(ratio * 100) / 100)));
     } else {
-      if (width <= 0) return;
-      setSplitRatio(Math.max(0.2, Math.min(0.8, Math.round((x / width) * 100) / 100)));
+      if (rect.width <= 0) return;
+      const ratio = (x - rect.x) / rect.width;
+      setSplitRatio(Math.max(0.2, Math.min(0.8, Math.round(ratio * 100) / 100)));
     }
   };
 
@@ -95,13 +113,19 @@ export default function SplitSpreadModal({
     setBusy(true);
     try {
       let sourceUri = page.uri;
-      // Safety invariant: burn existing sensitive redactions/whiteout/heal into pixels BEFORE splitting
-      if (hasSensitiveMarkup(page.annotations) || (page.rotation && page.rotation % 360 !== 0)) {
-        const sanitized = await renderPageForExport(
+      // Burn rotation and ALL annotations (sensitive and decorative) into the split source
+      // pixels so the preview and both output halves are always consistent. Page filter stays
+      // on the resulting pages (matching the live preview).
+      const hasMarkupOrRotation = Boolean(
+        (page.rotation && page.rotation % 360 !== 0) ||
+          (page.annotations && page.annotations.length > 0),
+      );
+      if (hasMarkupOrRotation) {
+        const rendered = await renderPageForExport(
           { ...page, filter: 'original' },
           { format: 'jpeg', quality: 'high' },
         );
-        sourceUri = sanitized.uri;
+        sourceUri = rendered.uri;
       }
 
       const { firstUri, secondUri } = await splitSpreadImage(sourceUri, {
@@ -123,6 +147,8 @@ export default function SplitSpreadModal({
   if (!page) return null;
 
   const pct = Math.round(splitRatio * 100);
+  const verticalLineX = containedRect.x + containedRect.width * splitRatio;
+  const horizontalLineY = containedRect.y + containedRect.height * splitRatio;
 
   return (
     <BottomSheetModal
@@ -159,13 +185,15 @@ export default function SplitSpreadModal({
         {...panResponder.panHandlers}
         style={styles.stage}
       >
-        <Image
-          source={{ uri: page.uri }}
-          resizeMode="contain"
-          style={[
-            styles.stageImg,
-            page.rotation ? { transform: [{ rotate: `${page.rotation}deg` }] } : undefined,
-          ]}
+        <PagePreviewImage
+          uri={page.uri}
+          filter={page.filter}
+          rotation={page.rotation}
+          annotations={page.annotations}
+          height={stageSize.height}
+          frameWidth={stageSize.width}
+          frameStyle={styles.stagePreview}
+          onImageDimensions={setNaturalSize}
         />
 
         {/* Page 1 / Page 2 Badges */}
@@ -193,7 +221,14 @@ export default function SplitSpreadModal({
         {orientation === 'vertical' ? (
           <View
             pointerEvents="none"
-            style={[styles.vLine, { left: `${pct}%` }]}
+            style={[
+              styles.vLine,
+              {
+                left: verticalLineX,
+                top: containedRect.y,
+                height: containedRect.height,
+              },
+            ]}
           >
             <View style={styles.lineHandle}>
               <MaterialCommunityIcons name="arrow-left-right" size={14} color="#FFFFFF" />
@@ -202,7 +237,14 @@ export default function SplitSpreadModal({
         ) : (
           <View
             pointerEvents="none"
-            style={[styles.hLine, { top: `${pct}%` }]}
+            style={[
+              styles.hLine,
+              {
+                top: horizontalLineY,
+                left: containedRect.x,
+                width: containedRect.width,
+              },
+            ]}
           >
             <View style={styles.lineHandle}>
               <MaterialCommunityIcons name="arrow-up-down" size={14} color="#FFFFFF" />
@@ -271,9 +313,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
-  stageImg: {
-    width: '100%',
-    height: '100%',
+  stagePreview: {
+    borderWidth: 0,
+    borderRadius: 0,
+    backgroundColor: '#0F172A',
   },
   pageTag: {
     position: 'absolute',
@@ -284,8 +327,6 @@ const styles = StyleSheet.create({
   },
   vLine: {
     position: 'absolute',
-    top: 0,
-    bottom: 0,
     width: 2,
     marginLeft: -1,
     backgroundColor: '#A78BFA',
@@ -294,8 +335,6 @@ const styles = StyleSheet.create({
   },
   hLine: {
     position: 'absolute',
-    left: 0,
-    right: 0,
     height: 2,
     marginTop: -1,
     backgroundColor: '#A78BFA',

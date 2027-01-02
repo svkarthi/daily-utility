@@ -122,6 +122,7 @@ const redactedDoc: ScannedDocument = {
   category: 'work',
   layout: 'standard',
   ocrText: 'Account Number: ACCT-9999-8888-7777',
+  ocrStale: true,
   pages: [redactedPage],
   isFavorite: false,
   createdAt: '2027-01-01T00:00:00.000Z',
@@ -226,21 +227,6 @@ describe('P0 Redaction burn-in & export sanitization', () => {
     expect(mockRender).not.toHaveBeenCalled();
   });
 
-  it('blocks export of legacy pre-v2.3 redacted pages until confirmed in Markup', async () => {
-    const legacyRedacted: ScannedPage = {
-      ...redactedPage,
-      annotationSpace: undefined,
-    };
-    NativeModules.ImageTransform = {
-      renderEditedPage: jest.fn().mockResolvedValue('file:///cache/should-not-run.jpg'),
-    };
-
-    await expect(
-      renderPageForExport(legacyRedacted, { format: 'jpeg', quality: 'high' }),
-    ).rejects.toThrow(/older redaction markup/i);
-    expect(NativeModules.ImageTransform.renderEditedPage).not.toHaveBeenCalled();
-  });
-
   it('persists ocrStale and suppresses stale OCR from search and Word export even after redactions are removed', async () => {
     const cleanPage: ScannedPage = {
       id: 'p-clean-after-retake',
@@ -292,8 +278,8 @@ describe('P0 Redaction burn-in & export sanitization', () => {
     expect(freshDocxXml).toContain('Fresh Public Text');
   });
 
-  it('clears obsolete extractedPreview on linked PDFs and suppresses legacy redacted scan OCR in search', () => {
-    // Legacy scan without ocrStale flag but containing a redact box must not leak OCR in search
+  it('clears obsolete extractedPreview on linked PDFs and suppresses stale redacted scan OCR in search', () => {
+    // Stale OCR on a redacted scan must not leak in search
     expect(getSafeDocumentOcrText(redactedDoc)).toBeUndefined();
     expect(filterDocuments([redactedDoc], 'ACCT-9999-8888-7777', 'all', false)).toHaveLength(0);
 

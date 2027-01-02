@@ -441,4 +441,22 @@ describe('Scanner Pro Studio — Exact Size ID Card & Passport Print Sheets', ()
       expect.objectContaining({ exactPrint: 'idCardCr80' }),
     );
   });
+  it('ExportPdfSheet resets exactPrint preset when a different document opens', async () => {
+    const onExport = jest.fn();
+    const view = await render(
+      <ExportPdfSheet visible doc={sampleDoc} onClose={jest.fn()} onExport={onExport} />,
+    );
+    await fireEvent.press(screen.getByText('ID Card (CR80)'));
+    const otherDoc: ScannedDocument = { ...sampleDoc, id: 'd2', title: 'Other' };
+    await view.rerender(
+      <ExportPdfSheet visible doc={otherDoc} onClose={jest.fn()} onExport={onExport} />,
+    );
+    await fireEvent.press(screen.getByText('Export'));
+    expect(onExport).toHaveBeenCalledWith(
+      'medium',
+      'standard',
+      expect.objectContaining({ exactPrint: undefined }),
+    );
+  });
+
 });

@@ -12,12 +12,15 @@ import type { GoogleDriveSyncSelection } from '../store/settingsSlice';
 import {
   pdfAssetKey,
   placePhotoAssetKey,
+  savedInkStampAssetKey,
   scanPageAssetKey,
+  scanStampAssetKey,
   snapAssetKey,
 } from './driveMediaSync';
 import { isBackupFileAvailable } from './fileAvailability';
 import { readLocalFileAsBase64, writeRestoredMediaFile } from './mediaFileIo';
 import {
+  type BackupSettings,
   type EmbeddedAssetRef,
   parseSuiteBackup,
   type ParsedSuiteBackup,
@@ -120,6 +123,7 @@ export async function buildLocalBackupJson(
     documents: ScannedDocument[];
     snaps: SavedSnap[];
     pdfFiles: SavedPdf[];
+    settings?: BackupSettings;
   },
   selection: GoogleDriveSyncSelection,
 ): Promise<LocalBackupExportSummary> {
@@ -148,16 +152,38 @@ export async function buildLocalBackupJson(
   if (selection.scans) {
     for (const doc of data.documents) {
       for (const page of doc.pages) {
-        if (!page.uri) continue;
-        const { ext, mimeType } = inferExtAndMime(page.uri, 'jpg');
-        pending.push({
-          key: scanPageAssetKey(doc.id, page.id),
-          uri: page.uri,
-          folder: 'scanned-docs',
-          name: `local__scanned-docs__${sanitizeSegment(doc.id)}_${sanitizeSegment(page.id)}.${ext}`,
-          mimeType,
-        });
+        if (page.uri) {
+          const { ext, mimeType } = inferExtAndMime(page.uri, 'jpg');
+          pending.push({
+            key: scanPageAssetKey(doc.id, page.id),
+            uri: page.uri,
+            folder: 'scanned-docs',
+            name: `local__scanned-docs__${sanitizeSegment(doc.id)}_${sanitizeSegment(page.id)}.${ext}`,
+            mimeType,
+          });
+        }
+        for (const ann of page.annotations ?? []) {
+          if (ann.type !== 'stamp' || !ann.imageUri) continue;
+          const { ext, mimeType } = inferExtAndMime(ann.imageUri, 'jpg');
+          pending.push({
+            key: scanStampAssetKey(doc.id, page.id, ann.id),
+            uri: ann.imageUri,
+            folder: 'scanned-docs',
+            name: `local__scanned-docs__${sanitizeSegment(doc.id)}_${sanitizeSegment(page.id)}_stamp_${sanitizeSegment(ann.id)}.${ext}`,
+            mimeType,
+          });
+        }
       }
+    }
+    if (data.settings?.savedInkStampUri) {
+      const { ext, mimeType } = inferExtAndMime(data.settings.savedInkStampUri, 'jpg');
+      pending.push({
+        key: savedInkStampAssetKey(),
+        uri: data.settings.savedInkStampUri,
+        folder: 'scanned-docs',
+        name: `local__scanned-docs__saved_ink_stamp.${ext}`,
+        mimeType,
+      });
     }
   }
 
@@ -278,7 +304,19 @@ export async function restoreEmbeddedLocalMedia(
   for (const doc of parsed.documents) {
     for (const page of doc.pages) {
       maybeQueue(scanPageAssetKey(doc.id, page.id), page.uri, selection.scans);
+      for (const ann of page.annotations ?? []) {
+        if (ann.type === 'stamp') {
+          maybeQueue(scanStampAssetKey(doc.id, page.id, ann.id), ann.imageUri, selection.scans);
+        }
+      }
     }
+  }
+  if (parsed.settings) {
+    maybeQueue(
+      savedInkStampAssetKey(),
+      parsed.settings.savedInkStampUri ?? undefined,
+      selection.scans,
+    );
   }
   for (const snap of parsed.snaps) {
     maybeQueue(snapAssetKey(snap.id), snap.imageUri, selection.snaps);
@@ -332,7 +370,18 @@ export async function restoreEmbeddedLocalMedia(
     ...doc,
     pages: doc.pages.map((page) => {
       const uri = restoredUriByKey.get(scanPageAssetKey(doc.id, page.id));
-      return uri ? { ...page, uri } : page;
+      let nextPage = uri ? { ...page, uri } : page;
+      if (page.annotations?.some((a) => a.type === 'stamp')) {
+        nextPage = {
+          ...nextPage,
+          annotations: page.annotations.map((ann) => {
+            if (ann.type !== 'stamp') return ann;
+            const stampUri = restoredUriByKey.get(scanStampAssetKey(doc.id, page.id, ann.id));
+            return stampUri ? { ...ann, imageUri: stampUri } : ann;
+          }),
+        };
+      }
+      return nextPage;
     }),
   }));
 
@@ -346,6 +395,12 @@ export async function restoreEmbeddedLocalMedia(
     return uri ? { ...pdf, fileUri: uri } : pdf;
   });
 
+  const restoredInkStampUri = restoredUriByKey.get(savedInkStampAssetKey());
+  const settings =
+    parsed.settings && restoredInkStampUri
+      ? { ...parsed.settings, savedInkStampUri: restoredInkStampUri }
+      : parsed.settings;
+
   return {
     backup: {
       ...parsed,
@@ -353,6 +408,7 @@ export async function restoreEmbeddedLocalMedia(
       documents,
       snaps,
       pdfFiles,
+      ...(settings ? { settings } : {}),
     },
     createdUris,
     restoredFilesCount,

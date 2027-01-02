@@ -41,6 +41,8 @@ export default function AutoRedactModal({
   const [scanning, setScanning] = useState(false);
   const [scannedOnce, setScannedOnce] = useState(false);
   const sessionRef = useRef(0);
+  const requestRef = useRef(0);
+  const scanningRef = useRef(false);
 
   const supported = isNativeOcrBoxesAvailable();
 
@@ -59,34 +61,46 @@ export default function AutoRedactModal({
   };
 
   const runScan = async () => {
-    if (!page || scanning) return;
+    if (!page || scanningRef.current) return;
     const sid = sessionRef.current;
+    const req = ++requestRef.current;
+    scanningRef.current = true;
     setScanning(true);
     try {
       let sourceUri = page.uri;
-      // Safety invariant: burn existing sensitive redactions BEFORE running OCR
-      if (hasSensitiveMarkup(page.annotations)) {
-        const sanitized = await renderPageForExport(
+      // Safety invariant: burn rotation and existing sensitive redactions BEFORE OCR so
+      // returned boxes share the page's displayed/annotated coordinate space.
+      const needsRender =
+        hasSensitiveMarkup(page.annotations) ||
+        Boolean(page.rotation && page.rotation % 360 !== 0);
+      if (needsRender) {
+        const rendered = await renderPageForExport(
           { ...page, filter: 'original' },
           { format: 'jpeg', quality: 'high' },
         );
-        sourceUri = sanitized.uri;
+        sourceUri = rendered.uri;
       }
       const detected = await recognizeTextBlocks(sourceUri);
-      if (sessionRef.current !== sid) return;
+      if (sessionRef.current !== sid || requestRef.current !== req) return;
       setBoxes(detected);
       setScannedOnce(true);
       recomputeCandidates(detected, customKeywordsRaw);
     } catch (err) {
-      if (sessionRef.current !== sid) return;
+      if (sessionRef.current !== sid || requestRef.current !== req) return;
       showToast(err instanceof Error ? err.message : 'Offline PII scan failed', 'error');
     } finally {
-      if (sessionRef.current === sid) setScanning(false);
+      if (sessionRef.current === sid && requestRef.current === req) {
+        scanningRef.current = false;
+        setScanning(false);
+      }
     }
   };
 
   useEffect(() => {
     sessionRef.current += 1;
+    requestRef.current += 1;
+    scanningRef.current = false;
+    setScanning(false);
     if (visible && page) {
       setBoxes([]);
       setCandidates([]);

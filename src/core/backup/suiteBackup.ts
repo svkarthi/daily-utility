@@ -1,8 +1,16 @@
 import type { PdfCategory, SavedPdf } from '../../features/pdfreader/types';
 import type { SavedPlace } from '../../features/places/types';
 import { parsePlacesBackup } from '../../features/places/utils/backup';
-import type { DocCategory, DocLayout, ScannedDocument, ScannedPage } from '../../features/scanner/types';
-import { hasSensitiveMarkup } from '../../features/scanner/utils/imageGeometry';
+import type {
+  DocCategory,
+  DocLayout,
+  SavedEditPreset,
+  ScanFilter,
+  ScannedDocument,
+  ScannedPage,
+  ToneCurvePreset,
+  ToneRecipe,
+} from '../../features/scanner/types';
 import { normalizeTags } from '../../features/snaps/store/snapsSlice';
 import type { SavedSnap, SnapCollection } from '../../features/snaps/types';
 import type { ManagedFolder } from '../storage/fileCleanup';
@@ -27,6 +35,12 @@ export type EmbeddedAssetRef = {
   base64: string;
 };
 
+export type BackupSettings = {
+  savedSignatureSvg?: string | null;
+  savedInkStampUri?: string | null;
+  savedEditPresets?: SavedEditPreset[];
+};
+
 export type SuiteBackupPayload = {
   app: 'daily-utility';
   version: 3;
@@ -35,6 +49,7 @@ export type SuiteBackupPayload = {
   documents: ScannedDocument[];
   snaps: SavedSnap[];
   pdfFiles?: SavedPdf[];
+  settings?: BackupSettings;
   driveFiles?: Record<string, DriveAssetRef>;
   embeddedFiles?: Record<string, EmbeddedAssetRef>;
 };
@@ -44,6 +59,7 @@ export type ParsedSuiteBackup = {
   documents: ScannedDocument[];
   snaps: SavedSnap[];
   pdfFiles: SavedPdf[];
+  settings?: BackupSettings;
   driveFiles: Record<string, DriveAssetRef>;
   embeddedFiles: Record<string, EmbeddedAssetRef>;
   skippedCount: number;
@@ -85,6 +101,7 @@ export function serializeSuiteBackup(data: {
   documents: ScannedDocument[];
   snaps: SavedSnap[];
   pdfFiles?: SavedPdf[];
+  settings?: BackupSettings;
   driveFiles?: Record<string, DriveAssetRef>;
   embeddedFiles?: Record<string, EmbeddedAssetRef>;
 }): string {
@@ -96,6 +113,7 @@ export function serializeSuiteBackup(data: {
     documents: data.documents,
     snaps: data.snaps,
     pdfFiles: data.pdfFiles ?? [],
+    ...(data.settings ? { settings: data.settings } : {}),
     ...(data.driveFiles && Object.keys(data.driveFiles).length > 0
       ? { driveFiles: data.driveFiles }
       : {}),
@@ -106,6 +124,71 @@ export function serializeSuiteBackup(data: {
   return JSON.stringify(payload, null, 2);
 }
 
+const VALID_SCAN_FILTERS = new Set<ScanFilter>(['original', 'document', 'bw']);
+const VALID_CURVE_PRESETS = new Set<ToneCurvePreset>([
+  'none',
+  'sCurve',
+  'liftShadows',
+  'crispInk',
+]);
+
+function parseToneRecipe(raw: unknown): ToneRecipe | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const num = (key: string, fallback: number, min: number, max: number): number => {
+    const v = typeof r[key] === 'number' && Number.isFinite(r[key]) ? (r[key] as number) : fallback;
+    return Math.max(min, Math.min(max, v));
+  };
+  const curvePreset = VALID_CURVE_PRESETS.has(r.curvePreset as ToneCurvePreset)
+    ? (r.curvePreset as ToneCurvePreset)
+    : 'none';
+  return {
+    blackPoint: num('blackPoint', 0, 0, 100),
+    whitePoint: num('whitePoint', 255, 150, 255),
+    gamma: num('gamma', 1, 0.4, 2.5),
+    curvePreset,
+    temperature: num('temperature', 0, -50, 50),
+    tint: num('tint', 0, -50, 50),
+    autoWhiteBalance: Boolean(r.autoWhiteBalance),
+    saturation: num('saturation', 1, 0, 2),
+    sharpen: num('sharpen', 0, 0, 1),
+    deshadow: num('deshadow', 0, 0, 1),
+  };
+}
+
+function parseBackupSettings(raw: unknown): BackupSettings | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const savedEditPresets: SavedEditPreset[] = [];
+  if (Array.isArray(r.savedEditPresets)) {
+    for (const item of r.savedEditPresets) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const p = item as Record<string, unknown>;
+      const id = typeof p.id === 'string' ? p.id.trim() : '';
+      const name = typeof p.name === 'string' ? p.name.trim() : '';
+      if (!id || !name) continue;
+      const filter = VALID_SCAN_FILTERS.has(p.filter as ScanFilter)
+        ? (p.filter as ScanFilter)
+        : 'original';
+      const toneRecipe = parseToneRecipe(p.toneRecipe);
+      savedEditPresets.push({
+        id,
+        name,
+        filter,
+        ...(toneRecipe ? { toneRecipe } : {}),
+      });
+    }
+  }
+  return {
+    savedSignatureSvg: typeof r.savedSignatureSvg === 'string' ? r.savedSignatureSvg : null,
+    savedInkStampUri:
+      typeof r.savedInkStampUri === 'string' && r.savedInkStampUri.trim()
+        ? r.savedInkStampUri.trim()
+        : null,
+    savedEditPresets,
+  };
+}
+
 export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
   let parsed: unknown;
   try {
@@ -114,21 +197,7 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
     throw new Error('Invalid JSON format. Please paste a valid Daily Utility backup JSON.');
   }
 
-  // Legacy array-only places backup
-  if (Array.isArray(parsed)) {
-    const legacy = parsePlacesBackup(rawJson);
-    return {
-      places: legacy.places,
-      documents: [],
-      snaps: [],
-      pdfFiles: [],
-      driveFiles: {},
-      embeddedFiles: {},
-      skippedCount: legacy.skippedCount,
-    };
-  }
-
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Backup JSON must be an object containing suite data.');
   }
 
@@ -182,6 +251,8 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
     }
   }
 
+  const settings = parseBackupSettings(obj.settings);
+
   const embeddedFiles: Record<string, EmbeddedAssetRef> = {};
   if (obj.embeddedFiles && typeof obj.embeddedFiles === 'object' && !Array.isArray(obj.embeddedFiles)) {
     for (const [key, rawRef] of Object.entries(obj.embeddedFiles as Record<string, unknown>)) {
@@ -233,16 +304,8 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
       const validPages = rawPages.filter((p) => p && typeof p.uri === 'string');
       const ocrText =
         typeof rec.ocrText === 'string' && rec.ocrText.trim() ? rec.ocrText.trim() : undefined;
-      const hasSensitive = validPages.some((p) => hasSensitiveMarkup(p.annotations));
-      // Preserve explicit ocrStale boolean; conservatively flag legacy backups that have both OCR and redactions
       const ocrStale =
-        rec.ocrStale === true
-          ? true
-          : rec.ocrStale === false
-            ? false
-            : Boolean(ocrText && hasSensitive)
-              ? true
-              : undefined;
+        rec.ocrStale === true ? true : rec.ocrStale === false ? false : undefined;
       documents.push({
         id:
           typeof rec.id === 'string' && rec.id.trim()
@@ -355,7 +418,16 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
     }
   }
 
-  return { places, documents, snaps, pdfFiles, driveFiles, embeddedFiles, skippedCount };
+  return {
+    places,
+    documents,
+    snaps,
+    pdfFiles,
+    ...(settings ? { settings } : {}),
+    driveFiles,
+    embeddedFiles,
+    skippedCount,
+  };
 }
 
 /**
@@ -376,11 +448,26 @@ export function filterBackupForAvailableFiles(
     return rest;
   });
 
-  const documents = parsed.documents.filter((doc) => {
-    const keep = doc.pages.every((page) => isAvailable(page.uri));
-    if (!keep) skippedCount++;
-    return keep;
-  });
+  const documents = parsed.documents
+    .filter((doc) => {
+      const keep = doc.pages.every((page) => isAvailable(page.uri));
+      if (!keep) skippedCount++;
+      return keep;
+    })
+    .map((doc) => ({
+      ...doc,
+      pages: doc.pages.map((page) => {
+        if (!page.annotations?.some((a) => a.type === 'stamp' && !isAvailable(a.imageUri))) {
+          return page;
+        }
+        return {
+          ...page,
+          annotations: page.annotations.filter(
+            (a) => a.type !== 'stamp' || isAvailable(a.imageUri),
+          ),
+        };
+      }),
+    }));
 
   const snaps = parsed.snaps.filter((snap) => {
     const keep = isAvailable(snap.imageUri);
@@ -394,11 +481,23 @@ export function filterBackupForAvailableFiles(
     return keep;
   });
 
+  const settings = parsed.settings
+    ? {
+        ...parsed.settings,
+        savedInkStampUri:
+          parsed.settings.savedInkStampUri &&
+          !isAvailable(parsed.settings.savedInkStampUri)
+            ? null
+            : parsed.settings.savedInkStampUri ?? null,
+      }
+    : undefined;
+
   return {
     places,
     documents,
     snaps,
     pdfFiles,
+    ...(settings ? { settings } : {}),
     driveFiles: parsed.driveFiles,
     embeddedFiles: parsed.embeddedFiles,
     skippedCount,
@@ -415,6 +514,7 @@ export function stripDeselectedDataUris(
     documents: ScannedDocument[];
     snaps: SavedSnap[];
     pdfFiles: SavedPdf[];
+    settings?: BackupSettings;
   },
   selection: {
     placePhotos: boolean;
@@ -427,6 +527,7 @@ export function stripDeselectedDataUris(
   documents: ScannedDocument[];
   snaps: SavedSnap[];
   pdfFiles: SavedPdf[];
+  settings?: BackupSettings;
 } {
   const places = selection.placePhotos
     ? data.places
@@ -440,9 +541,25 @@ export function stripDeselectedDataUris(
     ? data.documents
     : data.documents.map((doc) => ({
         ...doc,
-        pages: doc.pages.map((page) =>
-          page.uri.startsWith('data:') ? { ...page, uri: '' } : page,
-        ),
+        pages: doc.pages.map((page) => {
+          const hasDataStamp = page.annotations?.some(
+            (a) => a.type === 'stamp' && a.imageUri.startsWith('data:'),
+          );
+          if (!page.uri.startsWith('data:') && !hasDataStamp) return page;
+          return {
+            ...page,
+            ...(page.uri.startsWith('data:') ? { uri: '' } : {}),
+            ...(hasDataStamp && page.annotations
+              ? {
+                  annotations: page.annotations.map((a) =>
+                    a.type === 'stamp' && a.imageUri.startsWith('data:')
+                      ? { ...a, imageUri: '' }
+                      : a,
+                  ),
+                }
+              : {}),
+          };
+        }),
       }));
 
   const snaps = selection.snaps
@@ -457,5 +574,18 @@ export function stripDeselectedDataUris(
         pdf.fileUri.startsWith('data:') ? { ...pdf, fileUri: '' } : pdf,
       );
 
-  return { places, documents, snaps, pdfFiles };
+  const settings = data.settings
+    ? {
+        ...data.settings,
+        ...(selection.scans
+          ? {}
+          : {
+              savedInkStampUri: data.settings.savedInkStampUri?.startsWith('data:')
+                ? null
+                : data.settings.savedInkStampUri ?? null,
+            }),
+      }
+    : undefined;
+
+  return { places, documents, snaps, pdfFiles, ...(settings ? { settings } : {}) };
 }

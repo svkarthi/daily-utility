@@ -70,6 +70,7 @@ export default function ExportPdfSheet({
     if (visible && doc) {
       setLayout(doc.layout ?? 'standard');
       setPageIndex(0);
+      setExactPrint('none');
     }
   }, [visible, doc]);
 

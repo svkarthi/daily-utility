@@ -72,7 +72,7 @@ const basePdf: SavedPdf = {
   updatedAt: '2026-12-11T10:00:00.000Z',
 };
 
-describe('JSON backup export & restore (v2 legacy & v3 full suite)', () => {
+describe('JSON backup export & restore (full suite)', () => {
   it('round-trips v2 places-only backups and skips corrupted entries', () => {
     const json = serializePlacesBackup([basePlace]);
     const parsed = parsePlacesBackup(json);
@@ -144,4 +144,55 @@ describe('Settings security reducers', () => {
     const state = settingsReducer(undefined, setAppLock({ lockEnabled: true, fallbackPin: '2580' }));
     expect(state.security).toEqual({ lockEnabled: true, fallbackPin: '2580' });
   });
+});
+
+describe('Backup settings & stamp availability', () => {
+
+  it('removes missing stamp annotations and saved ink stamp while keeping presets', () => {
+    const stampDoc: ScannedDocument = {
+      ...baseDoc,
+      pages: [
+        {
+          ...baseDoc.pages[0],
+          annotations: [
+            { id: 'r1', type: 'redact', x: 0.1, y: 0.1, width: 0.2, height: 0.1 },
+            {
+              id: 'st1',
+              type: 'stamp',
+              x: 0.2,
+              y: 0.2,
+              width: 0.2,
+              height: 0.1,
+              imageUri: 'file:///signatures/missing_stamp.png',
+            },
+          ],
+        },
+      ],
+    };
+    const parsed = parseSuiteBackup(
+      serializeSuiteBackup({
+        places: [],
+        documents: [stampDoc],
+        snaps: [],
+        pdfFiles: [],
+        settings: {
+          savedInkStampUri: 'file:///signatures/missing_saved_stamp.png',
+          savedEditPresets: [{ id: 'p1', name: 'Contract', filter: 'bw' }],
+        },
+      }),
+    );
+    const result = filterBackupForAvailableFiles(
+      parsed,
+      (uri) => uri === 'file:///scanned-docs/p1.jpg',
+    );
+    expect(result.documents).toHaveLength(1);
+    expect(result.documents[0].pages[0].annotations).toEqual([
+      expect.objectContaining({ id: 'r1', type: 'redact' }),
+    ]);
+    expect(result.settings?.savedInkStampUri).toBeNull();
+    expect(result.settings?.savedEditPresets).toEqual([
+      { id: 'p1', name: 'Contract', filter: 'bw' },
+    ]);
+  });
+
 });

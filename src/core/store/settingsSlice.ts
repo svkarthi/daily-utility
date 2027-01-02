@@ -120,6 +120,9 @@ const settingsSlice = createSlice({
     deleteEditPreset(state, action: PayloadAction<string>) {
       state.savedEditPresets = (state.savedEditPresets ?? []).filter((p) => p.id !== action.payload);
     },
+    setSavedEditPresets(state, action: PayloadAction<SavedEditPreset[]>) {
+      state.savedEditPresets = action.payload.slice(0, 12);
+    },
     setGoogleClientIds(
       state,
       action: PayloadAction<{ webClientId: string; androidClientId: string; iosClientId: string }>,
@@ -174,6 +177,7 @@ export const {
   setSavedInkStampUri,
   saveEditPreset,
   deleteEditPreset,
+  setSavedEditPresets,
   setGoogleClientIds,
   setGoogleDriveSession,
   setGoogleLastBackedUpAt,

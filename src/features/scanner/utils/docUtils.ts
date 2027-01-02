@@ -9,7 +9,7 @@ import {
   type ScannedDocument,
   type ScannedPage,
 } from '../types';
-import { hasSensitiveMarkup } from './imageGeometry';
+import { getShapeLineRotation } from './imageGeometry';
 
 export type SignatureStroke = {
   color: string;
@@ -91,18 +91,12 @@ export function estimatePdfSizeLabel(pageCount: number, quality: PdfQuality): st
 
 /**
  * Returns OCR text that is safe to search, display, copy, share, or export.
- * Suppresses text when:
- * - `ocrStale === true` (pages were retaken, removed, cropped, or redacted after OCR), OR
- * - `ocrStale === undefined` (legacy pre-v2.3 scan) AND any page has sensitive redaction/whiteout.
- * Explicit `ocrStale === false` means OCR was freshly run on sanitized pixels or manually reviewed.
+ * Suppresses text when `ocrStale === true` (pages were retaken, removed, cropped, or redacted after OCR).
  */
 export function getSafeDocumentOcrText(doc: ScannedDocument): string | undefined {
   const trimmed = doc.ocrText?.trim();
   if (!trimmed) return undefined;
   if (doc.ocrStale === true) return undefined;
-  if (doc.ocrStale !== false && doc.pages.some((p) => hasSensitiveMarkup(p.annotations))) {
-    return undefined;
-  }
   return trimmed;
 }
 
@@ -147,7 +141,8 @@ function renderAnnotationHtml(ann: PageAnnotation): string {
     return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:#ffffff;border-radius:2px;"></div>`;
   }
   if (ann.type === 'heal') {
-    return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:#f8f7f4;border-radius:3px;"></div>`;
+    // Preview uses a neutral marker; the paper tone is sampled from surrounding pixels on export.
+    return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:rgba(148,163,184,0.35);border:1px dashed rgba(100,116,139,0.7);border-radius:3px;"></div>`;
   }
   if (ann.type === 'highlight') {
     return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:rgba(250,204,21,0.38);border-radius:2px;"></div>`;
@@ -157,25 +152,55 @@ function renderAnnotationHtml(ann: PageAnnotation): string {
   }
   if (ann.type === 'text') {
     const bg = ann.bgColor ? `background:${escapeHtml(ann.bgColor)};` : '';
-    return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};${bg}color:${escapeHtml(ann.color)};opacity:${ann.opacity ?? 1};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;border-radius:4px;text-align:center;">${escapeHtml(ann.text)}</div>`;
+    // Match native/web: 58% of box height, shrinking to fit ~92% of box width.
+    const widthFitCqw = (92 / (0.58 * Math.max(1, ann.text.length))).toFixed(2);
+    return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};${bg}color:${escapeHtml(ann.color)};opacity:${ann.opacity ?? 1};display:flex;align-items:center;justify-content:center;border-radius:4px;text-align:center;container-type:size;overflow:hidden;"><span style="font-weight:700;font-size:max(12px,min(58cqh,${widthFitCqw}cqw));line-height:1;white-space:nowrap;">${escapeHtml(ann.text)}</span></div>`;
   }
   if (ann.type === 'shape') {
+    const color = escapeHtml(ann.color);
+    const sw = `max(2px,${(ann.strokeWidth * 100).toFixed(2)}cqmin)`;
+    const strokeAttrs = `stroke="${color}" stroke-width="${sw}" vector-effect="non-scaling-stroke"`;
+    const lineDir = getShapeLineRotation(ann);
+    const lineCoords =
+      lineDir === 90
+        ? 'x1="4" y1="4" x2="96" y2="96"'
+        : lineDir === 180
+          ? 'x1="96" y1="4" x2="4" y2="96"'
+          : lineDir === 270
+            ? 'x1="96" y1="96" x2="4" y2="4"'
+            : 'x1="4" y1="96" x2="96" y2="4"';
+    const arrowCoords =
+      lineDir === 90
+        ? 'x1="6" y1="6" x2="94" y2="94"'
+        : lineDir === 180
+          ? 'x1="94" y1="6" x2="6" y2="94"'
+          : lineDir === 270
+            ? 'x1="94" y1="94" x2="6" y2="6"'
+            : 'x1="6" y1="94" x2="94" y2="6"';
+    const arrowHead =
+      lineDir === 90
+        ? 'M 68 94 L 94 94 L 94 68'
+        : lineDir === 180
+          ? 'M 32 94 L 6 94 L 6 68'
+          : lineDir === 270
+            ? 'M 32 6 L 6 6 L 6 32'
+            : 'M 68 6 L 94 6 L 94 32';
     const shapeSvg =
       ann.shape === 'ellipse'
-        ? `<ellipse cx="50" cy="50" rx="46" ry="46" stroke="${escapeHtml(ann.color)}" stroke-width="6" fill="none" />`
+        ? `<ellipse cx="50" cy="50" rx="46" ry="46" ${strokeAttrs} fill="none" />`
         : ann.shape === 'line'
-          ? `<line x1="4" y1="96" x2="96" y2="4" stroke="${escapeHtml(ann.color)}" stroke-width="6" stroke-linecap="round" />`
+          ? `<line ${lineCoords} ${strokeAttrs} stroke-linecap="round" />`
           : ann.shape === 'arrow'
-            ? `<line x1="6" y1="94" x2="94" y2="6" stroke="${escapeHtml(ann.color)}" stroke-width="6" stroke-linecap="round" /><path d="M 70 6 L 94 6 L 94 30" stroke="${escapeHtml(ann.color)}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none" />`
-            : `<rect x="4" y="4" width="92" height="92" stroke="${escapeHtml(ann.color)}" stroke-width="6" fill="none" />`;
+            ? `<line ${arrowCoords} ${strokeAttrs} stroke-linecap="round" /><path d="${arrowHead}" ${strokeAttrs} stroke-linecap="round" stroke-linejoin="round" fill="none" />`
+            : `<rect x="4" y="4" width="92" height="92" ${strokeAttrs} fill="none" />`;
     return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;left:${left};top:${top};width:${width};height:${height};opacity:${ann.opacity ?? 1};pointer-events:none;">${shapeSvg}</svg>`;
   }
   if (ann.type === 'path') {
     const d = ann.points
       .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
       .join(' ');
-    const sw = Math.max(4, ann.strokeWidth * 1000).toFixed(1);
-    return `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;opacity:${ann.opacity ?? 1};pointer-events:none;"><path d="${d}" stroke="${escapeHtml(ann.color)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>`;
+    const sw = `max(2px,${(ann.strokeWidth * 100).toFixed(2)}cqmin)`;
+    return `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;opacity:${ann.opacity ?? 1};pointer-events:none;"><path d="${d}" stroke="${escapeHtml(ann.color)}" stroke-width="${sw}" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>`;
   }
 
   const encodedSvg = encodeURIComponent(ann.svgMarkup);
@@ -388,6 +413,7 @@ export function buildPdfHtml(
       display: flex;
       align-items: center;
       justify-content: center;
+      container-type: size;
     }
     .id-sheet {
       gap: 10px;
@@ -411,6 +437,7 @@ export function buildPdfHtml(
       align-items: center;
       justify-content: center;
       overflow: hidden;
+      container-type: size;
     }
     .exact-sheet {
       gap: 10mm;

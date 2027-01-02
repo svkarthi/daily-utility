@@ -13,7 +13,7 @@ import {
 } from '../sync/googleDriveBackup';
 import { isBackupFileAvailable } from './fileAvailability';
 import { readLocalFileAsBase64, writeRestoredMediaFile } from './mediaFileIo';
-import type { DriveAssetRef, ParsedSuiteBackup } from './suiteBackup';
+import type { BackupSettings, DriveAssetRef, ParsedSuiteBackup } from './suiteBackup';
 
 export type DriveMediaProgress = {
   completed: number;
@@ -74,6 +74,14 @@ export function scanPageAssetKey(docId: string, pageId: string): string {
   return `scan:${docId}:${pageId}`;
 }
 
+export function scanStampAssetKey(docId: string, pageId: string, annotationId: string): string {
+  return `scanstamp:${docId}:${pageId}:${annotationId}`;
+}
+
+export function savedInkStampAssetKey(): string {
+  return 'settings:inkStamp';
+}
+
 export function snapAssetKey(snapId: string): string {
   return `snap:${snapId}`;
 }
@@ -104,6 +112,7 @@ export async function uploadSelectedDriveMedia(
     documents: ScannedDocument[];
     snaps: SavedSnap[];
     pdfFiles: SavedPdf[];
+    settings?: BackupSettings;
   },
   selection: GoogleDriveSyncSelection,
   onProgress?: (progress: DriveMediaProgress) => void,
@@ -138,7 +147,31 @@ export async function uploadSelectedDriveMedia(
           ext,
           mimeType,
         });
+        for (const ann of page.annotations ?? []) {
+          if (ann.type !== 'stamp' || !ann.imageUri) continue;
+          const stamp = inferExtAndMime(ann.imageUri, 'jpg');
+          pending.push({
+            key: scanStampAssetKey(doc.id, page.id, ann.id),
+            uri: ann.imageUri,
+            folder: 'scanned-docs',
+            namePrefix: `media__scanned-docs__${sanitizeSegment(doc.id)}_${sanitizeSegment(page.id)}_stamp_${sanitizeSegment(ann.id)}`,
+            ext: stamp.ext,
+            mimeType: stamp.mimeType,
+          });
+        }
       }
+    }
+    const savedInkStampUri = data.settings?.savedInkStampUri;
+    if (savedInkStampUri) {
+      const stamp = inferExtAndMime(savedInkStampUri, 'jpg');
+      pending.push({
+        key: savedInkStampAssetKey(),
+        uri: savedInkStampUri,
+        folder: 'scanned-docs',
+        namePrefix: 'media__scanned-docs__saved_ink_stamp',
+        ext: stamp.ext,
+        mimeType: stamp.mimeType,
+      });
     }
   }
 
@@ -301,6 +334,7 @@ export type CurrentDriveAssetSnapshot = {
   documents: ScannedDocument[];
   snaps: SavedSnap[];
   pdfFiles: SavedPdf[];
+  settings?: BackupSettings;
 };
 
 function buildCurrentAssetUriMap(snapshot: CurrentDriveAssetSnapshot): {
@@ -315,7 +349,15 @@ function buildCurrentAssetUriMap(snapshot: CurrentDriveAssetSnapshot): {
   for (const doc of snapshot.documents) {
     for (const page of doc.pages) {
       if (page.uri) uriByKey.set(scanPageAssetKey(doc.id, page.id), page.uri);
+      for (const ann of page.annotations ?? []) {
+        if (ann.type === 'stamp' && ann.imageUri) {
+          uriByKey.set(scanStampAssetKey(doc.id, page.id, ann.id), ann.imageUri);
+        }
+      }
     }
+  }
+  if (snapshot.settings?.savedInkStampUri) {
+    uriByKey.set(savedInkStampAssetKey(), snapshot.settings.savedInkStampUri);
   }
   for (const snap of snapshot.snaps) {
     if (snap.imageUri) uriByKey.set(snapAssetKey(snap.id), snap.imageUri);
@@ -638,7 +680,19 @@ export async function restoreSelectedDriveMedia(
   for (const doc of parsed.documents) {
     for (const page of doc.pages) {
       maybeQueue(scanPageAssetKey(doc.id, page.id), page.uri, selection.scans);
+      for (const ann of page.annotations ?? []) {
+        if (ann.type === 'stamp') {
+          maybeQueue(scanStampAssetKey(doc.id, page.id, ann.id), ann.imageUri, selection.scans);
+        }
+      }
     }
+  }
+  if (parsed.settings) {
+    maybeQueue(
+      savedInkStampAssetKey(),
+      parsed.settings.savedInkStampUri ?? undefined,
+      selection.scans,
+    );
   }
   for (const snap of parsed.snaps) {
     maybeQueue(snapAssetKey(snap.id), snap.imageUri, selection.snaps);
@@ -717,7 +771,18 @@ export async function restoreSelectedDriveMedia(
     ...doc,
     pages: doc.pages.map((page) => {
       const uri = restoredUriByKey.get(scanPageAssetKey(doc.id, page.id));
-      return uri ? { ...page, uri } : page;
+      let nextPage = uri ? { ...page, uri } : page;
+      if (page.annotations?.some((a) => a.type === 'stamp')) {
+        nextPage = {
+          ...nextPage,
+          annotations: page.annotations.map((ann) => {
+            if (ann.type !== 'stamp') return ann;
+            const stampUri = restoredUriByKey.get(scanStampAssetKey(doc.id, page.id, ann.id));
+            return stampUri ? { ...ann, imageUri: stampUri } : ann;
+          }),
+        };
+      }
+      return nextPage;
     }),
   }));
 
@@ -733,6 +798,12 @@ export async function restoreSelectedDriveMedia(
       return uri ? { ...pdf, fileUri: uri } : pdf;
     });
 
+  const restoredInkStampUri = restoredUriByKey.get(savedInkStampAssetKey());
+  const settings =
+    parsed.settings && restoredInkStampUri
+      ? { ...parsed.settings, savedInkStampUri: restoredInkStampUri }
+      : parsed.settings;
+
   return {
     backup: {
       ...parsed,
@@ -740,6 +811,7 @@ export async function restoreSelectedDriveMedia(
       documents,
       snaps,
       pdfFiles,
+      ...(settings ? { settings } : {}),
     },
     createdUris,
     downloadedCount,

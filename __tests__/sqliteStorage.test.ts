@@ -32,15 +32,6 @@ jest.mock('expo-sqlite', () => ({
   }),
 }));
 
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  getItem: async () => JSON.stringify({ places: JSON.stringify({
-    items: [
-      { id: 'legacy-place', name: 'Old library', latitude: 13, longitude: 80 },
-      { id: 'bad-place', name: 'No coordinates' },
-    ],
-  }) }),
-}));
-
 const older = '2026-01-01T00:00:00.000Z';
 const newer = '2026-01-02T00:00:00.000Z';
 const dates = { createdAt: older, updatedAt: older, isFavorite: true };
@@ -67,23 +58,10 @@ async function verifyCrud<T extends { id: string; createdAt: string; updatedAt: 
   expect(await driver.loadAll()).toEqual([]);
 }
 
-// Simulate a pre-1.3 documents table before the shared database initializes.
-mockDatabase.exec(`
-  CREATE TABLE documents (
-    id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL,
-    notes TEXT, pages_json TEXT NOT NULL, is_favorite INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-  );
-`);
-mockDatabase.prepare('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-  .run('legacy-doc', 'Old document', 'work', null, '{bad json', 0, older, older);
-
 afterAll(() => mockDatabase.close());
 
-it('migrates valid legacy places and round-trips photos and visit history', async () => {
-  expect(await placesDriver.loadAll()).toMatchObject([{
-    id: 'legacy-place', name: 'Old library', category: 'other', visitCount: 0,
-  }]);
+it('initializes a fresh schema and round-trips places with photos and visit history', async () => {
+  expect(await placesDriver.loadAll()).toEqual([]);
   expect(mockDatabase.prepare('PRAGMA user_version').get()).toMatchObject({ user_version: 2 });
   const original: SavedPlace = {
     ...dates, id: 'place', name: 'Library', address: 'Main Road', category: 'other',
@@ -95,10 +73,8 @@ it('migrates valid legacy places and round-trips photos and visit history', asyn
   });
 });
 
-it('upgrades older document tables and round-trips pages and OCR text', async () => {
-  expect(await documentsDriver.loadAll()).toMatchObject([{
-    id: 'legacy-doc', layout: 'standard', ocrText: undefined, pages: [],
-  }]);
+it('round-trips document pages and OCR text', async () => {
+  expect(await documentsDriver.loadAll()).toEqual([]);
   const original: ScannedDocument = {
     ...dates, id: 'doc', title: 'Passport', layout: 'idCard', category: 'ids',
     notes: 'Personal', ocrText: 'Name', ocrStale: true, pages: [{

@@ -113,8 +113,33 @@ export function rotateAnnotations90Cw(
         ]),
       };
     }
+    if (ann.type === 'shape' && (ann.shape === 'line' || ann.shape === 'arrow')) {
+      const current = getShapeLineRotation(ann);
+      const nextRotation = ((current + 90) % 360) as PageRotation;
+      return {
+        ...ann,
+        x: base.x,
+        y: base.y,
+        width: base.width,
+        height: base.height,
+        lineRotation: nextRotation,
+      };
+    }
     return base;
   });
+}
+
+/**
+ * Returns the clockwise orientation of a line/arrow shape within its bounding box.
+ * 0 = bottom-left → top-right, 90 = top-left → bottom-right, 180 / 270 reverse diagonals.
+ */
+export function getShapeLineRotation(
+  ann: Extract<PageAnnotation, { type: 'shape' }>,
+): PageRotation {
+  if (ann.lineRotation === 0 || ann.lineRotation === 90 || ann.lineRotation === 180 || ann.lineRotation === 270) {
+    return ann.lineRotation;
+  }
+  return 0;
 }
 
 /**

@@ -608,6 +608,7 @@ it('copies existing OCR text and deletes the document from DocumentDetailScreen'
 const markedScan = {
   layout: 'standard' as const,
   id: 'scan', title: 'Signed receipt', category: 'work' as const,
+  ocrStale: true as const,
   createdAt: '2025-01-01', updatedAt: '2026-01-01', isFavorite: false,
   pages: [{
     id: 'page', uri: 'file:///scan.jpg', rotation: 0 as const, filter: 'original' as const,
@@ -616,7 +617,7 @@ const markedScan = {
   }],
 };
 
-it('keeps legacy OCR hidden when saving without reviewing the text', async () => {
+it('keeps stale OCR hidden when saving without reviewing the text', async () => {
   const store = storeForLibrary();
   mockRouteParams = { documentId: 'scan' };
   store.dispatch(hydrateDocuments({

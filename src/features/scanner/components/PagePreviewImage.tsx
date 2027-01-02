@@ -5,7 +5,7 @@ import Svg, { Ellipse, Line, Path, Rect, SvgXml } from 'react-native-svg';
 import { radius, useTheme } from '@core/theme';
 import type { PageAnnotation, PageRotation, ScanFilter } from '../types';
 import { getCssFilter } from '../utils/docUtils';
-import { computeContainedRect } from '../utils/imageGeometry';
+import { computeContainedRect, getShapeLineRotation } from '../utils/imageGeometry';
 
 type PagePreviewImageProps = {
   uri: string;
@@ -67,19 +67,25 @@ export default function PagePreviewImage({
     setNaturalSize(null);
   }, [uri]);
 
-  const annotationFrameStyle = useMemo(() => {
+  const annotationFrameRect = useMemo(() => {
     if (!naturalSize || width <= 0 || height <= 0) {
-      return StyleSheet.absoluteFill;
+      return { x: 0, y: 0, width, height };
     }
-    const rect = computeContainedRect(width, height, naturalSize.width, naturalSize.height, rotation);
-    return {
-      position: 'absolute' as const,
-      left: rect.x,
-      top: rect.y,
-      width: rect.width,
-      height: rect.height,
-    };
+    return computeContainedRect(width, height, naturalSize.width, naturalSize.height, rotation);
   }, [naturalSize, width, height, rotation]);
+
+  const annotationFrameStyle = useMemo(
+    () => ({
+      position: 'absolute' as const,
+      left: annotationFrameRect.x,
+      top: annotationFrameRect.y,
+      width: annotationFrameRect.width,
+      height: annotationFrameRect.height,
+    }),
+    [annotationFrameRect],
+  );
+
+  const frameMinDim = Math.min(annotationFrameRect.width, annotationFrameRect.height);
 
   // A rotated photo is laid out in its unrotated, swapped box and then turned
   // around its centre. This keeps contain-fitting identical to the bounds the
@@ -174,7 +180,14 @@ export default function PagePreviewImage({
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    style={[styles.textAnnLabel, { color: ann.color }]}
+                    minimumFontScale={0.4}
+                    style={[
+                      styles.textAnnLabel,
+                      {
+                        color: ann.color,
+                        fontSize: Math.max(12, Math.round(ann.height * annotationFrameRect.height * 0.58)),
+                      },
+                    ]}
                   >
                     {ann.text}
                   </Text>
@@ -182,20 +195,84 @@ export default function PagePreviewImage({
               );
             }
             if (ann.type === 'shape') {
+              const strokePx = Math.max(2, ann.strokeWidth * frameMinDim);
+              const lineDir = getShapeLineRotation(ann);
+              const lineCoords =
+                lineDir === 90
+                  ? { x1: 4, y1: 4, x2: 96, y2: 96 }
+                  : lineDir === 180
+                    ? { x1: 96, y1: 4, x2: 4, y2: 96 }
+                    : lineDir === 270
+                      ? { x1: 96, y1: 96, x2: 4, y2: 4 }
+                      : { x1: 4, y1: 96, x2: 96, y2: 4 };
+              const arrowCoords =
+                lineDir === 90
+                  ? { x1: 6, y1: 6, x2: 94, y2: 94 }
+                  : lineDir === 180
+                    ? { x1: 94, y1: 6, x2: 6, y2: 94 }
+                    : lineDir === 270
+                      ? { x1: 94, y1: 94, x2: 6, y2: 6 }
+                      : { x1: 6, y1: 94, x2: 94, y2: 6 };
+              const arrowHead =
+                lineDir === 90
+                  ? 'M 68 94 L 94 94 L 94 68'
+                  : lineDir === 180
+                    ? 'M 32 94 L 6 94 L 6 68'
+                    : lineDir === 270
+                      ? 'M 32 6 L 6 6 L 6 32'
+                      : 'M 68 6 L 94 6 L 94 32';
               return (
                 <View key={ann.id} style={[boxStyle, ann.opacity !== undefined ? { opacity: ann.opacity } : undefined]}>
                   <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
                     {ann.shape === 'ellipse' ? (
-                      <Ellipse cx="50" cy="50" rx="46" ry="46" stroke={ann.color} strokeWidth="6" fill="none" />
+                      <Ellipse
+                        cx="50"
+                        cy="50"
+                        rx="46"
+                        ry="46"
+                        stroke={ann.color}
+                        strokeWidth={strokePx}
+                        vectorEffect="non-scaling-stroke"
+                        fill="none"
+                      />
                     ) : ann.shape === 'line' ? (
-                      <Line x1="4" y1="96" x2="96" y2="4" stroke={ann.color} strokeWidth="6" strokeLinecap="round" />
+                      <Line
+                        {...lineCoords}
+                        stroke={ann.color}
+                        strokeWidth={strokePx}
+                        vectorEffect="non-scaling-stroke"
+                        strokeLinecap="round"
+                      />
                     ) : ann.shape === 'arrow' ? (
                       <>
-                        <Line x1="6" y1="94" x2="94" y2="6" stroke={ann.color} strokeWidth="6" strokeLinecap="round" />
-                        <Path d="M 70 6 L 94 6 L 94 30" stroke={ann.color} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                        <Line
+                          {...arrowCoords}
+                          stroke={ann.color}
+                          strokeWidth={strokePx}
+                          vectorEffect="non-scaling-stroke"
+                          strokeLinecap="round"
+                        />
+                        <Path
+                          d={arrowHead}
+                          stroke={ann.color}
+                          strokeWidth={strokePx}
+                          vectorEffect="non-scaling-stroke"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          fill="none"
+                        />
                       </>
                     ) : (
-                      <Rect x="4" y="4" width="92" height="92" stroke={ann.color} strokeWidth="6" fill="none" />
+                      <Rect
+                        x="4"
+                        y="4"
+                        width="92"
+                        height="92"
+                        stroke={ann.color}
+                        strokeWidth={strokePx}
+                        vectorEffect="non-scaling-stroke"
+                        fill="none"
+                      />
                     )}
                   </Svg>
                 </View>
@@ -211,7 +288,8 @@ export default function PagePreviewImage({
                     <Path
                       d={d}
                       stroke={ann.color}
-                      strokeWidth={Math.max(4, ann.strokeWidth * 1000)}
+                      strokeWidth={Math.max(2, ann.strokeWidth * frameMinDim)}
+                      vectorEffect="non-scaling-stroke"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       fill="none"
@@ -261,7 +339,10 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   healBox: {
-    backgroundColor: '#F8F7F4',
+    backgroundColor: 'rgba(148, 163, 184, 0.35)',
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(100, 116, 139, 0.7)',
     borderRadius: 3,
   },
   highlightBox: {
@@ -280,7 +361,7 @@ const styles = StyleSheet.create({
   },
   textAnnLabel: {
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: 12,
     textAlign: 'center',
   },
 });

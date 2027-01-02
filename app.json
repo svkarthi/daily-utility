@@ -3,7 +3,7 @@
     "name": "Daily Utility",
     "slug": "daily-utility",
     "scheme": "dailyutility",
-    "version": "2.4.0",
+    "version": "2.4.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "splash": {

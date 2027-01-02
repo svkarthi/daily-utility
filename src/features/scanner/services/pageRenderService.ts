@@ -10,7 +10,7 @@ import {
   type ScannedPage,
 } from '../types';
 import { getCssFilter } from '../utils/docUtils';
-import { hasSensitiveMarkup } from '../utils/imageGeometry';
+import { getShapeLineRotation, hasSensitiveMarkup } from '../utils/imageGeometry';
 import { renderEditedPageNative } from './imageTransformService';
 
 export type RenderedPageOutput = {
@@ -32,10 +32,6 @@ export function pageHasVisualEdits(page: ScannedPage): boolean {
 
 export function documentHasSensitiveMarkup(doc: ScannedDocument): boolean {
   return doc.pages.some((p) => hasSensitiveMarkup(p.annotations));
-}
-
-export function pageNeedsLegacyMarkupReview(page: ScannedPage): boolean {
-  return Boolean(page.annotations && page.annotations.length > 0 && page.annotationSpace !== 'image');
 }
 
 async function getImageWidthSafe(uri: string): Promise<number | null> {
@@ -251,16 +247,21 @@ async function drawAnnotationsOnCanvas(
         ctx.ellipse(ax + aw / 2, ay + ah / 2, aw / 2, ah / 2, 0, 0, Math.PI * 2);
         ctx.stroke();
       } else if (ann.shape === 'line' || ann.shape === 'arrow') {
+        const lineDir = getShapeLineRotation(ann);
+        const startX = lineDir === 180 || lineDir === 270 ? ax + aw : ax;
+        const startY = lineDir === 0 || lineDir === 270 ? ay + ah : ay;
+        const endX = lineDir === 180 || lineDir === 270 ? ax : ax + aw;
+        const endY = lineDir === 0 || lineDir === 270 ? ay : ay + ah;
         ctx.beginPath();
-        ctx.moveTo(ax, ay + ah);
-        ctx.lineTo(ax + aw, ay);
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
         if (ann.shape === 'arrow') {
-          const angle = Math.atan2(-ah, aw);
+          const angle = Math.atan2(endY - startY, endX - startX);
           const head = Math.max(12, Math.min(aw, ah) * 0.22);
-          ctx.moveTo(ax + aw, ay);
-          ctx.lineTo(ax + aw - head * Math.cos(angle - 0.52), ay - head * Math.sin(angle - 0.52));
-          ctx.moveTo(ax + aw, ay);
-          ctx.lineTo(ax + aw - head * Math.cos(angle + 0.52), ay - head * Math.sin(angle + 0.52));
+          ctx.moveTo(endX, endY);
+          ctx.lineTo(endX - head * Math.cos(angle - 0.52), endY - head * Math.sin(angle - 0.52));
+          ctx.moveTo(endX, endY);
+          ctx.lineTo(endX - head * Math.cos(angle + 0.52), endY - head * Math.sin(angle + 0.52));
         }
         ctx.stroke();
       } else {
@@ -393,14 +394,6 @@ export async function renderPageForExport(
     includeBase64?: boolean;
   } = {},
 ): Promise<RenderedPageOutput> {
-  // P0 SAFETY GATE: Legacy pre-v2.3 canvas-relative redactions can shift on export.
-  // Require explicit confirmation in Edit -> Markup (which sets annotationSpace = 'image') first.
-  if (pageNeedsLegacyMarkupReview(page) && hasSensitiveMarkup(page.annotations)) {
-    throw new Error(
-      'This page has older redaction markup. Open Edit → Markup and tap Apply to confirm placement before exporting.',
-    );
-  }
-
   const format = options.format ?? 'jpeg';
   const quality = options.quality ?? 'high';
   const preset = PDF_QUALITY_PRESETS[quality];

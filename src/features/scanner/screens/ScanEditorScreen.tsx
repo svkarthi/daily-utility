@@ -20,6 +20,7 @@ import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePrev
 import { AppButton, AppText, Card, Chip, useStickyFooterPadding } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import {
+  deleteEditPreset,
   saveEditPreset,
   setSavedInkStampUri,
   setSavedSignatureSvg,
@@ -37,7 +38,6 @@ import SplitSpreadModal from '../components/SplitSpreadModal';
 import ToneLabModal from '../components/ToneLabModal';
 import type { ScannerStackParamList } from '../navigation/types';
 import { extractTextFromPages } from '../services/ocrService';
-import { pageNeedsLegacyMarkupReview } from '../services/pageRenderService';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
 import {
   captureScanPages,
@@ -112,6 +112,7 @@ export default function ScanEditorScreen() {
     () => Boolean(existing?.ocrText?.trim() && !getSafeDocumentOcrText(existing)),
   );
   const [pages, updatePages] = useState<ScannedPage[]>(existing?.pages ?? []);
+  const pagesRef = useRef<ScannedPage[]>(existing?.pages ?? []);
   const [historyPast, setHistoryPast] = useState<ScannedPage[][]>([]);
   const [historyFuture, setHistoryFuture] = useState<ScannedPage[][]>([]);
   const originalPagesRef = useRef<Map<string, ScannedPage>>(
@@ -120,20 +121,20 @@ export default function ScanEditorScreen() {
   // Invalidate pending extraction synchronously, including edits batched by React.
   const ocrRevision = useRef(0);
   const setPages = useCallback((next: React.SetStateAction<ScannedPage[]>) => {
+    const prev = pagesRef.current;
+    const resolved = typeof next === 'function' ? next(prev) : next;
     ocrRevision.current += 1;
-    updatePages((prev) => {
-      const resolved = typeof next === 'function' ? next(prev) : next;
-      if (resolved !== prev) {
-        for (const p of resolved) {
-          if (!originalPagesRef.current.has(p.id)) {
-            originalPagesRef.current.set(p.id, p);
-          }
-        }
-        setHistoryPast((past) => [...past.slice(-24), prev]);
-        setHistoryFuture([]);
+    if (resolved === prev) return;
+    // Keep history/ref bookkeeping outside React's state updater so it stays pure.
+    pagesRef.current = resolved;
+    for (const p of resolved) {
+      if (!originalPagesRef.current.has(p.id)) {
+        originalPagesRef.current.set(p.id, p);
       }
-      return resolved;
-    });
+    }
+    updatePages(resolved);
+    setHistoryPast((past) => [...past.slice(-24), prev]);
+    setHistoryFuture([]);
   }, []);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
@@ -164,11 +165,9 @@ export default function ScanEditorScreen() {
       try {
         const { pages: added, usedAutoCornerDetection } = await captureScanPages(source);
         if (added.length > 0) {
-          setPages((prev) => {
-            const next = [...prev, ...added];
-            setSelectedIdx(next.length - 1);
-            return next;
-          });
+          const next = [...pagesRef.current, ...added];
+          setPages(next);
+          setSelectedIdx(next.length - 1);
           showToast(
             usedAutoCornerDetection
               ? `Auto-cropped ${added.length} ${added.length === 1 ? 'page' : 'pages'}`
@@ -218,6 +217,7 @@ export default function ScanEditorScreen() {
         return { ...p, rotation: nextRotation(p.rotation), annotations: rotatedAnns };
       }),
     );
+    if (ocrText.trim()) setOcrStale(true);
     showToast('Rotated 90°', 'info');
   };
 
@@ -272,31 +272,37 @@ export default function ScanEditorScreen() {
     );
   };
 
-  const handleApplyAdjustedUri = (newUri: string, meta?: { burnedMarkup?: boolean }) => {
-    // Brightness & contrast preserve exact page geometry; if De-Shadow burned sensitive
-    // markup into pixels, clear rotation & annotations so they are not double-applied.
+  const handleApplyAdjustedUri = (
+    newUri: string,
+    meta?: { burnedMarkup?: boolean; filter?: ScanFilter },
+  ) => {
+    // Brightness & contrast preserve exact page geometry; if De-Shadow / Tone Lab burned
+    // sensitive markup into pixels, clear rotation & annotations so they are not double-applied.
     setPages((prev) =>
-      prev.map((p, idx) =>
-        idx === selectedIdx
-          ? meta?.burnedMarkup
-            ? {
-                ...p,
-                uri: newUri,
-                rotation: 0,
-                annotations: undefined,
-                annotationSpace: undefined,
-              }
-            : { ...p, uri: newUri }
-          : p,
-      ),
+      prev.map((p, idx) => {
+        if (idx !== selectedIdx) return p;
+        const nextFilter = meta?.filter ?? p.filter;
+        if (meta?.burnedMarkup) {
+          return {
+            ...p,
+            uri: newUri,
+            filter: nextFilter,
+            rotation: 0,
+            annotations: undefined,
+            annotationSpace: undefined,
+          };
+        }
+        return { ...p, uri: newUri, filter: nextFilter };
+      }),
     );
+    if (ocrText.trim()) setOcrStale(true);
     showToast('Adjustments applied', 'success');
   };
 
   const handleApplyToneLabUri = (
     newUri: string,
     recipe: ToneRecipe,
-    meta?: { burnedMarkup?: boolean },
+    meta?: { burnedMarkup?: boolean; filter?: ScanFilter },
   ) => {
     if (activePage) {
       lastToneByPageRef.current.set(activePage.id, recipe);
@@ -330,11 +336,20 @@ export default function ScanEditorScreen() {
           burnedMarkup = true;
         }
         const res = await applyToneRecipe(sourceUri, copiedEdits.toneRecipe);
-        if (res.status === 'applied') {
-          nextUri = res.uri;
-          lastToneByPageRef.current.set(activePage.id, copiedEdits.toneRecipe);
+        if (res.status !== 'applied') {
+          // Never mutate the page (or clear redactions) unless the edited pixels were produced.
+          showToast(
+            res.status === 'unavailable'
+              ? res.message
+              : 'Could not apply copied tone edits to this page.',
+            'error',
+          );
+          return;
         }
+        nextUri = res.uri;
+        lastToneByPageRef.current.set(activePage.id, copiedEdits.toneRecipe);
       }
+      if (ocrText.trim()) setOcrStale(true);
       setPages((prev) =>
         prev.map((p, idx) =>
           idx === selectedIdx
@@ -382,6 +397,7 @@ export default function ScanEditorScreen() {
   const handleApplySplit = (firstUri: string, secondUri: string) => {
     if (!activePage) return;
     const now = new Date().toISOString();
+    // SplitSpreadModal burns rotation and all annotations into the split source pixels.
     const firstPage: ScannedPage = {
       id: `page_${Date.now()}_a_${Math.random().toString(36).slice(2, 6)}`,
       uri: firstUri,
@@ -408,9 +424,11 @@ export default function ScanEditorScreen() {
   const handleUndo = () => {
     if (historyPast.length === 0) return;
     const previous = historyPast[historyPast.length - 1];
+    const current = pagesRef.current;
     ocrRevision.current += 1;
     setHistoryPast((past) => past.slice(0, -1));
-    setHistoryFuture((future) => [pages, ...future.slice(0, 24)]);
+    setHistoryFuture((future) => [current, ...future.slice(0, 24)]);
+    pagesRef.current = previous;
     updatePages(previous);
     setSelectedIdx((idx) => Math.max(0, Math.min(idx, Math.max(0, previous.length - 1))));
     showToast('Undid last change', 'info');
@@ -419,9 +437,11 @@ export default function ScanEditorScreen() {
   const handleRedo = () => {
     if (historyFuture.length === 0) return;
     const next = historyFuture[0];
+    const current = pagesRef.current;
     ocrRevision.current += 1;
     setHistoryFuture((future) => future.slice(1));
-    setHistoryPast((past) => [...past.slice(-24), pages]);
+    setHistoryPast((past) => [...past.slice(-24), current]);
+    pagesRef.current = next;
     updatePages(next);
     setSelectedIdx((idx) => Math.max(0, Math.min(idx, Math.max(0, next.length - 1))));
     showToast('Redid change', 'info');
@@ -739,20 +759,6 @@ export default function ScanEditorScreen() {
                     </Pressable>
                   ) : null}
                 </View>
-              ) : null}
-
-              {/* Legacy markup alignment notice for pre-v2.3 marked pages */}
-              {pageNeedsLegacyMarkupReview(activePage) ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setMarkupOpen(true)}
-                  style={styles.legacyNotice}
-                >
-                  <MaterialCommunityIcons name="alert-outline" size={15} color="#FDE68A" />
-                  <AppText size={11} semibold color="#FEF3C7" style={styles.flex}>
-                    Older markup found — tap Markup to verify placement before exporting.
-                  </AppText>
-                </Pressable>
               ) : null}
 
               {/* Adobe-style Horizontal Dark Scanner Toolbar */}
@@ -1384,6 +1390,7 @@ export default function ScanEditorScreen() {
         page={activePage}
         savedPresets={savedEditPresets}
         onSavePreset={(preset) => dispatch(saveEditPreset(preset))}
+        onDeletePreset={(presetId) => dispatch(deleteEditPreset(presetId))}
         onApplyUri={handleApplyToneLabUri}
         onClose={() => setToneLabOpen(false)}
       />
@@ -1491,17 +1498,6 @@ const styles = StyleSheet.create({
   },
   studioChipIdle: {
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  legacyNotice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(217, 119, 6, 0.24)',
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.45)',
   },
   staleOcrBanner: {
     flexDirection: 'row',

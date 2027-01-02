@@ -40,19 +40,16 @@ export function parsePlacesBackup(rawJson: string): ParseBackupResult {
     throw new Error('Invalid JSON format. Please paste a valid Daily Utility backup JSON.');
   }
 
-  let candidateList: unknown[];
-  if (Array.isArray(parsed)) {
-    candidateList = parsed;
-  } else if (
-    parsed &&
-    typeof parsed === 'object' &&
-    'places' in parsed &&
-    Array.isArray((parsed as { places: unknown }).places)
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed) ||
+    !('places' in parsed) ||
+    !Array.isArray((parsed as { places: unknown }).places)
   ) {
-    candidateList = (parsed as { places: unknown[] }).places;
-  } else {
     throw new Error('Backup JSON must contain a "places" array.');
   }
+  const candidateList = (parsed as { places: unknown[] }).places;
 
   const valid: SavedPlace[] = [];
   let skippedCount = 0;

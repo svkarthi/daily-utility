@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ViewStyle } from 'react-native';
 
 import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { useToast } from '@core/components/ToastProvider';
@@ -16,19 +16,26 @@ import { renderPageForExport } from '../services/pageRenderService';
 import {
   DEFAULT_TONE_RECIPE,
   type SavedEditPreset,
+  type ScanFilter,
   type ScannedPage,
   type ToneCurvePreset,
   type ToneRecipe,
 } from '../types';
 import { hasSensitiveMarkup } from '../utils/imageGeometry';
 import BeforeAfterCompare from './BeforeAfterCompare';
+import PagePreviewImage from './PagePreviewImage';
 
 type ToneLabModalProps = {
   visible: boolean;
   page: ScannedPage | undefined;
   savedPresets?: SavedEditPreset[];
   onSavePreset?: (preset: SavedEditPreset) => void;
-  onApplyUri: (newUri: string, recipe: ToneRecipe, meta?: { burnedMarkup?: boolean }) => void;
+  onDeletePreset?: (presetId: string) => void;
+  onApplyUri: (
+    newUri: string,
+    recipe: ToneRecipe,
+    meta?: { burnedMarkup?: boolean; filter?: ScanFilter },
+  ) => void;
   onClose: () => void;
 };
 
@@ -122,6 +129,7 @@ export default function ToneLabModal({
   page,
   savedPresets = [],
   onSavePreset,
+  onDeletePreset,
   onApplyUri,
   onClose,
 }: ToneLabModalProps) {
@@ -133,6 +141,7 @@ export default function ToneLabModal({
   const [presetName, setPresetName] = useState('');
   const [savingPreset, setSavingPreset] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [presetFilter, setPresetFilter] = useState<ScanFilter | null>(null);
   const sessionRef = useRef(0);
 
   useEffect(() => {
@@ -140,6 +149,7 @@ export default function ToneLabModal({
     const sid = sessionRef.current;
     if (visible && page) {
       setRecipe(DEFAULT_TONE_RECIPE);
+      setPresetFilter(null);
       setCompareMode(false);
       setSavingPreset(false);
       setPresetName('');
@@ -181,7 +191,10 @@ export default function ToneLabModal({
       const res = await applyToneRecipe(sourceUri, recipe);
       if (sessionRef.current !== sid) return;
       if (res.status === 'applied') {
-        onApplyUri(res.uri, recipe, burnedMarkup ? { burnedMarkup: true } : undefined);
+        const meta: { burnedMarkup?: boolean; filter?: ScanFilter } = {};
+        if (burnedMarkup) meta.burnedMarkup = true;
+        if (presetFilter) meta.filter = presetFilter;
+        onApplyUri(res.uri, recipe, Object.keys(meta).length > 0 ? meta : undefined);
         onClose();
       } else if (res.status !== 'unchanged') {
         showToast(res.message, 'error');
@@ -215,13 +228,13 @@ export default function ToneLabModal({
 
   const previewStyle = getLivePreviewStyle(recipe);
   const rawImg = (
-    <Image
-      source={{ uri: page.uri }}
-      resizeMode="contain"
-      style={[
-        styles.previewImg,
-        page.rotation ? { transform: [{ rotate: `${page.rotation}deg` }] } : undefined,
-      ]}
+    <PagePreviewImage
+      uri={page.uri}
+      filter={page.filter}
+      rotation={page.rotation}
+      annotations={page.annotations}
+      height={175}
+      frameStyle={styles.previewFrame}
     />
   );
   const editedImg = <View style={[styles.previewFilterWrap, previewStyle]}>{rawImg}</View>;
@@ -283,18 +296,35 @@ export default function ToneLabModal({
         {savedPresets.length > 0 ? (
           <View style={styles.chipRow}>
             {savedPresets.map((p) => (
-              <Chip
-                key={p.id}
-                label={p.name}
-                icon="bookmark-outline"
-                active={false}
-                onPress={() => {
-                  if (p.toneRecipe) setRecipe(p.toneRecipe);
-                }}
-              />
+              <View key={p.id} style={styles.presetItem}>
+                <Chip
+                  label={p.name}
+                  icon="bookmark-outline"
+                  active={presetFilter === p.filter && Boolean(p.toneRecipe)}
+                  onPress={() => {
+                    if (p.toneRecipe) setRecipe(p.toneRecipe);
+                    setPresetFilter(p.filter);
+                  }}
+                />
+                {onDeletePreset ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete preset ${p.name}`}
+                    hitSlop={6}
+                    onPress={() => onDeletePreset(p.id)}
+                    style={styles.presetDeleteBtn}
+                  >
+                    <MaterialCommunityIcons name="close-circle-outline" size={16} color={colors.muted} />
+                  </Pressable>
+                ) : null}
+              </View>
             ))}
           </View>
         ) : null}
+
+        <AppText size={10} color={colors.muted}>
+          Approximate live preview — saved output uses the full offline tone pipeline.
+        </AppText>
 
         {/* Preview + Compare */}
         <View style={styles.previewWrap}>
@@ -488,9 +518,18 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  previewImg: {
-    width: '100%',
-    height: '100%',
+  previewFrame: {
+    borderWidth: 0,
+    borderRadius: 0,
+    backgroundColor: '#0F172A',
+  },
+  presetItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  presetDeleteBtn: {
+    padding: 2,
+    marginLeft: -2,
   },
   histCard: {
     borderRadius: radius.md,

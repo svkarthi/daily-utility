@@ -17,6 +17,7 @@ import {
 } from '../src/core/security/secureStorage.web';
 import settings, {
   clearGoogleDriveSession,
+  hydrateSecureSession,
   setAppLock,
   setGoogleDriveSession,
 } from '../src/core/store/settingsSlice';
@@ -78,20 +79,16 @@ beforeEach(() => {
 });
 
 describe('secureSession & secureSessionMiddleware', () => {
-  it('migrates legacy plaintext PIN and token into secure storage', async () => {
+  it('clears any in-memory secrets when secure storage is empty', async () => {
     const store = makeStore();
-    store.dispatch(setAppLock({ lockEnabled: true, fallbackPin: '2468' }));
-    store.dispatch(setGoogleDriveSession({ accessToken: 'legacy-tok', userEmail: 'a@b.com' }));
-    await Promise.resolve();
-    mockStore.clear();
-    jest.clearAllMocks();
+    store.dispatch(hydrateSecureSession({ fallbackPin: '2468', googleAccessToken: 'old-tok' }));
 
     await restoreSecureSession(() => store.getState(), store.dispatch);
 
-    expect(setSecureItem).toHaveBeenCalledWith(SECURE_PIN_KEY, '2468');
-    expect(setSecureItem).toHaveBeenCalledWith(SECURE_GOOGLE_TOKEN_KEY, 'legacy-tok');
-    expect(store.getState().settings.security.fallbackPin).toBe('2468');
-    expect(store.getState().settings.googleDrive.accessToken).toBe('legacy-tok');
+    expect(getSecureItem).toHaveBeenCalledWith(SECURE_PIN_KEY);
+    expect(getSecureItem).toHaveBeenCalledWith(SECURE_GOOGLE_TOKEN_KEY);
+    expect(store.getState().settings.security.fallbackPin).toBeNull();
+    expect(store.getState().settings.googleDrive.accessToken).toBeNull();
   });
 
   it('prefers values from secure storage on hydration', async () => {

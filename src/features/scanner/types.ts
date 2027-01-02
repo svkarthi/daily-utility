@@ -118,6 +118,8 @@ export type PageAnnotation =
       shape: ShapeKind;
       color: string;
       strokeWidth: number;
+      /** Clockwise rotation of a line/arrow within its box (0 = bottom-left → top-right) */
+      lineRotation?: PageRotation;
     })
   | (BoxAnnotationBase & {
       type: 'text';
@@ -132,10 +134,7 @@ export type ScannedPage = {
   rotation: PageRotation;
   filter: ScanFilter;
   annotations?: PageAnnotation[];
-  /**
-   * 'image' means annotation coordinates are normalized to the rendered image bounds (v2.3+).
-   * Undefined on older marked scans whose coordinates were relative to the outer canvas frame.
-   */
+  /** Annotation coordinates are normalized to the rendered image bounds. */
   annotationSpace?: 'image';
   addedAt: string;
 };

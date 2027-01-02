@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { useToast } from '@core/components/ToastProvider';
@@ -16,6 +16,7 @@ import { renderPageForExport } from '../services/pageRenderService';
 import type { ScannedPage } from '../types';
 import { hasSensitiveMarkup } from '../utils/imageGeometry';
 import BeforeAfterCompare from './BeforeAfterCompare';
+import PagePreviewImage from './PagePreviewImage';
 
 type AdjustPageModalProps = {
   visible: boolean;
@@ -151,13 +152,13 @@ export default function AdjustPageModal({
   const liveFilterStyle = getLiveAdjustFilterStyle(brightness, contrast, deshadowStrength);
 
   const rawPreview = (
-    <Image
-      source={{ uri: page.uri }}
-      resizeMode="contain"
-      style={[
-        styles.previewImg,
-        page.rotation ? { transform: [{ rotate: `${page.rotation}deg` }] } : undefined,
-      ]}
+    <PagePreviewImage
+      uri={page.uri}
+      filter={page.filter}
+      rotation={page.rotation}
+      annotations={page.annotations}
+      height={210}
+      frameStyle={styles.previewFrame}
     />
   );
 
@@ -248,6 +249,9 @@ export default function AdjustPageModal({
           editedPreview
         )}
       </View>
+      <AppText size={10} color={colors.muted}>
+        Approximate preview — saved output uses native illumination flattening.
+      </AppText>
 
       {/* One-Tap De-Shadow Toggle + Strength Stepper */}
       <View style={[styles.controlRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -418,9 +422,10 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  previewImg: {
-    width: '100%',
-    height: '100%',
+  previewFrame: {
+    borderWidth: 0,
+    borderRadius: 0,
+    backgroundColor: '#0F172A',
   },
   controlRow: {
     flexDirection: 'row',

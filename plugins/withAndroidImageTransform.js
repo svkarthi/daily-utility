@@ -487,8 +487,41 @@ class ImageTransformModule(
 
   private fun parseColorSafe(hex: String?, fallback: Int): Int {
     if (hex.isNullOrBlank()) return fallback
+    val raw = hex.trim()
     return try {
-      Color.parseColor(hex)
+      if (raw.startsWith("#")) {
+        Color.parseColor(raw)
+      } else {
+        val lower = raw.lowercase()
+        if (lower.startsWith("rgba(") || lower.startsWith("rgb(")) {
+          val inner = lower.substringAfter("(").substringBefore(")")
+          val parts = inner.split(",").map { it.trim() }
+          if (parts.size >= 3) {
+            fun channel(part: String): Int {
+              val value = if (part.endsWith("%")) {
+                part.dropLast(1).toFloat() * 2.55f
+              } else {
+                part.toFloat()
+              }
+              return value.roundToInt().coerceIn(0, 255)
+            }
+            val r = channel(parts[0])
+            val g = channel(parts[1])
+            val b = channel(parts[2])
+            val a = if (parts.size >= 4) {
+              val alphaValue = parts[3].toFloat()
+              (if (alphaValue <= 1f) alphaValue * 255f else alphaValue).roundToInt().coerceIn(0, 255)
+            } else {
+              255
+            }
+            Color.argb(a, r, g, b)
+          } else {
+            Color.parseColor(raw)
+          }
+        } else {
+          Color.parseColor(raw)
+        }
+      }
     } catch (_: Throwable) {
       fallback
     }
@@ -531,8 +564,9 @@ class ImageTransformModule(
     val shape = obj.optString("shape", "rect")
     val color = parseColorSafe(obj.optString("color"), Color.parseColor("#DC2626"))
     val opacity = obj.optDouble("opacity", 1.0).coerceIn(0.05, 1.0)
-    val strokeNorm = obj.optDouble("strokeWidth", 0.006).coerceIn(0.001, 0.05)
-    val strokePx = (strokeNorm * min(outW, outH)).toFloat().coerceAtLeast(2.5f)
+    val strokeNorm = obj.optDouble("strokeWidth", 0.007).coerceIn(0.001, 0.05)
+    val strokePx = (strokeNorm * min(outW, outH)).toFloat().coerceAtLeast(2f)
+    val lineDir = (((obj.optInt("lineRotation", 0) % 360) + 360) % 360)
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       style = Paint.Style.STROKE
@@ -545,17 +579,27 @@ class ImageTransformModule(
 
     when (shape) {
       "ellipse" -> canvas.drawOval(rect, paint)
-      "line" -> canvas.drawLine(rect.left, rect.bottom, rect.right, rect.top, paint)
+      "line" -> {
+        val sx = if (lineDir == 180 || lineDir == 270) rect.right else rect.left
+        val sy = if (lineDir == 0 || lineDir == 270) rect.bottom else rect.top
+        val ex = if (lineDir == 180 || lineDir == 270) rect.left else rect.right
+        val ey = if (lineDir == 0 || lineDir == 270) rect.top else rect.bottom
+        canvas.drawLine(sx, sy, ex, ey, paint)
+      }
       "arrow" -> {
-        canvas.drawLine(rect.left, rect.bottom, rect.right, rect.top, paint)
-        val angle = atan2((rect.top - rect.bottom).toDouble(), (rect.right - rect.left).toDouble())
-        val headLen = max(14f, min(rect.width(), rect.height()) * 0.22f)
-        val x1 = (rect.right - headLen * cos(angle - 0.52)).toFloat()
-        val y1 = (rect.top - headLen * sin(angle - 0.52)).toFloat()
-        val x2 = (rect.right - headLen * cos(angle + 0.52)).toFloat()
-        val y2 = (rect.top - headLen * sin(angle + 0.52)).toFloat()
-        canvas.drawLine(rect.right, rect.top, x1, y1, paint)
-        canvas.drawLine(rect.right, rect.top, x2, y2, paint)
+        val sx = if (lineDir == 180 || lineDir == 270) rect.right else rect.left
+        val sy = if (lineDir == 0 || lineDir == 270) rect.bottom else rect.top
+        val ex = if (lineDir == 180 || lineDir == 270) rect.left else rect.right
+        val ey = if (lineDir == 0 || lineDir == 270) rect.top else rect.bottom
+        canvas.drawLine(sx, sy, ex, ey, paint)
+        val angle = atan2((ey - sy).toDouble(), (ex - sx).toDouble())
+        val headLen = max(12f, min(rect.width(), rect.height()) * 0.22f)
+        val x1 = (ex - headLen * cos(angle - 0.52)).toFloat()
+        val y1 = (ey - headLen * sin(angle - 0.52)).toFloat()
+        val x2 = (ex - headLen * cos(angle + 0.52)).toFloat()
+        val y2 = (ey - headLen * sin(angle + 0.52)).toFloat()
+        canvas.drawLine(ex, ey, x1, y1, paint)
+        canvas.drawLine(ex, ey, x2, y2, paint)
       }
       else -> canvas.drawRect(rect, paint)
     }
@@ -570,10 +614,12 @@ class ImageTransformModule(
     val alphaInt = (opacity * 255).roundToInt().coerceIn(10, 255)
 
     if (bgHex.isNotBlank()) {
+      val bgColor = parseColorSafe(bgHex, Color.WHITE)
+      val bgAlpha = (Color.alpha(bgColor) * opacity).roundToInt().coerceIn(10, 255)
       val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        this.color = parseColorSafe(bgHex, Color.WHITE)
-        alpha = alphaInt
+        this.color = Color.rgb(Color.red(bgColor), Color.green(bgColor), Color.blue(bgColor))
+        alpha = bgAlpha
       }
       canvas.drawRoundRect(rect, 6f, 6f, bgPaint)
     }

@@ -24,7 +24,6 @@ import PagePreviewImage from '../components/PagePreviewImage';
 import type { ScannerStackParamList } from '../navigation/types';
 import { extractTextFromPages } from '../services/ocrService';
 import { exportPageAsImage, saveDocumentImagesToGallery } from '../services/imageExportService';
-import { pageNeedsLegacyMarkupReview } from '../services/pageRenderService';
 import { exportDocumentAsPdf, saveScannedDocToPdfReader } from '../services/pdfExportService';
 import {
   copyPageToClipboard,
@@ -267,19 +266,6 @@ export default function DocumentDetailScreen() {
               {doc.notes}
             </AppText>
           </View>
-        ) : null}
-
-        {doc.pages.some(pageNeedsLegacyMarkupReview) ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => navigation.navigate('ScanEditor', { documentId: doc.id })}
-            style={[styles.notesBox, { backgroundColor: colors.surface }]}
-          >
-            <MaterialCommunityIcons name="alert-outline" size={16} color="#D97706" />
-            <AppText size={12} color={colors.text} style={styles.flex}>
-              Older markup detected — tap Edit → Markup to confirm redaction placement before exporting.
-            </AppText>
-          </Pressable>
         ) : null}
 
         <AppButton
