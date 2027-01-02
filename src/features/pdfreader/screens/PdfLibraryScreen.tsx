@@ -28,6 +28,7 @@ import {
   useBottomInset,
 } from '@core/components/ui';
 import { useHideOnScroll } from '@core/navigation/ChromeVisibilityContext';
+import { deleteManagedFile } from '@core/storage/fileCleanup';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
@@ -39,6 +40,7 @@ import {
 import { getSafeDocumentOcrText } from '../../scanner/utils/docUtils';
 import type { PdfReaderStackParamList } from '../navigation/types';
 import {
+  findMatchingPdfByContent,
   mergePdfDocuments,
   pickPdfDocuments,
   printPdfFile,
@@ -116,17 +118,38 @@ export default function PdfLibraryScreen() {
 
       let firstId: string | null = null;
       let existingCount = 0;
-      const currentPdfs = pdfsRef.current;
+      const knownPdfs: SavedPdf[] = [...pdfsRef.current];
       for (const item of picked) {
-        const existing = findMatchingPdf(currentPdfs, item);
+        const existing = await findMatchingPdfByContent(knownPdfs, item);
         if (existing) {
           existingCount += 1;
           if (!firstId) firstId = existing.id;
+          // Remove redundant copy created by picker persistence when matching an existing PDF
+          if (item.fileUri !== existing.fileUri) {
+            deleteManagedFile(item.fileUri);
+          }
           dispatch(recordPdfOpened(existing.id));
         } else {
           const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
           if (!firstId) firstId = id;
           dispatch(addPdfFile({ ...item, id }));
+          const now = new Date().toISOString();
+          knownPdfs.unshift({
+            id,
+            title: item.title,
+            fileName: item.fileName,
+            fileUri: item.fileUri,
+            fileSizeBytes: item.fileSizeBytes,
+            pageCount: item.pageCount ?? 0,
+            lastPage: 1,
+            category: item.category,
+            bookmarks: [],
+            annotations: [],
+            isFavorite: false,
+            lastOpenedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          });
         }
       }
 

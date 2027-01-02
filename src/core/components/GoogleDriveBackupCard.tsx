@@ -14,7 +14,7 @@ import {
   cleanupUnusedRestoredUris,
   detectMissingBackupRecords,
   type DriveMediaProgress,
-  mergePreservedDriveFiles,
+  resolvePreservedDriveFiles,
   restoreSelectedDriveMedia,
   uploadSelectedDriveMedia,
 } from '../backup/driveMediaSync';
@@ -251,24 +251,37 @@ export function GoogleDriveBackupCard() {
         try {
           const prevParsed =
             cachedPrevBackup ?? parseSuiteBackup(await downloadSuiteBackupFromDrive(accessToken));
-          const pdfRevisions = new Map(
-            pdfFiles.map((p) => [p.id, p.sourceScanUpdatedAt]),
-          );
-          finalDriveFiles = mergePreservedDriveFiles(
+          finalDriveFiles = await resolvePreservedDriveFiles(
             prevParsed.driveFiles,
             media.driveFiles,
             syncFiles,
             new Set(media.failedKeys),
-            pdfRevisions,
+            { places, documents, snaps, pdfFiles },
           );
         } catch (err) {
-          if (err instanceof Error && err.message.includes('expired')) {
+          if (
+            err instanceof Error &&
+            (err.message.includes('expired') || err.message.includes('Could not verify'))
+          ) {
             throw err;
           }
           throw new Error(
             'Could not read your existing Drive backup to preserve other files. Backup aborted — please try again.',
           );
         }
+      }
+
+      // If any selected file failed to upload OR was skipped (>20 MB) and could NOT be verified
+      // against an existing unchanged Drive blob, abort before overwriting the previous recoverable
+      // Drive manifest (and before running any remote cleanup).
+      const unresolvedKeys = media.failedKeys.filter((k) => !finalDriveFiles[k]);
+      if (unresolvedKeys.length > 0 && media.existingByName.has(DRIVE_BACKUP_FILENAME)) {
+        const hasUploadErr = media.uploadErrorKeys.some((k) => !finalDriveFiles[k]);
+        throw new Error(
+          hasUploadErr
+            ? `Backup incomplete: ${unresolvedKeys.length} file${unresolvedKeys.length === 1 ? '' : 's'} failed to upload. Your previous Drive backup was kept intact — please retry.`
+            : `Backup paused: ${unresolvedKeys.length} file${unresolvedKeys.length === 1 ? '' : 's'} exceed the 20 MB Drive limit. Your previous Drive backup was kept intact.`,
+        );
       }
 
       const sanitized = stripDeselectedDataUris(
@@ -283,8 +296,8 @@ export function GoogleDriveBackupCard() {
       const ts = meta.modifiedTime || new Date().toISOString();
       dispatch(setGoogleLastBackedUpAt(ts));
 
-      // Only clean up obsolete Drive media for actively selected categories when there were zero upload failures
-      if (media.failedCount === 0) {
+      // Only clean up obsolete Drive media for actively selected categories when there were zero failures or oversized skips
+      if (media.failedCount === 0 && media.skippedTooLargeCount === 0) {
         void cleanupOrphanedDriveMedia(
           accessToken,
           media.existingByName,

@@ -30,6 +30,7 @@ import PdfJsCanvasViewer, {
 import type { PdfReaderStackParamList } from '../navigation/types';
 import {
   extractPdfPageRange,
+  findMatchingPdfByContent,
   persistExternalPdfUri,
   printPdfFile,
   readPdfAsBase64,
@@ -151,17 +152,20 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           return;
         }
         const imported = await persistExternalPdfUri(uri, name);
+        const shouldDeleteTempCopy = (fileUri: string) =>
+          fileUri !== uri || fileUri.includes('/pdf-library/open_');
         if (cancelled) {
-          if (imported.fileUri !== uri) deleteManagedFile(imported.fileUri);
+          if (shouldDeleteTempCopy(imported.fileUri)) deleteManagedFile(imported.fileUri);
           return;
         }
-        const existing = findMatchingPdf(allPdfsRef.current, imported);
+        const existing = await findMatchingPdfByContent(allPdfsRef.current, imported);
+        if (cancelled) {
+          if (shouldDeleteTempCopy(imported.fileUri)) deleteManagedFile(imported.fileUri);
+          return;
+        }
         if (existing) {
           // Clean up any redundant copy created by either JS import or the native Open With receiver
-          if (
-            imported.fileUri !== existing.fileUri &&
-            (imported.fileUri !== uri || imported.fileUri.includes('/pdf-library/open_'))
-          ) {
+          if (imported.fileUri !== existing.fileUri && shouldDeleteTempCopy(imported.fileUri)) {
             deleteManagedFile(imported.fileUri);
           }
           setImportedId(existing.id);
@@ -171,6 +175,9 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           setImportedId(id);
         }
       } catch (err) {
+        if (uri.includes('/pdf-library/open_')) {
+          deleteManagedFile(uri);
+        }
         if (!cancelled) {
           setLoadError(err instanceof Error ? err.message : 'Could not open PDF file.');
           setLoadingFile(false);
@@ -407,7 +414,8 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
   };
 
   const outdatedScan = resolvedId?.startsWith('scan_pdf_') && !pdf;
-  if (loadError || outdatedScan) {
+  const missingPdf = Boolean(pdfId && pdfHydrated && !pdf && !outdatedScan);
+  if (loadError || outdatedScan || missingPdf) {
     return (
       <View style={[styles.centerState, { backgroundColor: colors.bg }]}>
         <MaterialCommunityIcons name="file-alert-outline" size={44} color={colors.danger} />
@@ -415,7 +423,11 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           Could not open PDF
         </AppText>
         <AppText size={13} color={colors.muted} style={styles.centered}>
-          {outdatedScan ? 'Reopen the updated document from Doc Scanner.' : loadError}
+          {outdatedScan
+            ? 'Reopen the updated document from Doc Scanner.'
+            : missingPdf
+              ? 'This PDF could not be found in your library.'
+              : loadError}
         </AppText>
         <AppButton label="Back to PDF Library" onPress={() => navigation.popTo('PdfLibrary')} />
       </View>

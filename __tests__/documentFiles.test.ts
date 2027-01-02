@@ -174,14 +174,60 @@ it('imports Android files into the library, preserves existing library URIs, and
   expect((await pagesIn(output.fileUri))[0].getWidth()).toBe(250);
 });
 
-it('keeps a failed Android import accessible by its original URI and falls back to the picker size', async () => {
+it('rejects a failed Android import instead of returning a temporary picker URI', async () => {
   mockPlatform = 'android';
   const uri = 'file:///external/Missing%20File.pdf';
   mockGetDocument.mockResolvedValueOnce({ canceled: false, assets: [{ uri, size: 100 }] });
-  await expect(pickPdfDocuments()).resolves.toMatchObject([{
-    fileUri: uri, fileName: 'Missing_File.pdf', pageCount: 0, fileSizeBytes: 100,
-  }]);
+  await expect(pickPdfDocuments()).rejects.toThrow(/Could not save PDF to app storage/);
   await expect(readPdfAsBase64(uri)).rejects.toThrow('Missing file');
+});
+
+it('separates different PDFs that share the same filename and exact byte size while matching identical bytes', async () => {
+  mockPlatform = 'android';
+  const { findMatchingPdfByContent } = require('../src/features/pdfreader/services/pdfFileService');
+  const blueBytes = new TextEncoder().encode('%PDF-1.4\nBLUE_CONTENT_0001\n%%EOF');
+  const goldBytes = new TextEncoder().encode('%PDF-1.4\nGOLD_CONTENT_0001\n%%EOF');
+  expect(blueBytes.length).toBe(goldBytes.length);
+
+  const blueUri = 'file:///documents/pdf-library/blue_report.pdf';
+  const goldUri = 'file:///documents/pdf-library/gold_report.pdf';
+  const blueCopyUri = 'file:///documents/pdf-library/blue_copy_report.pdf';
+  mockFiles.set(blueUri, blueBytes);
+  mockFiles.set(goldUri, goldBytes);
+  mockFiles.set(blueCopyUri, new Uint8Array(blueBytes));
+
+  const existing = [
+    {
+      id: 'pdf-blue',
+      title: 'report',
+      fileName: 'report.pdf',
+      fileUri: blueUri,
+      fileSizeBytes: blueBytes.length,
+      pageCount: 1,
+      lastPage: 1,
+      category: 'other',
+      bookmarks: [],
+      annotations: [],
+      isFavorite: false,
+      lastOpenedAt: '2027-01-02T00:00:00.000Z',
+      createdAt: '2027-01-02T00:00:00.000Z',
+      updatedAt: '2027-01-02T00:00:00.000Z',
+    },
+  ];
+
+  const differentMatch = await findMatchingPdfByContent(existing, {
+    fileName: 'report.pdf',
+    fileUri: goldUri,
+    fileSizeBytes: goldBytes.length,
+  });
+  expect(differentMatch).toBeUndefined();
+
+  const identicalMatch = await findMatchingPdfByContent(existing, {
+    fileName: 'report.pdf',
+    fileUri: blueCopyUri,
+    fileSizeBytes: blueBytes.length,
+  });
+  expect(identicalMatch?.id).toBe('pdf-blue');
 });
 
 const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII=';

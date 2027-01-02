@@ -340,9 +340,7 @@ export function buildPdfViewerHtml(): string {
     const scrollH = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
 
     let bestPage = currentPage;
-    if (totalPages > 1 && scrollY + vh >= scrollH - 20) {
-      bestPage = totalPages;
-    } else if (scrollY <= 12) {
+    if (scrollY <= 12) {
       bestPage = 1;
     } else {
       let bestVisible = -1;
@@ -352,6 +350,15 @@ export function buildPdfViewerHtml(): string {
         if (visible > bestVisible) {
           bestVisible = visible;
           bestPage = i + 1;
+        }
+      }
+      // Only snap to the last page at scroll bottom if the last page actually occupies
+      // at least half the viewport (prevents jumping from penultimate page on tall screens).
+      if (totalPages > 1 && scrollY + vh >= scrollH - 12) {
+        const lastRect = pageWraps[totalPages - 1].getBoundingClientRect();
+        const lastVisible = Math.max(0, Math.min(lastRect.bottom, vh) - Math.max(lastRect.top, 0));
+        if (lastVisible >= Math.min(vh * 0.5, lastRect.height * 0.85) && lastVisible >= bestVisible) {
+          bestPage = totalPages;
         }
       }
     }
@@ -426,6 +433,8 @@ export function buildPdfViewerHtml(): string {
       renderPage(startPage + 1);
     }
     if (startPage > 1 && viewMode === 'continuous' && pageWraps[startPage - 1]) {
+      // Suppress scroll-driven pageChanged emissions while initial layout settles on startPage
+      programmaticScrollUntil = Date.now() + 700;
       pageWraps[startPage - 1].scrollIntoView({ behavior: 'auto', block: 'start' });
     }
     hideStatus();

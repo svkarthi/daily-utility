@@ -83,6 +83,17 @@ jest.mock('../src/features/scanner/components/SignaturePadModal', () => ({
 jest.mock('../src/features/pdfreader/services/pdfFileService', () => ({
   persistExternalPdfUri: (uri: string) => mockPersist(uri),
   readPdfAsBase64: (uri: string) => mockRead(uri),
+  findMatchingPdfByContent: async (
+    items: Array<{ id: string; fileUri: string; fileName: string; fileSizeBytes: number }>,
+    candidate: { id?: string; fileUri: string; fileName: string; fileSizeBytes: number },
+  ) =>
+    items.find(
+      (p) =>
+        (candidate.id && p.id === candidate.id) ||
+        p.fileUri === candidate.fileUri ||
+        (p.fileName.toLowerCase() === candidate.fileName.toLowerCase() &&
+          p.fileSizeBytes === candidate.fileSizeBytes),
+    ),
   extractPdfPageRange: (...args: unknown[]) => mockSplit(...args),
   signOrStampExistingPdf: (...args: unknown[]) => mockSign(...args),
   sharePdfFile: (...args: unknown[]) => mockShare(...args),

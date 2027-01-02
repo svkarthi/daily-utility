@@ -13,21 +13,30 @@ import type { SavedSnap } from '../types';
 export type SnapMediaSource = 'camera' | 'library';
 
 async function persistNativeSnap(uri: string): Promise<string> {
+  const dir = new Directory(Paths.document, 'snap-vault');
+  if (!dir.exists) {
+    dir.create({ intermediates: true });
+  }
+  const ext = uri.split('.').pop()?.split('?')[0] || 'jpg';
+  const dest = new File(
+    dir,
+    `snap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`,
+  );
   try {
-    const dir = new Directory(Paths.document, 'snap-vault');
-    if (!dir.exists) {
-      dir.create({ intermediates: true });
-    }
-    const ext = uri.split('.').pop()?.split('?')[0] || 'jpg';
-    const dest = new File(
-      dir,
-      `snap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`,
-    );
     const src = new File(uri);
     await src.copy(dest);
     return dest.uri;
-  } catch {
-    return uri;
+  } catch (err) {
+    try {
+      if (dest.exists) dest.delete();
+    } catch {
+      // ignore cleanup failure
+    }
+    throw new Error(
+      err instanceof Error && err.message
+        ? `Could not save image to Snap Vault: ${err.message}`
+        : 'Could not save image to Snap Vault. Check available storage space and try again.',
+    );
   }
 }
 

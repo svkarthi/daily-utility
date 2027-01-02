@@ -146,9 +146,20 @@ export default function SaveSnapScreen() {
       return;
     }
 
-    const persistedUris = await Promise.all(
-      imageUris.map((u) => persistSnapToVaultIfNeeded(u)),
-    );
+    let persistedUris: string[];
+    try {
+      persistedUris = await Promise.all(
+        imageUris.map((u) => persistSnapToVaultIfNeeded(u)),
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Could not save image to Snap Vault. Check available storage space and try again.',
+        'error',
+      );
+      return;
+    }
     const baseTitle = title.trim() || defaultSnapTitle(collection);
     const parsedTags = parseTagInput(tagText);
 

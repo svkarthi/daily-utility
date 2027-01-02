@@ -136,14 +136,14 @@ describe('PDF Reader utils & slice', () => {
       addPdfBookmark({ id: 'pdf-orig', page: 3, label: 'Amount Due' }),
     );
 
-    // Re-opening the same file (same fileName + fileSizeBytes, new temp URI & ID)
+    // Re-opening the same managed file URI preserves bookmarks and lastPage
     state = pdfFilesReducer(
       state,
       addPdfFile({
         id: 'pdf-dup',
         title: 'Electricity Bill',
         fileName: 'eb_dec.pdf',
-        fileUri: 'file:///pdf-library/eb-2.pdf',
+        fileUri: 'file:///pdf-library/eb-1.pdf',
         fileSizeBytes: 128000,
         pageCount: 4,
         category: 'bills',
@@ -154,5 +154,21 @@ describe('PDF Reader utils & slice', () => {
     expect(state.items[0].id).toBe('pdf-orig');
     expect(state.items[0].lastPage).toBe(3);
     expect(state.items[0].bookmarks).toHaveLength(1);
+
+    // A different fileUri with the same fileName and byte size is NOT blindly aliased by the slice
+    state = pdfFilesReducer(
+      state,
+      addPdfFile({
+        id: 'pdf-different-same-size',
+        title: 'Electricity Bill',
+        fileName: 'eb_dec.pdf',
+        fileUri: 'file:///pdf-library/eb-2.pdf',
+        fileSizeBytes: 128000,
+        pageCount: 4,
+        category: 'bills',
+      }),
+    );
+
+    expect(state.items).toHaveLength(2);
   });
 });

@@ -12,6 +12,10 @@ export type DriveAssetRef = {
   name: string;
   folder: ManagedFolder;
   mimeType: string;
+  /** Deterministic content fingerprint (size + FNV-1a hex) so unchanged files survive cross-device restores while replaced files never reuse stale blobs */
+  contentHash?: string;
+  /** Exact local file URI that generated this Drive blob (prevents attaching an old image to a replaced/removed item) */
+  sourceUri?: string;
   /** For linked scanner PDFs (`scan_pdf_*`), binds the Drive blob to the exact scan content revision */
   sourceScanUpdatedAt?: string;
 };
@@ -164,6 +168,12 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
           name: r.name,
           folder: r.folder as ManagedFolder,
           mimeType: r.mimeType,
+          ...(typeof r.contentHash === 'string' && r.contentHash.trim()
+            ? { contentHash: r.contentHash.trim() }
+            : {}),
+          ...(typeof r.sourceUri === 'string' && r.sourceUri.trim()
+            ? { sourceUri: r.sourceUri.trim() }
+            : {}),
           ...(typeof r.sourceScanUpdatedAt === 'string' && r.sourceScanUpdatedAt.trim()
             ? { sourceScanUpdatedAt: r.sourceScanUpdatedAt.trim() }
             : {}),

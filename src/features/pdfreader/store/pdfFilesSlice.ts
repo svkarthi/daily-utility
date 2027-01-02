@@ -59,21 +59,15 @@ export function findMatchingPdf(
     if (byId) return byId;
     if (cleanId.startsWith('scan_pdf_')) return undefined;
   }
-  // A user import must never alias a scanner-managed copy by name or size.
+  // A user import must never alias a scanner-managed copy by URI.
   items = items.filter((pdf) => !pdf.id.startsWith('scan_pdf_'));
   const cleanUri = candidate.fileUri?.trim();
   if (cleanUri) {
     const byUri = items.find((p) => p.fileUri === cleanUri);
     if (byUri) return byUri;
   }
-  if (candidate.allowDuplicate) return undefined;
-  const cleanName = candidate.fileName?.trim().toLowerCase();
-  const size = candidate.fileSizeBytes ?? 0;
-  if (cleanName && size > 0) {
-    return items.find(
-      (p) => p.fileName.trim().toLowerCase() === cleanName && p.fileSizeBytes === size,
-    );
-  }
+  // Never alias distinct files solely by filename + byte count; content-verified
+  // matching runs asynchronously via findMatchingPdfByContent() before dispatch.
   return undefined;
 }
 

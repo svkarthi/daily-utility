@@ -24,6 +24,7 @@ export type DriveMediaUploadSummary = {
   driveFiles: Record<string, DriveAssetRef>;
   existingByName: Map<string, DriveBackupMetadata>;
   failedKeys: string[];
+  uploadErrorKeys: string[];
   uploadedCount: number;
   reusedCount: number;
   skippedTooLargeCount: number;
@@ -179,6 +180,7 @@ export async function uploadSelectedDriveMedia(
       driveFiles: {},
       existingByName,
       failedKeys: [],
+      uploadErrorKeys: [],
       uploadedCount: 0,
       reusedCount: 0,
       skippedTooLargeCount: 0,
@@ -188,6 +190,7 @@ export async function uploadSelectedDriveMedia(
 
   const driveFiles: Record<string, DriveAssetRef> = {};
   const failedKeys: string[] = [];
+  const uploadErrorKeys: string[] = [];
   let uploadedCount = 0;
   let reusedCount = 0;
   let skippedTooLargeCount = 0;
@@ -205,6 +208,7 @@ export async function uploadSelectedDriveMedia(
       } else {
         failedCount++;
         failedKeys.push(item.key);
+        uploadErrorKeys.push(item.key);
       }
       completed++;
       onProgress?.({ completed, total: pending.length });
@@ -220,6 +224,8 @@ export async function uploadSelectedDriveMedia(
         name: driveName,
         folder: item.folder,
         mimeType: item.mimeType,
+        contentHash: fingerprint,
+        sourceUri: item.uri,
         ...(item.sourceScanUpdatedAt ? { sourceScanUpdatedAt: item.sourceScanUpdatedAt } : {}),
       };
       reusedCount++;
@@ -240,6 +246,8 @@ export async function uploadSelectedDriveMedia(
         name: driveName,
         folder: item.folder,
         mimeType: item.mimeType,
+        contentHash: fingerprint,
+        sourceUri: item.uri,
         ...(item.sourceScanUpdatedAt ? { sourceScanUpdatedAt: item.sourceScanUpdatedAt } : {}),
       };
       existingByName.set(driveName, meta);
@@ -250,6 +258,7 @@ export async function uploadSelectedDriveMedia(
       }
       failedCount++;
       failedKeys.push(item.key);
+      uploadErrorKeys.push(item.key);
     }
 
     completed++;
@@ -260,6 +269,7 @@ export async function uploadSelectedDriveMedia(
     driveFiles,
     existingByName,
     failedKeys,
+    uploadErrorKeys,
     uploadedCount,
     reusedCount,
     skippedTooLargeCount,
@@ -286,30 +296,158 @@ function isFolderSelected(folder: ManagedFolder, selection: GoogleDriveSyncSelec
  * deselected categories (or items whose upload failed) never lose their previously
  * backed-up Drive file references.
  */
+export type CurrentDriveAssetSnapshot = {
+  places: SavedPlace[];
+  documents: ScannedDocument[];
+  snaps: SavedSnap[];
+  pdfFiles: SavedPdf[];
+};
+
+function buildCurrentAssetUriMap(snapshot: CurrentDriveAssetSnapshot): {
+  uriByKey: Map<string, string>;
+  pdfRevById: Map<string, string | undefined>;
+} {
+  const uriByKey = new Map<string, string>();
+  const pdfRevById = new Map<string, string | undefined>();
+  for (const place of snapshot.places) {
+    if (place.photoUri) uriByKey.set(placePhotoAssetKey(place.id), place.photoUri);
+  }
+  for (const doc of snapshot.documents) {
+    for (const page of doc.pages) {
+      if (page.uri) uriByKey.set(scanPageAssetKey(doc.id, page.id), page.uri);
+    }
+  }
+  for (const snap of snapshot.snaps) {
+    if (snap.imageUri) uriByKey.set(snapAssetKey(snap.id), snap.imageUri);
+  }
+  for (const pdf of snapshot.pdfFiles) {
+    if (pdf.fileUri) uriByKey.set(pdfAssetKey(pdf.id), pdf.fileUri);
+    pdfRevById.set(pdf.id, pdf.sourceScanUpdatedAt);
+  }
+  return { uriByKey, pdfRevById };
+}
+
+/**
+ * Computes content fingerprints for current local assets (optionally limited to `candidateKeys`)
+ * so partial/failed backups can verify unchanged restored files even when their local filename changed.
+ */
+export async function computeCurrentAssetHashes(
+  snapshot: CurrentDriveAssetSnapshot,
+  candidateKeys?: Set<string>,
+): Promise<Map<string, string>> {
+  const { uriByKey } = buildCurrentAssetUriMap(snapshot);
+  const hashByKey = new Map<string, string>();
+  for (const [key, uri] of uriByKey.entries()) {
+    if (candidateKeys && !candidateKeys.has(key)) continue;
+    const read = await readLocalFileAsBase64(uri);
+    if (read.ok) {
+      hashByKey.set(key, contentFingerprint(read.base64, read.sizeBytes));
+    }
+  }
+  return hashByKey;
+}
+
+/**
+ * Merges previous `driveFiles` manifest entries into the new manifest ONLY when
+ * the preserved Drive blob still matches the current asset's verified content hash
+ * (or exact `sourceUri` when hashes are unavailable), plus scan revision for linked PDFs.
+ * Never attaches a previous image to a replaced or removed item.
+ */
 export function mergePreservedDriveFiles(
   previousDriveFiles: Record<string, DriveAssetRef>,
   newDriveFiles: Record<string, DriveAssetRef>,
   selection: GoogleDriveSyncSelection,
   failedKeys: Set<string> = new Set(),
-  currentPdfRevisions?: Map<string, string | undefined>,
+  currentSnapshot?: CurrentDriveAssetSnapshot | Map<string, string | undefined>,
+  currentContentHashes?: Map<string, string>,
 ): Record<string, DriveAssetRef> {
   const merged: Record<string, DriveAssetRef> = { ...newDriveFiles };
+  const isMap = currentSnapshot instanceof Map;
+  const resolved =
+    currentSnapshot && !isMap ? buildCurrentAssetUriMap(currentSnapshot) : null;
+  const pdfRevById = isMap ? currentSnapshot : resolved?.pdfRevById;
+  const uriByKey = resolved?.uriByKey;
+
   for (const [key, ref] of Object.entries(previousDriveFiles)) {
     if (merged[key]) continue;
     if (!isFolderSelected(ref.folder, selection) || failedKeys.has(key)) {
-      // Never preserve an older linked scanner PDF blob under a newer scan revision
-      // (prevents restoring an unredacted PDF as the current redacted version).
+      let currentUri: string | undefined;
+      // If we have the current snapshot, verify the item still exists and matches by contentHash or exact sourceUri
+      if (uriByKey) {
+        currentUri = uriByKey.get(key);
+        if (!currentUri) {
+          continue;
+        }
+        const currentHash = currentContentHashes?.get(key);
+        if (ref.contentHash && currentHash) {
+          if (ref.contentHash !== currentHash) {
+            continue;
+          }
+        } else if (!ref.sourceUri || ref.sourceUri !== currentUri) {
+          continue;
+        }
+      }
+      // For linked scanner PDFs, also require exact sourceScanUpdatedAt revision match
       if (key.startsWith('pdf:scan_pdf_')) {
         const pdfId = key.slice('pdf:'.length);
-        const expectedRev = currentPdfRevisions?.get(pdfId);
+        const expectedRev = pdfRevById?.get(pdfId);
         if (!expectedRev || !ref.sourceScanUpdatedAt || ref.sourceScanUpdatedAt !== expectedRev) {
           continue;
         }
       }
-      merged[key] = ref;
+      // Update sourceUri to the current device's local path so subsequent restores stay consistent
+      merged[key] = currentUri ? { ...ref, sourceUri: currentUri } : ref;
     }
   }
   return merged;
+}
+
+/**
+ * Async wrapper around `mergePreservedDriveFiles` that computes content fingerprints
+ * for candidate preserved assets on disk so unchanged files restored onto a new device
+ * (with new local filenames) keep their Drive references across partial or failed backups.
+ */
+export async function resolvePreservedDriveFiles(
+  previousDriveFiles: Record<string, DriveAssetRef>,
+  newDriveFiles: Record<string, DriveAssetRef>,
+  selection: GoogleDriveSyncSelection,
+  failedKeys: Set<string>,
+  currentSnapshot: CurrentDriveAssetSnapshot,
+): Promise<Record<string, DriveAssetRef>> {
+  const { uriByKey } = buildCurrentAssetUriMap(currentSnapshot);
+  const currentContentHashes = new Map<string, string>();
+  let unreadableCount = 0;
+
+  for (const [key, ref] of Object.entries(previousDriveFiles)) {
+    if (newDriveFiles[key]) continue;
+    if (!isFolderSelected(ref.folder, selection) || failedKeys.has(key)) {
+      const currentUri = uriByKey.get(key);
+      if (!currentUri || !ref.contentHash) continue;
+      const read = await readLocalFileAsBase64(currentUri);
+      if (read.ok) {
+        currentContentHashes.set(key, contentFingerprint(read.base64, read.sizeBytes));
+      } else if (read.reason !== 'too_large' && ref.sourceUri !== currentUri) {
+        // Distinguish a transient local read error from a confirmed replacement:
+        // do not silently drop a valid Drive reference when verification failed.
+        unreadableCount++;
+      }
+    }
+  }
+
+  if (unreadableCount > 0) {
+    throw new Error(
+      `Could not verify ${unreadableCount} local file${unreadableCount === 1 ? '' : 's'} against your existing Drive backup. Backup aborted so your previous Drive backup stays intact — please retry.`,
+    );
+  }
+
+  return mergePreservedDriveFiles(
+    previousDriveFiles,
+    newDriveFiles,
+    selection,
+    failedKeys,
+    currentSnapshot,
+    currentContentHashes,
+  );
 }
 
 /**
@@ -480,13 +618,18 @@ export async function restoreSelectedDriveMedia(
   const manifest = parsed.driveFiles ?? {};
   const keysToFetch = new Map<string, DriveAssetRef>();
 
-  const maybeQueue = (key: string, currentUri: string | undefined, enabled: boolean) => {
-    if (!enabled) return;
-    if (currentUri && isBackupFileAvailable(currentUri)) return;
+  const maybeQueue = (key: string, currentUri: string | undefined, enabled: boolean): boolean => {
+    if (!enabled) return true;
+    if (!currentUri) return true; // Removed optional photo must never be resurrected from Drive
+    if (isBackupFileAvailable(currentUri)) return true;
     const ref = manifest[key];
-    if (ref) {
-      keysToFetch.set(key, ref);
+    if (!ref) return true;
+    // Refuse to attach a Drive blob whose recorded sourceUri does not match the current record's URI
+    if (ref.sourceUri && ref.sourceUri !== currentUri) {
+      return false;
     }
+    keysToFetch.set(key, ref);
+    return true;
   };
 
   for (const place of parsed.places) {
@@ -505,12 +648,13 @@ export async function restoreSelectedDriveMedia(
     const key = pdfAssetKey(pdf.id);
     if (pdf.id.startsWith('scan_pdf_')) {
       const ref = manifest[key];
-      // Refuse to download/attach a linked PDF blob whose bound revision does not match the PDF record
+      // Refuse to download/attach a linked PDF blob whose bound revision or sourceUri does not match
       if (
         ref &&
         (!pdf.sourceScanUpdatedAt ||
           !ref.sourceScanUpdatedAt ||
-          ref.sourceScanUpdatedAt !== pdf.sourceScanUpdatedAt)
+          ref.sourceScanUpdatedAt !== pdf.sourceScanUpdatedAt ||
+          (ref.sourceUri && ref.sourceUri !== pdf.fileUri))
       ) {
         skippedLinkedPdfIds.add(pdf.id);
         continue;

@@ -37,21 +37,31 @@ function normalizeFileUri(uri: string): string {
 
 async function persistNativeFile(uri: string): Promise<string> {
   const normalized = normalizeFileUri(uri);
+  if (normalized.includes('/scanned-docs/')) return normalized;
+  const docsDir = new Directory(Paths.document, 'scanned-docs');
+  if (!docsDir.exists) {
+    docsDir.create({ intermediates: true });
+  }
+  const ext = normalized.split('.').pop()?.split('?')[0] || 'jpg';
+  const dest = new File(
+    docsDir,
+    `scan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`,
+  );
   try {
-    const docsDir = new Directory(Paths.document, 'scanned-docs');
-    if (!docsDir.exists) {
-      docsDir.create({ intermediates: true });
-    }
-    const ext = normalized.split('.').pop()?.split('?')[0] || 'jpg';
-    const dest = new File(
-      docsDir,
-      `scan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`,
-    );
     const src = new File(normalized);
     await src.copy(dest);
     return dest.uri;
-  } catch {
-    return normalized;
+  } catch (err) {
+    try {
+      if (dest.exists) dest.delete();
+    } catch {
+      // ignore cleanup failure
+    }
+    throw new Error(
+      err instanceof Error && err.message
+        ? `Could not save scanned page to app storage: ${err.message}`
+        : 'Could not save scanned page to app storage. Check available storage space and try again.',
+    );
   }
 }
 

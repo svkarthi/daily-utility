@@ -138,6 +138,17 @@ jest.mock('../src/features/pdfreader/services/pdfFileService', () => ({
   mergePdfDocuments: (...args: unknown[]) => mockMerge(...args),
   sharePdfFile: (pdf: unknown) => mockShare(pdf),
   printPdfFile: (pdf: unknown) => mockPrint(pdf),
+  findMatchingPdfByContent: async (
+    items: Array<{ id: string; fileUri: string; fileName: string; fileSizeBytes: number }>,
+    candidate: { id?: string; fileUri: string; fileName: string; fileSizeBytes: number },
+  ) =>
+    items.find(
+      (p) =>
+        (candidate.id && p.id === candidate.id) ||
+        p.fileUri === candidate.fileUri ||
+        (p.fileName.toLowerCase() === candidate.fileName.toLowerCase() &&
+          p.fileSizeBytes === candidate.fileSizeBytes),
+    ),
 }));
 
 jest.mock('../src/features/places/services/locationService', () => ({

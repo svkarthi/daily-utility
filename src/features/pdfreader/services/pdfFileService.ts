@@ -154,16 +154,29 @@ export async function persistExternalPdfUri(
         libDir,
         `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${fileName}`,
       );
-      const src = new File(sourceUri);
-      await src.copy(dest);
-      storedUri = dest.uri;
-      sizeBytes = dest.size ?? 0;
+      try {
+        const src = new File(sourceUri);
+        await src.copy(dest);
+        storedUri = dest.uri;
+        sizeBytes = dest.size ?? 0;
+      } catch (copyErr) {
+        try {
+          if (dest.exists) dest.delete();
+        } catch {
+          // ignore cleanup failure
+        }
+        throw new Error(
+          copyErr instanceof Error && copyErr.message
+            ? `Could not save PDF to app storage: ${copyErr.message}`
+            : 'Could not save PDF to app storage. Check available storage space and try again.',
+        );
+      }
     } else {
       const f = new File(sourceUri);
       sizeBytes = f.size ?? 0;
     }
-  } catch {
-    storedUri = sourceUri;
+  } catch (err) {
+    throw err instanceof Error ? err : new Error('Could not save PDF to app storage.');
   }
 
   let pageCount = 0;
@@ -207,6 +220,64 @@ export async function pickPdfDocuments(): Promise<PickedPdfFile[]> {
     imported.push(item);
   }
   return imported;
+}
+
+/**
+ * Matches an incoming PDF against existing library entries by ID, exact URI, or
+ * (when filename and byte size match) full byte-for-byte content equality.
+ * Prevents two distinct PDFs that happen to share a filename & byte count from aliasing.
+ */
+export async function findMatchingPdfByContent(
+  items: SavedPdf[],
+  candidate: {
+    id?: string;
+    fileUri: string;
+    fileName?: string;
+    fileSizeBytes?: number;
+  },
+): Promise<SavedPdf | undefined> {
+  const cleanId = candidate.id?.trim();
+  if (cleanId) {
+    const byId = items.find((p) => p.id === cleanId);
+    if (byId) return byId;
+    if (cleanId.startsWith('scan_pdf_')) return undefined;
+  }
+
+  const userItems = items.filter((p) => !p.id.startsWith('scan_pdf_'));
+  const cleanUri = candidate.fileUri.trim();
+  if (cleanUri) {
+    const byUri = userItems.find((p) => p.fileUri === cleanUri);
+    if (byUri) return byUri;
+  }
+
+  const cleanName = candidate.fileName?.trim().toLowerCase();
+  const size = candidate.fileSizeBytes ?? 0;
+  if (!cleanName || size <= 0) return undefined;
+
+  const narrowed = userItems.filter(
+    (p) => p.fileName.trim().toLowerCase() === cleanName && p.fileSizeBytes === size,
+  );
+  if (narrowed.length === 0) return undefined;
+
+  let candidateB64: string;
+  try {
+    candidateB64 = await readPdfAsBase64(cleanUri);
+  } catch {
+    return undefined;
+  }
+  if (!candidateB64) return undefined;
+
+  for (const existing of narrowed) {
+    try {
+      const existingB64 = await readPdfAsBase64(existing.fileUri);
+      if (existingB64 === candidateB64) {
+        return existing;
+      }
+    } catch {
+      // Unreadable existing file cannot match
+    }
+  }
+  return undefined;
 }
 
 export async function sharePdfFile(pdf: SavedPdf): Promise<void> {
