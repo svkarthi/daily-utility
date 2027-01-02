@@ -17,6 +17,7 @@ type DocumentRow = {
   notes: string | null;
   ocr_text: string | null;
   ocr_stale?: number | null;
+  content_updated_at?: string | null;
   pages_json: string;
   is_favorite: number;
   created_at: string;
@@ -41,6 +42,7 @@ function rowToDocument(row: DocumentRow): ScannedDocument {
     ocrText: row.ocr_text ?? undefined,
     ocrStale:
       row.ocr_stale === 1 ? true : row.ocr_stale === -1 ? false : undefined,
+    contentUpdatedAt: row.content_updated_at ?? undefined,
     pages,
     isFavorite: row.is_favorite === 1,
     createdAt: row.created_at,
@@ -63,8 +65,8 @@ export const documentsDriver: DocumentsStorageDriver = {
     const db = await getDatabase();
     await db.runAsync(
       `INSERT OR REPLACE INTO documents (
-        id, title, category, layout, notes, ocr_text, ocr_stale, pages_json, is_favorite, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, title, category, layout, notes, ocr_text, ocr_stale, content_updated_at, pages_json, is_favorite, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       doc.id,
       doc.title,
       doc.category,
@@ -72,6 +74,7 @@ export const documentsDriver: DocumentsStorageDriver = {
       doc.notes ?? null,
       doc.ocrText ?? null,
       doc.ocrStale === true ? 1 : doc.ocrStale === false ? -1 : 0,
+      doc.contentUpdatedAt ?? null,
       JSON.stringify(doc.pages),
       doc.isFavorite ? 1 : 0,
       doc.createdAt,
@@ -85,8 +88,8 @@ export const documentsDriver: DocumentsStorageDriver = {
       for (const doc of docs) {
         await db.runAsync(
           `INSERT OR REPLACE INTO documents (
-            id, title, category, layout, notes, ocr_text, ocr_stale, pages_json, is_favorite, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, title, category, layout, notes, ocr_text, ocr_stale, content_updated_at, pages_json, is_favorite, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           doc.id,
           doc.title,
           doc.category,
@@ -94,6 +97,7 @@ export const documentsDriver: DocumentsStorageDriver = {
           doc.notes ?? null,
           doc.ocrText ?? null,
           doc.ocrStale === true ? 1 : doc.ocrStale === false ? -1 : 0,
+          doc.contentUpdatedAt ?? null,
           JSON.stringify(doc.pages),
           doc.isFavorite ? 1 : 0,
           doc.createdAt,

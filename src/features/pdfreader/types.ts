@@ -36,6 +36,7 @@ export type SavedPdf = {
   bookmarks: PdfBookmark[];
   annotations: PdfAnnotation[];
   extractedPreview?: string;
+  sourceScanUpdatedAt?: string;
   isFavorite: boolean;
   lastOpenedAt: string;
   createdAt: string;

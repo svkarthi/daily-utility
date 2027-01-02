@@ -1,3 +1,4 @@
+import { selectCurrentPdfs } from '../store/currentPdfs';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -31,7 +32,10 @@ import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
 import { saveScannedDocToPdfReader } from '../../scanner/services/pdfExportService';
-import type { ScannedDocument } from '../../scanner/types';
+import {
+  getDocumentContentRevision,
+  type ScannedDocument,
+} from '../../scanner/types';
 import { getSafeDocumentOcrText } from '../../scanner/utils/docUtils';
 import type { PdfReaderStackParamList } from '../navigation/types';
 import {
@@ -70,7 +74,7 @@ export default function PdfLibraryScreen() {
   const bottomInset = useBottomInset();
   const hideOnScroll = useHideOnScroll();
 
-  const pdfs = useAppSelector((s) => s.pdfFiles.items);
+  const pdfs = useAppSelector(selectCurrentPdfs);
   const pdfsHydrated = useAppSelector((s) => s.pdfFiles.hydrated);
   const scannedDocs = useAppSelector((s) => s.documents.items);
   const docsHydrated = useAppSelector((s) => s.documents.hydrated);
@@ -101,6 +105,8 @@ export default function PdfLibraryScreen() {
   const [bulkDeleteIds, setBulkDeleteIds] = useState<string[] | null>(null);
 
   const autoImportedRef = useRef(false);
+  const pdfsRef = useRef(pdfs);
+  pdfsRef.current = pdfs;
 
   const handleImport = useCallback(async () => {
     setImporting(true);
@@ -110,8 +116,9 @@ export default function PdfLibraryScreen() {
 
       let firstId: string | null = null;
       let existingCount = 0;
+      const currentPdfs = pdfsRef.current;
       for (const item of picked) {
-        const existing = findMatchingPdf(pdfs, item);
+        const existing = findMatchingPdf(currentPdfs, item);
         if (existing) {
           existingCount += 1;
           if (!firstId) firstId = existing.id;
@@ -188,7 +195,7 @@ export default function PdfLibraryScreen() {
     try {
       const merged = await mergePdfDocuments(selected, mergeTitle);
       const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      dispatch(addPdfFile({ ...merged, id }));
+      dispatch(addPdfFile({ ...merged, id, allowDuplicate: true }));
       setMergeOpen(false);
       setMergeSelection([]);
       setMergeTitle('');
@@ -231,14 +238,8 @@ export default function PdfLibraryScreen() {
   const handleOpenScannedDoc = async (doc: ScannedDocument) => {
     const id = `scan_pdf_${doc.id}`;
     const safeOcr = getSafeDocumentOcrText(doc);
-    // Reuse existing linked PDF ONLY when it was generated at/after the scan's latest edit
-    // and does not retain an obsolete extractedPreview for a stale/redacted scan.
     const existingPdf = pdfs.find((p) => p.id === id);
-    if (
-      existingPdf &&
-      existingPdf.updatedAt >= doc.updatedAt &&
-      !(existingPdf.extractedPreview && !safeOcr)
-    ) {
+    if (existingPdf) {
       navigation.navigate('PdfViewer', { pdfId: existingPdf.id });
       return;
     }
@@ -250,6 +251,7 @@ export default function PdfLibraryScreen() {
         addPdfFile({
           ...created,
           id,
+          sourceScanUpdatedAt: getDocumentContentRevision(doc),
           extractedPreview: safeOcr?.slice(0, 1200),
         }),
       );

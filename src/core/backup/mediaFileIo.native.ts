@@ -46,7 +46,7 @@ export async function writeRestoredMediaFile(
     const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const uniquePrefix = `r_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_`;
     const target = new File(dir, `${uniquePrefix}${safeName}`);
-    target.write(bytes);
+    await target.write(bytes);
     return target.uri;
   } catch {
     return null;

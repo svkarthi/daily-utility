@@ -61,11 +61,17 @@ export type ScannedDocument = {
   ocrText?: string;
   /** True when pages were replaced, removed, cropped, or redacted after OCR ran */
   ocrStale?: boolean;
+  /** Timestamp of the last content edit (excludes favorite toggling) so starring never invalidates linked PDFs */
+  contentUpdatedAt?: string;
   pages: ScannedPage[];
   isFavorite: boolean;
   createdAt: string;
   updatedAt: string;
 };
+
+export function getDocumentContentRevision(doc: ScannedDocument): string {
+  return doc.contentUpdatedAt ?? doc.updatedAt;
+}
 
 export type DocCategoryMeta = {
   id: DocCategory;

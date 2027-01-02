@@ -54,7 +54,7 @@ import {
   type ScannedDocument,
   type ScannedPage,
 } from '../types';
-import { movePage, nextRotation } from '../utils/docUtils';
+import { getSafeDocumentOcrText, movePage, nextRotation } from '../utils/docUtils';
 import { hasSensitiveMarkup, rotateAnnotations90Cw } from '../utils/imageGeometry';
 
 function defaultScanTitle(layout: DocLayout): string {
@@ -94,8 +94,16 @@ export default function ScanEditorScreen() {
   );
   const notes = existing?.notes ?? '';
   const [ocrText, setOcrText] = useState(existing?.ocrText ?? '');
-  const [ocrStale, setOcrStale] = useState(Boolean(existing?.ocrStale));
-  const [pages, setPages] = useState<ScannedPage[]>(existing?.pages ?? []);
+  const [ocrStale, setOcrStale] = useState(
+    () => Boolean(existing?.ocrText?.trim() && !getSafeDocumentOcrText(existing)),
+  );
+  const [pages, updatePages] = useState<ScannedPage[]>(existing?.pages ?? []);
+  // Invalidate pending extraction synchronously, including edits batched by React.
+  const ocrRevision = useRef(0);
+  const setPages = useCallback((next: React.SetStateAction<ScannedPage[]>) => {
+    ocrRevision.current += 1;
+    updatePages(next);
+  }, []);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
   const [previewZoom, setPreviewZoom] = useState<PreviewZoom | null>(null);
@@ -185,6 +193,7 @@ export default function ScanEditorScreen() {
           idx === selectedIdx
             ? {
                 ...p,
+                id: replacement.id,
                 uri: replacement.uri,
                 rotation: 0,
                 annotations: undefined,
@@ -306,10 +315,17 @@ export default function ScanEditorScreen() {
 
   const handleRunOcr = async () => {
     if (pages.length === 0) return;
+    const revision = ++ocrRevision.current;
     setOcrRunning(true);
     setOcrStatus('Starting OCR...');
     try {
-      const text = await extractTextFromPages(pages, (_pct, status) => setOcrStatus(status));
+      const text = await extractTextFromPages(pages, (_pct, status) => {
+        if (ocrRevision.current === revision) setOcrStatus(status);
+      });
+      if (ocrRevision.current !== revision) {
+        showToast('Scan changed. Run OCR again to extract the current text.', 'info');
+        return;
+      }
       if (!text) {
         const hadOldText = Boolean(ocrText.trim());
         setOcrText('');
@@ -945,15 +961,15 @@ export default function ScanEditorScreen() {
                   <View style={[styles.staleOcrBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                     <MaterialCommunityIcons name="alert-outline" size={15} color="#D97706" />
                     <AppText size={11} color={colors.muted} style={styles.flex}>
-                      Pages changed — re-run Edit text or edit below so outdated text isn&apos;t kept.
+                      This draft is hidden from search and exports. Run OCR again or review it below.
                     </AppText>
                   </View>
                 ) : null}
                 <TextInput
                   value={ocrText}
                   onChangeText={(val) => {
+                    ocrRevision.current += 1;
                     setOcrText(val);
-                    setOcrStale(false);
                   }}
                   multiline
                   numberOfLines={3}
@@ -967,6 +983,14 @@ export default function ScanEditorScreen() {
                     },
                   ]}
                 />
+                {ocrStale ? (
+                  <AppButton
+                    label="Confirm reviewed text"
+                    variant="secondary"
+                    disabled={ocrRunning}
+                    onPress={() => setOcrStale(false)}
+                  />
+                ) : null}
               </View>
             </>
           ) : null}
@@ -1048,7 +1072,6 @@ export default function ScanEditorScreen() {
         busy={busy}
         onClose={() => {
           setExportSheetDoc(null);
-          navigation.popTo('ScannerList');
         }}
         onExport={(quality, chosenLayout, extra) =>
           void handleExportConfirm(quality, chosenLayout, extra)

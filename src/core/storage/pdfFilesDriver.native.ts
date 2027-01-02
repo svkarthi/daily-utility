@@ -21,6 +21,7 @@ type PdfRow = {
   bookmarks_json: string;
   annotations_json: string;
   extracted_preview: string | null;
+  source_scan_updated_at: string | null;
   is_favorite: number;
   last_opened_at: string;
   created_at: string;
@@ -48,6 +49,7 @@ function rowToPdf(row: PdfRow): SavedPdf {
     category: (row.category as PdfCategory) || 'other',
     bookmarks: parseJsonArray<PdfBookmark>(row.bookmarks_json),
     annotations: parseJsonArray<PdfAnnotation>(row.annotations_json),
+    sourceScanUpdatedAt: row.source_scan_updated_at ?? undefined,
     extractedPreview: row.extracted_preview ?? undefined,
     isFavorite: row.is_favorite === 1,
     lastOpenedAt: row.last_opened_at,
@@ -60,9 +62,9 @@ async function upsertRow(db: SQLite.SQLiteDatabase, pdf: SavedPdf): Promise<void
   await db.runAsync(
     `INSERT OR REPLACE INTO pdf_files (
       id, title, file_name, file_uri, file_size_bytes, page_count, last_page,
-      category, bookmarks_json, annotations_json, extracted_preview,
+      category, bookmarks_json, annotations_json, extracted_preview, source_scan_updated_at,
       is_favorite, last_opened_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     pdf.id,
     pdf.title,
     pdf.fileName,
@@ -74,6 +76,7 @@ async function upsertRow(db: SQLite.SQLiteDatabase, pdf: SavedPdf): Promise<void
     JSON.stringify(pdf.bookmarks ?? []),
     JSON.stringify(pdf.annotations ?? []),
     pdf.extractedPreview ?? null,
+    pdf.sourceScanUpdatedAt ?? null,
     pdf.isFavorite ? 1 : 0,
     pdf.lastOpenedAt,
     pdf.createdAt,

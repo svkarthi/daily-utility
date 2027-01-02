@@ -79,11 +79,11 @@ export default function PlacesListScreen() {
   }, []);
 
   const handleSelectSort = async (mode: PlaceSortMode) => {
-    setSortMode(mode);
     if (mode === 'nearest' && !userCoords) {
       try {
         const loc = await captureCurrentLocation();
         setUserCoords({ latitude: loc.latitude, longitude: loc.longitude });
+        setSortMode('nearest');
         showToast('Sorted by nearest to you', 'info');
       } catch (err) {
         showToast(
@@ -91,7 +91,9 @@ export default function PlacesListScreen() {
           'error',
         );
       }
+      return;
     }
+    setSortMode(mode);
   };
 
   const filteredAndSorted = useMemo(() => {

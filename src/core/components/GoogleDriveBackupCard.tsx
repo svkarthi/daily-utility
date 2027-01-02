@@ -1,3 +1,4 @@
+import { selectCurrentPdfs } from '../../features/pdfreader/store/currentPdfs';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
@@ -72,7 +73,7 @@ export function GoogleDriveBackupCard() {
   const places = useAppSelector((s) => s.places.items);
   const documents = useAppSelector((s) => s.documents.items);
   const snaps = useAppSelector((s) => s.snaps.items);
-  const pdfFiles = useAppSelector((s) => s.pdfFiles.items);
+  const pdfFiles = useAppSelector(selectCurrentPdfs);
 
   const envDefaults = getDefaultGoogleClientIds();
   const webId = googleDrive?.webClientId?.trim() || envDefaults.webClientId;
@@ -250,11 +251,15 @@ export function GoogleDriveBackupCard() {
         try {
           const prevParsed =
             cachedPrevBackup ?? parseSuiteBackup(await downloadSuiteBackupFromDrive(accessToken));
+          const pdfRevisions = new Map(
+            pdfFiles.map((p) => [p.id, p.sourceScanUpdatedAt]),
+          );
           finalDriveFiles = mergePreservedDriveFiles(
             prevParsed.driveFiles,
             media.driveFiles,
             syncFiles,
             new Set(media.failedKeys),
+            pdfRevisions,
           );
         } catch (err) {
           if (err instanceof Error && err.message.includes('expired')) {

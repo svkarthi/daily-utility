@@ -88,6 +88,7 @@ type PendingUpload = {
   namePrefix: string;
   ext: string;
   mimeType: string;
+  sourceScanUpdatedAt?: string;
 };
 
 /**
@@ -166,6 +167,7 @@ export async function uploadSelectedDriveMedia(
         namePrefix: `media__pdf-library__${sanitizeSegment(pdf.id)}`,
         ext,
         mimeType,
+        sourceScanUpdatedAt: pdf.id.startsWith('scan_pdf_') ? pdf.sourceScanUpdatedAt : undefined,
       });
     }
   }
@@ -218,6 +220,7 @@ export async function uploadSelectedDriveMedia(
         name: driveName,
         folder: item.folder,
         mimeType: item.mimeType,
+        ...(item.sourceScanUpdatedAt ? { sourceScanUpdatedAt: item.sourceScanUpdatedAt } : {}),
       };
       reusedCount++;
       completed++;
@@ -237,6 +240,7 @@ export async function uploadSelectedDriveMedia(
         name: driveName,
         folder: item.folder,
         mimeType: item.mimeType,
+        ...(item.sourceScanUpdatedAt ? { sourceScanUpdatedAt: item.sourceScanUpdatedAt } : {}),
       };
       existingByName.set(driveName, meta);
       uploadedCount++;
@@ -287,11 +291,21 @@ export function mergePreservedDriveFiles(
   newDriveFiles: Record<string, DriveAssetRef>,
   selection: GoogleDriveSyncSelection,
   failedKeys: Set<string> = new Set(),
+  currentPdfRevisions?: Map<string, string | undefined>,
 ): Record<string, DriveAssetRef> {
   const merged: Record<string, DriveAssetRef> = { ...newDriveFiles };
   for (const [key, ref] of Object.entries(previousDriveFiles)) {
     if (merged[key]) continue;
     if (!isFolderSelected(ref.folder, selection) || failedKeys.has(key)) {
+      // Never preserve an older linked scanner PDF blob under a newer scan revision
+      // (prevents restoring an unredacted PDF as the current redacted version).
+      if (key.startsWith('pdf:scan_pdf_')) {
+        const pdfId = key.slice('pdf:'.length);
+        const expectedRev = currentPdfRevisions?.get(pdfId);
+        if (!expectedRev || !ref.sourceScanUpdatedAt || ref.sourceScanUpdatedAt !== expectedRev) {
+          continue;
+        }
+      }
       merged[key] = ref;
     }
   }
@@ -486,12 +500,38 @@ export async function restoreSelectedDriveMedia(
   for (const snap of parsed.snaps) {
     maybeQueue(snapAssetKey(snap.id), snap.imageUri, selection.snaps);
   }
+  const skippedLinkedPdfIds = new Set<string>();
   for (const pdf of parsed.pdfFiles) {
-    maybeQueue(pdfAssetKey(pdf.id), pdf.fileUri, selection.pdfs);
+    const key = pdfAssetKey(pdf.id);
+    if (pdf.id.startsWith('scan_pdf_')) {
+      const ref = manifest[key];
+      // Refuse to download/attach a linked PDF blob whose bound revision does not match the PDF record
+      if (
+        ref &&
+        (!pdf.sourceScanUpdatedAt ||
+          !ref.sourceScanUpdatedAt ||
+          ref.sourceScanUpdatedAt !== pdf.sourceScanUpdatedAt)
+      ) {
+        skippedLinkedPdfIds.add(pdf.id);
+        continue;
+      }
+    }
+    maybeQueue(key, pdf.fileUri, selection.pdfs);
   }
 
   if (keysToFetch.size === 0) {
-    return { backup: parsed, createdUris: [], downloadedCount: 0, failedCount: 0 };
+    if (skippedLinkedPdfIds.size === 0) {
+      return { backup: parsed, createdUris: [], downloadedCount: 0, failedCount: 0 };
+    }
+    return {
+      backup: {
+        ...parsed,
+        pdfFiles: parsed.pdfFiles.filter((p) => !skippedLinkedPdfIds.has(p.id)),
+      },
+      createdUris: [],
+      downloadedCount: 0,
+      failedCount: 0,
+    };
   }
 
   const restoredUriByKey = new Map<string, string>();
@@ -542,10 +582,12 @@ export async function restoreSelectedDriveMedia(
     return uri ? { ...snap, imageUri: uri } : snap;
   });
 
-  const pdfFiles = parsed.pdfFiles.map((pdf) => {
-    const uri = restoredUriByKey.get(pdfAssetKey(pdf.id));
-    return uri ? { ...pdf, fileUri: uri } : pdf;
-  });
+  const pdfFiles = parsed.pdfFiles
+    .filter((pdf) => !skippedLinkedPdfIds.has(pdf.id))
+    .map((pdf) => {
+      const uri = restoredUriByKey.get(pdfAssetKey(pdf.id));
+      return uri ? { ...pdf, fileUri: uri } : pdf;
+    });
 
   return {
     backup: {

@@ -4,6 +4,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
+import { useStore } from 'react-redux';
+import type { RootState } from '@core/store';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 
 import { ActionStrip } from '@core/components/ActionStrip';
@@ -32,13 +34,20 @@ import {
   setDocumentOcrText,
   toggleDocumentFavorite,
 } from '../store/documentsSlice';
-import { getDocCategoryMeta, type DocLayout, type PdfExtraOptions, type PdfQuality } from '../types';
+import {
+  getDocCategoryMeta,
+  getDocumentContentRevision,
+  type DocLayout,
+  type PdfExtraOptions,
+  type PdfQuality,
+} from '../types';
 import { getSafeDocumentOcrText } from '../utils/docUtils';
 
 export default function DocumentDetailScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ScannerStackParamList>>();
   const route = useRoute<RouteProp<ScannerStackParamList, 'DocumentDetail'>>();
   const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
   const { colors, isDark } = useTheme();
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
@@ -87,6 +96,7 @@ export default function DocumentDetailScreen() {
         addPdfFile({
           ...created,
           id,
+          sourceScanUpdatedAt: getDocumentContentRevision(doc),
           extractedPreview: safeOcrText?.slice(0, 1200),
         }),
       );
@@ -155,6 +165,10 @@ export default function DocumentDetailScreen() {
     setOcrBusy(true);
     try {
       const text = await extractTextFromPages(doc.pages);
+      if (store.getState().documents.items.find((item) => item.id === doc.id) !== doc) {
+        showToast('Document changed. Run OCR again to refresh the text.', 'info');
+        return;
+      }
       if (!text) {
         const hadOld = Boolean(doc.ocrText?.trim());
         if (hadOld) {

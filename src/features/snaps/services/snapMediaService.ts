@@ -24,7 +24,7 @@ async function persistNativeSnap(uri: string): Promise<string> {
       `snap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`,
     );
     const src = new File(uri);
-    src.copy(dest);
+    await src.copy(dest);
     return dest.uri;
   } catch {
     return uri;

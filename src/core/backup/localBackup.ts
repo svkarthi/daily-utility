@@ -303,6 +303,13 @@ export async function restoreEmbeddedLocalMedia(
         failedCount++;
         continue;
       }
+      if (Platform.OS === 'web') {
+        const mime = ref.mimeType || 'application/octet-stream';
+        const dataUri = `data:${mime};base64,${ref.base64}`;
+        restoredUriByKey.set(key, dataUri);
+        restoredFilesCount++;
+        continue;
+      }
       const localUri = await writeRestoredMediaFile(ref.folder, ref.name, bytes);
       if (localUri) {
         restoredUriByKey.set(key, localUri);
@@ -370,7 +377,7 @@ export async function shareLocalBackupFile(json: string): Promise<void> {
   }
 
   const target = new File(Paths.cache, fileName);
-  target.write(json);
+  await target.write(json);
 
   const canShare = await Sharing.isAvailableAsync();
   if (!canShare) {

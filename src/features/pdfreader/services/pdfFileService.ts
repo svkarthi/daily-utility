@@ -110,7 +110,7 @@ async function writePdfBytesToLibrary(
     `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${fileName}`,
   );
   dest.create({ overwrite: true });
-  dest.write(bytes);
+  await dest.write(bytes);
   return {
     fileUri: dest.uri,
     fileName,
@@ -155,7 +155,7 @@ export async function persistExternalPdfUri(
         `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${fileName}`,
       );
       const src = new File(sourceUri);
-      src.copy(dest);
+      await src.copy(dest);
       storedUri = dest.uri;
       sizeBytes = dest.size ?? 0;
     } else {
@@ -235,7 +235,7 @@ export async function sharePdfFile(pdf: SavedPdf): Promise<void> {
       cacheCopy.delete();
     }
     const src = new File(pdf.fileUri);
-    src.copy(cacheCopy);
+    await src.copy(cacheCopy);
     shareUri = cacheCopy.uri;
   } catch {
     shareUri = pdf.fileUri;

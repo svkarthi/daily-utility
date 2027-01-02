@@ -143,6 +143,6 @@ it('round-trips PDF bookmarks, notes, and last-opened order', async () => {
     annotations: [{ id: 'note', page: 5, kind: 'note', text: 'Read later', color: '#123456', createdAt: older }],
   };
   await verifyCrud(pdfFilesDriver, original, { ...original, lastPage: 6 }, {
-    ...original, id: 'pdf-2', updatedAt: newer, lastOpenedAt: newer,
+    ...original, id: 'pdf-2', sourceScanUpdatedAt: older, updatedAt: newer, lastOpenedAt: newer,
   });
 });

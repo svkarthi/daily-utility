@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit';
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 import { Provider } from 'react-redux';
 
@@ -17,7 +17,8 @@ import SnapsGridScreen from '../src/features/snaps/screens/SnapsGridScreen';
 import places, { addPlace, hydratePlaces } from '../src/features/places/store/placesSlice';
 import snaps, { addSnap, hydrateSnaps } from '../src/features/snaps/store/snapsSlice';
 import settings from '../src/core/store/settingsSlice';
-import pdfFiles, { addPdfFile, hydratePdfFiles } from '../src/features/pdfreader/store/pdfFilesSlice';
+import pdfFiles, { addPdfFile, hydratePdfFiles, togglePdfFavorite } from '../src/features/pdfreader/store/pdfFilesSlice';
+import { getSafeDocumentOcrText } from '../src/features/scanner/utils/docUtils';
 import documents, { addDocument, hydrateDocuments } from '../src/features/scanner/store/documentsSlice';
 
 const mockNavigate = jest.fn();
@@ -601,4 +602,88 @@ it('keeps existing OCR text through recognition failure and updates it on a retr
   await fireEvent.press(within(screen.getByTestId('Delete scanned document?')).getByText('Delete'));
   expect(store.getState().documents.items).toEqual([]);
   expect(mockPopTo).toHaveBeenCalledWith('ScannerList');
+});
+
+const markedScan = {
+  layout: 'standard' as const,
+  id: 'scan', title: 'Signed receipt', category: 'work' as const,
+  createdAt: '2025-01-01', updatedAt: '2026-01-01', isFavorite: false,
+  pages: [{
+    id: 'page', uri: 'file:///scan.jpg', rotation: 0 as const, filter: 'original' as const,
+    addedAt: '2025-01-01',
+    annotations: [{ id: 'r', type: 'redact' as const, x: 0.1, y: 0.1, width: 0.3, height: 0.1 }],
+  }],
+};
+
+it('keeps legacy OCR hidden when saving without reviewing the text', async () => {
+  const store = storeForLibrary();
+  mockRouteParams = { documentId: 'scan' };
+  store.dispatch(hydrateDocuments({
+    items: [{ ...markedScan, ocrText: 'SECRET987' }], engine: 'sqlite',
+  }));
+  await render(<Provider store={store}><ScanEditorScreen /></Provider>);
+  await fireEvent.press(screen.getByText('Save'));
+  expect(getSafeDocumentOcrText(store.getState().documents.items[0])).toBeUndefined();
+});
+
+it('discards OCR completed after a redaction was added', async () => {
+  const store = storeForLibrary();
+  mockRouteParams = { documentId: 'scan' };
+  store.dispatch(addDocument({
+    ...markedScan, pages: [{ ...markedScan.pages[0], annotations: [] }],
+  }));
+  let finish!: (text: string) => void;
+  mockExtractPages.mockImplementation(() => new Promise<string>((resolve) => { finish = resolve; }));
+  await render(<Provider store={store}><ScanEditorScreen /></Provider>);
+  await fireEvent.press(screen.getByText('Edit text'));
+  await fireEvent.press(screen.getByText('Markup'));
+  await fireEvent.press(screen.getByText('Apply test redaction'));
+  await act(async () => { finish('PREMASK987'); });
+  await fireEvent.press(screen.getByText('Save'));
+  const saved = store.getState().documents.items[0];
+  expect(saved.pages[0].annotations?.[0].type).toBe('redact');
+  expect(saved.ocrText).toBeUndefined();
+});
+
+it('hides a stale linked PDF and regenerates it even after it was starred', async () => {
+  const store = storeForLibrary();
+  store.dispatch(hydrateDocuments({ items: [markedScan], engine: 'sqlite' }));
+  store.dispatch(addPdfFile({
+    ...first, id: 'scan_pdf_scan', sourceScanUpdatedAt: '2025-01-01',
+  }));
+  store.dispatch(togglePdfFavorite('scan_pdf_scan'));
+  mockExportScan.mockResolvedValue({ ...first, fileUri: 'file:///redacted.pdf' });
+  await showLibrary(store);
+  expect(screen.queryByText(first.title)).toBeNull();
+  await fireEvent.press(screen.getByText('Signed receipt'));
+  expect(mockExportScan).toHaveBeenCalledTimes(1);
+  expect(store.getState().pdfFiles.items).toMatchObject([{
+    fileUri: 'file:///redacted.pdf', sourceScanUpdatedAt: markedScan.updatedAt, isFavorite: true,
+  }]);
+});
+
+it('does not open a legacy PDF when generating the current scan fails', async () => {
+  const store = storeForLibrary();
+  store.dispatch(hydrateDocuments({ items: [markedScan], engine: 'sqlite' }));
+  store.dispatch(addPdfFile({ ...first, id: 'scan_pdf_scan' }));
+  mockExportScan.mockRejectedValueOnce(new Error('No space'));
+  await showLibrary(store);
+  expect(screen.queryByText(first.title)).toBeNull();
+  await fireEvent.press(screen.getByText('Signed receipt'));
+  expect(mockExportScan).toHaveBeenCalledTimes(1);
+  expect(mockNavigate).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('requires explicit OCR review after typing (confirmed=%s)', async (confirmed) => {
+  const store = storeForLibrary();
+  mockRouteParams = { documentId: 'scan' };
+  store.dispatch(hydrateDocuments({
+    items: [{ ...markedScan, ocrText: 'Old draft' }], engine: 'sqlite',
+  }));
+  await render(<Provider store={store}><ScanEditorScreen /></Provider>);
+  await fireEvent.changeText(screen.getByDisplayValue('Old draft'), 'Edited draft');
+  if (confirmed) await fireEvent.press(screen.getByText('Confirm reviewed text'));
+  await fireEvent.press(screen.getByText('Save'));
+  expect(getSafeDocumentOcrText(store.getState().documents.items[0]))
+    .toBe(confirmed ? 'Edited draft' : undefined);
 });

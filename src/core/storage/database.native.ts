@@ -68,6 +68,7 @@ async function ensureSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       notes TEXT,
       ocr_text TEXT,
       ocr_stale INTEGER NOT NULL DEFAULT 0,
+      content_updated_at TEXT,
       pages_json TEXT NOT NULL,
       is_favorite INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
@@ -105,6 +106,7 @@ async function ensureSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       bookmarks_json TEXT NOT NULL DEFAULT '[]',
       annotations_json TEXT NOT NULL DEFAULT '[]',
       extracted_preview TEXT,
+      source_scan_updated_at TEXT,
       is_favorite INTEGER NOT NULL DEFAULT 0,
       last_opened_at TEXT NOT NULL,
       created_at TEXT NOT NULL,
@@ -114,6 +116,11 @@ async function ensureSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_pdf_files_favorite ON pdf_files(is_favorite);
     CREATE INDEX IF NOT EXISTS idx_pdf_files_opened ON pdf_files(last_opened_at DESC);
   `);
+
+  const pdfCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(pdf_files)');
+  if (!pdfCols.some((column) => column.name === 'source_scan_updated_at')) {
+    await db.execAsync('ALTER TABLE pdf_files ADD COLUMN source_scan_updated_at TEXT');
+  }
 
   // Non-destructive column migration for pre-1.3 databases
   const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(documents)');
@@ -126,6 +133,9 @@ async function ensureSchema(db: SQLite.SQLiteDatabase): Promise<void> {
   }
   if (!names.has('ocr_stale')) {
     await db.execAsync('ALTER TABLE documents ADD COLUMN ocr_stale INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!names.has('content_updated_at')) {
+    await db.execAsync('ALTER TABLE documents ADD COLUMN content_updated_at TEXT');
   }
 }
 

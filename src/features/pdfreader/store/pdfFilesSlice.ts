@@ -29,6 +29,9 @@ export type AddPdfPayload = {
   pageCount?: number;
   category: PdfCategory;
   extractedPreview?: string;
+  sourceScanUpdatedAt?: string;
+  /** True for freshly generated outputs (Merge, Split, Sign) so they never alias an existing file by name+size */
+  allowDuplicate?: boolean;
 };
 
 export type UpdatePdfMetaPayload = {
@@ -47,18 +50,23 @@ export function findMatchingPdf(
     fileUri?: string;
     fileName?: string;
     fileSizeBytes?: number;
+    allowDuplicate?: boolean;
   },
 ): SavedPdf | undefined {
   const cleanId = candidate.id?.trim();
   if (cleanId) {
     const byId = items.find((p) => p.id === cleanId);
     if (byId) return byId;
+    if (cleanId.startsWith('scan_pdf_')) return undefined;
   }
+  // A user import must never alias a scanner-managed copy by name or size.
+  items = items.filter((pdf) => !pdf.id.startsWith('scan_pdf_'));
   const cleanUri = candidate.fileUri?.trim();
   if (cleanUri) {
     const byUri = items.find((p) => p.fileUri === cleanUri);
     if (byUri) return byUri;
   }
+  if (candidate.allowDuplicate) return undefined;
   const cleanName = candidate.fileName?.trim().toLowerCase();
   const size = candidate.fileSizeBytes ?? 0;
   if (cleanName && size > 0) {
@@ -88,6 +96,9 @@ const pdfFilesSlice = createSlice({
       if (existing) {
         if (action.payload.title?.trim()) existing.title = action.payload.title.trim();
         if (action.payload.fileName?.trim()) existing.fileName = action.payload.fileName.trim();
+        if (existing.id.startsWith('scan_pdf_')) {
+          existing.sourceScanUpdatedAt = action.payload.sourceScanUpdatedAt;
+        }
         if (action.payload.fileUri) existing.fileUri = action.payload.fileUri;
         if (action.payload.fileSizeBytes > 0) existing.fileSizeBytes = action.payload.fileSizeBytes;
         if (action.payload.pageCount && action.payload.pageCount > 0) {
@@ -120,6 +131,7 @@ const pdfFilesSlice = createSlice({
         category: action.payload.category,
         bookmarks: [],
         annotations: [],
+        sourceScanUpdatedAt: action.payload.sourceScanUpdatedAt,
         extractedPreview: action.payload.extractedPreview?.trim() || undefined,
         isFavorite: false,
         lastOpenedAt: now,

@@ -1,3 +1,4 @@
+import { selectCurrentPdfs } from './store/currentPdfs';
 import type { SubAppPlugin } from '@core/plugins/types';
 import { getPdfCategoryMeta } from './types';
 import { filterAndSortPdfs, formatFileSize } from './utils/pdfUtils';
@@ -15,11 +16,11 @@ export const pdfReaderPlugin: SubAppPlugin = {
   route: 'PdfReader',
 
   getCount(state) {
-    return state.pdfFiles.items.length;
+    return selectCurrentPdfs(state).length;
   },
 
   getSummaryBadge(state) {
-    const items = state.pdfFiles.items;
+    const items = selectCurrentPdfs(state);
     if (items.length === 0) return 'Open any PDF';
     const favs = items.filter((p) => p.isFavorite).length;
     return `${items.length} ${items.length === 1 ? 'PDF' : 'PDFs'}${favs > 0 ? ` · ${favs} ★` : ''}`;
@@ -38,7 +39,7 @@ export const pdfReaderPlugin: SubAppPlugin = {
   },
 
   getRecentActivity(state, limit) {
-    return [...state.pdfFiles.items]
+    return [...selectCurrentPdfs(state)]
       .sort((a, b) => (b.lastOpenedAt || b.updatedAt).localeCompare(a.lastOpenedAt || a.updatedAt))
       .slice(0, limit)
       .map((pdf) => {
@@ -68,7 +69,7 @@ export const pdfReaderPlugin: SubAppPlugin = {
   },
 
   search(state, query) {
-    return filterAndSortPdfs(state.pdfFiles.items, { query, category: 'all', sortBy: 'recent' })
+    return filterAndSortPdfs(selectCurrentPdfs(state), { query, category: 'all', sortBy: 'recent' })
       .slice(0, 8)
       .map((pdf) => {
         const cat = getPdfCategoryMeta(pdf.category);

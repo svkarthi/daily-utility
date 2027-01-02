@@ -8,6 +8,7 @@ export type PlacesBackupPayload = {
 };
 
 const VALID_CATEGORIES = new Set<PlaceCategory>([
+  'personal',
   'friends',
   'work',
   'food',

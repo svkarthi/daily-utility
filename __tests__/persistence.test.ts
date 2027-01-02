@@ -16,6 +16,7 @@ import places, {
 } from '../src/features/places/store/placesSlice';
 import documents, {
   addDocument, clearAllDocuments, deleteDocument, importDocuments, updateDocument,
+  duplicateDocument, renameDocument, copyPageToClipboard,
 } from '../src/features/scanner/store/documentsSlice';
 import snaps, {
   addSnap, clearAllSnaps, deleteSnap, importSnaps, updateSnap,
@@ -64,16 +65,16 @@ it('persists place edits, merges imports, and cleans up removed photos', async (
   store.dispatch(addPlace(place));
   const original = (await placesDriver.loadAll())[0];
   store.dispatch(updatePlace({ ...place, photoUri: 'file:///place-photos/replacement.jpg' }));
-  expect(deleteManagedFile).toHaveBeenCalledWith(place.photoUri);
   expect(await placesDriver.loadAll()).toMatchObject([{ photoUri: 'file:///place-photos/replacement.jpg' }]);
+  expect(deleteManagedFile).toHaveBeenCalledWith(place.photoUri);
   store.dispatch(importPlaces([{ ...original, id: 'other', name: 'Museum' }]));
   expect((await placesDriver.loadAll()).map((item) => item.id).sort()).toEqual(['other', 'place']);
   store.dispatch(deletePlace('other'));
-  expect(deleteManagedFile).toHaveBeenCalledWith(original.photoUri);
   expect(await placesDriver.loadAll()).toHaveLength(1);
+  expect(deleteManagedFile).toHaveBeenCalledWith(original.photoUri);
   store.dispatch(clearAllPlaces());
-  expect(clearManagedFolder).toHaveBeenCalledWith('place-photos');
   expect(await placesDriver.loadAll()).toEqual([]);
+  expect(clearManagedFolder).toHaveBeenCalledWith('place-photos');
 });
 
 it('removes scanned page files when replaced or when their document is deleted', async () => {
@@ -82,16 +83,16 @@ it('removes scanned page files when replaced or when their document is deleted',
   const original = (await documentsDriver.loadAll())[0];
   const replacement = { ...page, uri: 'file:///scanned-docs/updated.jpg' };
   store.dispatch(updateDocument({ ...doc, pages: [replacement] }));
-  expect(deleteManagedFile).toHaveBeenCalledWith(page.uri);
   expect(await documentsDriver.loadAll()).toMatchObject([{ pages: [replacement] }]);
+  expect(deleteManagedFile).toHaveBeenCalledWith(page.uri);
   store.dispatch(importDocuments([{ ...original, id: 'other', title: 'Invoice' }]));
   expect(await documentsDriver.loadAll()).toHaveLength(2);
   store.dispatch(deleteDocument('document'));
-  expect(deleteManagedFile).toHaveBeenCalledWith(replacement.uri);
   expect(await documentsDriver.loadAll()).toMatchObject([{ id: 'other' }]);
+  expect(deleteManagedFile).toHaveBeenCalledWith(replacement.uri);
   store.dispatch(clearAllDocuments());
-  expect(clearManagedFolder).toHaveBeenCalledWith('scanned-docs');
   expect(await documentsDriver.loadAll()).toEqual([]);
+  expect(clearManagedFolder).toHaveBeenCalledWith('scanned-docs');
 });
 
 it('writes snap edits and cleans up files when snaps are replaced, deleted, or cleared', async () => {
@@ -100,16 +101,16 @@ it('writes snap edits and cleans up files when snaps are replaced, deleted, or c
   const original = (await snapsDriver.loadAll())[0];
   const imageUri = 'file:///snap-vault/replacement.jpg';
   store.dispatch(updateSnap({ ...snap, imageUri }));
-  expect(deleteManagedFile).toHaveBeenCalledWith(snap.imageUri);
   expect(await snapsDriver.loadAll()).toMatchObject([{ imageUri }]);
+  expect(deleteManagedFile).toHaveBeenCalledWith(snap.imageUri);
   store.dispatch(importSnaps([{ ...original, id: 'other', imageUri: 'file:///snap-vault/other.jpg' }]));
   expect(await snapsDriver.loadAll()).toHaveLength(2);
   store.dispatch(deleteSnap('snap'));
-  expect(deleteManagedFile).toHaveBeenCalledWith(imageUri);
   expect(await snapsDriver.loadAll()).toMatchObject([{ id: 'other' }]);
+  expect(deleteManagedFile).toHaveBeenCalledWith(imageUri);
   store.dispatch(clearAllSnaps());
-  expect(clearManagedFolder).toHaveBeenCalledWith('snap-vault');
   expect(await snapsDriver.loadAll()).toEqual([]);
+  expect(clearManagedFolder).toHaveBeenCalledWith('snap-vault');
 });
 
 it('saves PDF reading progress and cleans up deleted documents', async () => {
@@ -123,11 +124,11 @@ it('saves PDF reading progress and cleans up deleted documents', async () => {
   }]));
   expect(await pdfFilesDriver.loadAll()).toHaveLength(2);
   store.dispatch(deletePdfFile('pdf'));
-  expect(deleteManagedFile).toHaveBeenCalledWith(pdf.fileUri);
   expect(await pdfFilesDriver.loadAll()).toMatchObject([{ id: 'other' }]);
+  expect(deleteManagedFile).toHaveBeenCalledWith(pdf.fileUri);
   store.dispatch(clearAllPdfFiles());
-  expect(clearManagedFolder).toHaveBeenCalledWith('pdf-library');
   expect(await pdfFilesDriver.loadAll()).toEqual([]);
+  expect(clearManagedFolder).toHaveBeenCalledWith('pdf-library');
 });
 
 it('reports persistence failures while preserving the in-memory record', async () => {
@@ -143,4 +144,41 @@ it('reports persistence failures while preserving the in-memory record', async (
   } finally {
     write.mockRestore();
   }
+});
+
+it('persists renames and duplicates under their own IDs', async () => {
+  const store = createStore();
+  store.dispatch(addDocument(doc));
+  store.dispatch(renameDocument({ id: doc.id, title: 'Revised' }));
+  expect(await documentsDriver.loadAll()).toMatchObject([{ title: 'Revised' }]);
+  store.dispatch(duplicateDocument({ id: doc.id, newId: 'copy' }));
+  expect(await documentsDriver.loadAll()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: doc.id, title: 'Revised' }),
+    expect.objectContaining({ id: 'copy', title: 'Revised (Copy)' }),
+  ]));
+});
+
+it('keeps shared images until the last saved reference is removed', async () => {
+  const store = createStore();
+  store.dispatch(addDocument(doc));
+  store.dispatch(duplicateDocument({ id: doc.id, newId: 'copy' }));
+  store.dispatch(deleteDocument('copy'));
+  await documentsDriver.loadAll();
+  expect(deleteManagedFile).not.toHaveBeenCalled();
+  store.dispatch(duplicateDocument({ id: doc.id, newId: 'copy2' }));
+  store.dispatch(updateDocument({ ...doc, pages: [{ ...page, uri: 'file:///new.jpg' }] }));
+  await documentsDriver.loadAll();
+  expect(deleteManagedFile).not.toHaveBeenCalled();
+  store.dispatch(deleteDocument('copy2'));
+  await documentsDriver.loadAll();
+  expect(deleteManagedFile).toHaveBeenCalledWith(page.uri);
+});
+
+it('preserves a copied page when its source document is removed', async () => {
+  const store = createStore();
+  store.dispatch(addDocument(doc));
+  store.dispatch(copyPageToClipboard(page));
+  store.dispatch(deleteDocument(doc.id));
+  await documentsDriver.loadAll();
+  expect(deleteManagedFile).not.toHaveBeenCalled();
 });

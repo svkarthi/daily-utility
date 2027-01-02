@@ -51,7 +51,7 @@ export async function pickPlacePhoto(source: PhotoSource): Promise<string | null
     const ext = asset.uri.split('.').pop()?.split('?')[0] || 'jpg';
     const dest = new File(photosDir, `place_${Date.now()}.${ext}`);
     const src = new File(asset.uri);
-    src.copy(dest);
+    await src.copy(dest);
     return dest.uri;
   } catch {
     return asset.uri;

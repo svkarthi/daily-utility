@@ -27,6 +27,8 @@ import {
   addDocument,
   clearAllDocuments,
   deleteDocument,
+  duplicateDocument,
+  renameDocument,
   importDocuments,
   setDocumentOcrText,
   toggleDocumentFavorite,
@@ -62,6 +64,15 @@ function extractTargetId(action: unknown): string | undefined {
   return undefined;
 }
 
+function cleanupPlacePhotos(state: RootState, candidates: (string | undefined)[]) {
+  const unused = new Set(candidates.filter((u): u is string => Boolean(u)));
+  if (unused.size === 0) return;
+  for (const place of state.places.items) {
+    if (place.photoUri) unused.delete(place.photoUri);
+  }
+  for (const uri of unused) deleteManagedFile(uri);
+}
+
 // --- Saved Places write-through + disk file cleanup ---
 persistenceMiddleware.startListening({
   matcher: isAnyOf(addPlace, updatePlace, toggleFavorite, recordVisit),
@@ -74,16 +85,16 @@ persistenceMiddleware.startListening({
         ? state.places.items.find((p) => p.id === targetId)
         : state.places.items[0];
 
-      // Unlink replaced/removed landmark photo file
+      if (item) {
+        await placesDriver.upsert(item);
+      }
+
+      // Unlink replaced/removed landmark photo ONLY after DB upsert succeeds and no other place shares it
       if (targetId) {
         const oldPhoto = prev.places.items.find((p) => p.id === targetId)?.photoUri;
         if (oldPhoto && oldPhoto !== item?.photoUri) {
-          deleteManagedFile(oldPhoto);
+          cleanupPlacePhotos(api.getState() as RootState, [oldPhoto]);
         }
-      }
-
-      if (item) {
-        await placesDriver.upsert(item);
       }
     } catch (err) {
       captureError(err, 'sqlite.places.upsert');
@@ -97,10 +108,10 @@ persistenceMiddleware.startListening({
     try {
       const prev = api.getOriginalState() as RootState;
       const deleted = prev.places.items.find((p) => p.id === action.payload);
-      if (deleted?.photoUri) {
-        deleteManagedFile(deleted.photoUri);
-      }
       await placesDriver.remove(action.payload);
+      if (deleted?.photoUri) {
+        cleanupPlacePhotos(api.getState() as RootState, [deleted.photoUri]);
+      }
     } catch (err) {
       captureError(err, 'sqlite.places.remove');
     }
@@ -111,8 +122,8 @@ persistenceMiddleware.startListening({
   actionCreator: clearAllPlaces,
   effect: async () => {
     try {
-      clearManagedFolder('place-photos');
       await placesDriver.clear();
+      clearManagedFolder('place-photos');
     } catch (err) {
       captureError(err, 'sqlite.places.clear');
     }
@@ -132,32 +143,36 @@ persistenceMiddleware.startListening({
 });
 
 // --- Doc Scanner write-through + disk file cleanup ---
+function cleanupScanPages(state: RootState, candidates: string[]) {
+  if (!candidates.length) return;
+  const unused = new Set(candidates);
+  for (const doc of state.documents.items) {
+    for (const page of doc.pages) unused.delete(page.uri);
+  }
+  const clipboard = state.documents.copiedPage;
+  if (clipboard) unused.delete(clipboard.uri);
+  for (const uri of unused) deleteManagedFile(uri);
+}
+
 persistenceMiddleware.startListening({
-  matcher: isAnyOf(addDocument, updateDocument, toggleDocumentFavorite, setDocumentOcrText),
+  matcher: isAnyOf(
+    addDocument, updateDocument, duplicateDocument, renameDocument,
+    toggleDocumentFavorite, setDocumentOcrText,
+  ),
   effect: async (action, api) => {
     try {
-      const prev = api.getOriginalState() as RootState;
-      const state = api.getState() as RootState;
+      const prev = (api.getOriginalState() as RootState).documents.items;
+      const current = (api.getState() as RootState).documents.items;
+      // Duplicate inserts a new ID, whereas its payload identifies the source.
       const targetId = extractTargetId(action);
-      const doc = targetId
-        ? state.documents.items.find((d) => d.id === targetId)
-        : state.documents.items[0];
-
-      // Unlink any page images removed during document editing/rotation
-      if (targetId && doc) {
-        const oldDoc = prev.documents.items.find((d) => d.id === targetId);
-        if (oldDoc) {
-          const keptUris = new Set(doc.pages.map((p) => p.uri));
-          for (const oldPage of oldDoc.pages) {
-            if (!keptUris.has(oldPage.uri)) {
-              deleteManagedFile(oldPage.uri);
-            }
-          }
-        }
-      }
-
-      if (doc) {
-        await documentsDriver.upsert(doc);
+      const doc = duplicateDocument.match(action)
+        ? current.find((item, index) => item.id !== prev[index]?.id)
+        : targetId ? current.find((item) => item.id === targetId) : current[0];
+      if (!doc) return;
+      const old = prev.find((item) => item.id === doc.id);
+      await documentsDriver.upsert(doc);
+      if (old && old.pages !== doc.pages) {
+        cleanupScanPages(api.getState() as RootState, old.pages.map((page) => page.uri));
       }
     } catch (err) {
       captureError(err, 'sqlite.documents.upsert');
@@ -183,12 +198,10 @@ persistenceMiddleware.startListening({
     try {
       const prev = api.getOriginalState() as RootState;
       const deleted = prev.documents.items.find((d) => d.id === action.payload);
-      if (deleted) {
-        for (const page of deleted.pages) {
-          deleteManagedFile(page.uri);
-        }
-      }
       await documentsDriver.remove(action.payload);
+      if (deleted) {
+        cleanupScanPages(api.getState() as RootState, deleted.pages.map((page) => page.uri));
+      }
     } catch (err) {
       captureError(err, 'sqlite.documents.remove');
     }
@@ -199,13 +212,22 @@ persistenceMiddleware.startListening({
   actionCreator: clearAllDocuments,
   effect: async () => {
     try {
-      clearManagedFolder('scanned-docs');
       await documentsDriver.clear();
+      clearManagedFolder('scanned-docs');
     } catch (err) {
       captureError(err, 'sqlite.documents.clear');
     }
   },
 });
+
+function cleanupSnapImages(state: RootState, candidates: (string | undefined)[]) {
+  const unused = new Set(candidates.filter((u): u is string => Boolean(u)));
+  if (unused.size === 0) return;
+  for (const snap of state.snaps.items) {
+    if (snap.imageUri) unused.delete(snap.imageUri);
+  }
+  for (const uri of unused) deleteManagedFile(uri);
+}
 
 // --- Snap Vault write-through + disk file cleanup ---
 persistenceMiddleware.startListening({
@@ -219,15 +241,15 @@ persistenceMiddleware.startListening({
         ? state.snaps.items.find((s) => s.id === targetId)
         : state.snaps.items[0];
 
+      if (snap) {
+        await snapsDriver.upsert(snap);
+      }
+
       if (targetId) {
         const oldUri = prev.snaps.items.find((s) => s.id === targetId)?.imageUri;
         if (oldUri && oldUri !== snap?.imageUri) {
-          deleteManagedFile(oldUri);
+          cleanupSnapImages(api.getState() as RootState, [oldUri]);
         }
-      }
-
-      if (snap) {
-        await snapsDriver.upsert(snap);
       }
     } catch (err) {
       captureError(err, 'sqlite.snaps.upsert');
@@ -253,10 +275,10 @@ persistenceMiddleware.startListening({
     try {
       const prev = api.getOriginalState() as RootState;
       const deleted = prev.snaps.items.find((s) => s.id === action.payload);
-      if (deleted?.imageUri) {
-        deleteManagedFile(deleted.imageUri);
-      }
       await snapsDriver.remove(action.payload);
+      if (deleted?.imageUri) {
+        cleanupSnapImages(api.getState() as RootState, [deleted.imageUri]);
+      }
     } catch (err) {
       captureError(err, 'sqlite.snaps.remove');
     }
@@ -267,13 +289,22 @@ persistenceMiddleware.startListening({
   actionCreator: clearAllSnaps,
   effect: async () => {
     try {
-      clearManagedFolder('snap-vault');
       await snapsDriver.clear();
+      clearManagedFolder('snap-vault');
     } catch (err) {
       captureError(err, 'sqlite.snaps.clear');
     }
   },
 });
+
+function cleanupPdfFiles(state: RootState, candidates: (string | undefined)[]) {
+  const unused = new Set(candidates.filter((u): u is string => Boolean(u)));
+  if (unused.size === 0) return;
+  for (const pdf of state.pdfFiles.items) {
+    if (pdf.fileUri) unused.delete(pdf.fileUri);
+  }
+  for (const uri of unused) deleteManagedFile(uri);
+}
 
 // --- PDF Reader write-through + disk file cleanup ---
 persistenceMiddleware.startListening({
@@ -289,6 +320,7 @@ persistenceMiddleware.startListening({
   ),
   effect: async (action, api) => {
     try {
+      const prev = api.getOriginalState() as RootState;
       const state = api.getState() as RootState;
       const targetId = extractTargetId(action);
       const pdf = targetId
@@ -296,6 +328,10 @@ persistenceMiddleware.startListening({
         : state.pdfFiles.items[0];
       if (pdf) {
         await pdfFilesDriver.upsert(pdf);
+        const oldUri = prev.pdfFiles.items.find((p) => p.id === pdf.id)?.fileUri;
+        if (oldUri && oldUri !== pdf.fileUri) {
+          cleanupPdfFiles(api.getState() as RootState, [oldUri]);
+        }
       }
     } catch (err) {
       captureError(err, 'sqlite.pdfFiles.upsert');
@@ -321,10 +357,10 @@ persistenceMiddleware.startListening({
     try {
       const prev = api.getOriginalState() as RootState;
       const deleted = prev.pdfFiles.items.find((p) => p.id === action.payload);
-      if (deleted?.fileUri) {
-        deleteManagedFile(deleted.fileUri);
-      }
       await pdfFilesDriver.remove(action.payload);
+      if (deleted?.fileUri) {
+        cleanupPdfFiles(api.getState() as RootState, [deleted.fileUri]);
+      }
     } catch (err) {
       captureError(err, 'sqlite.pdfFiles.remove');
     }
@@ -335,8 +371,8 @@ persistenceMiddleware.startListening({
   actionCreator: clearAllPdfFiles,
   effect: async () => {
     try {
-      clearManagedFolder('pdf-library');
       await pdfFilesDriver.clear();
+      clearManagedFolder('pdf-library');
     } catch (err) {
       captureError(err, 'sqlite.pdfFiles.clear');
     }

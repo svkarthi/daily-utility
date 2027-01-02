@@ -113,7 +113,7 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
             sendCommand({ type: 'theme', theme });
             sendCommand({ type: 'viewMode', mode: viewMode });
             if (base64) {
-              loadedDocRef.current = base64.slice(0, 64);
+              loadedDocRef.current = base64;
               sendLoad(base64, initialPage);
             }
             break;
@@ -169,9 +169,8 @@ const PdfJsCanvasViewer = forwardRef<PdfViewerHandle, PdfJsCanvasViewerProps>(
 
     useEffect(() => {
       if (!engineReadyRef.current || !base64) return;
-      const sig = base64.slice(0, 64);
-      if (loadedDocRef.current !== sig) {
-        loadedDocRef.current = sig;
+      if (loadedDocRef.current !== base64) {
+        loadedDocRef.current = base64;
         sendLoad(base64, initialPage);
       }
     }, [base64, initialPage]);

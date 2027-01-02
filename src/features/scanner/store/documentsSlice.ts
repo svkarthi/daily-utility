@@ -40,6 +40,12 @@ export type UpdateDocumentInput = {
   pages: ScannedPage[];
 };
 
+// Linked PDFs compare this revision even if two edits land in the same millisecond.
+function nextDocumentTimestamp(previous: string): string {
+  const last = Date.parse(previous);
+  return new Date(last >= Date.now() && last < 8640000000000000 ? last + 1 : Date.now()).toISOString();
+}
+
 function generateDocId(): string {
   return `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -97,7 +103,10 @@ const documentsSlice = createSlice({
                 ? input.ocrStale
                 : state.items[existingIdx].ocrStale,
             pages: input.pages,
-            updatedAt: now,
+            contentUpdatedAt: nextDocumentTimestamp(
+              state.items[existingIdx].contentUpdatedAt ?? state.items[existingIdx].updatedAt,
+            ),
+            updatedAt: nextDocumentTimestamp(state.items[existingIdx].updatedAt),
           };
           return;
         }
@@ -110,6 +119,7 @@ const documentsSlice = createSlice({
         notes: input.notes?.trim() || undefined,
         ocrText: input.ocrText?.trim() || undefined,
         ocrStale: input.ocrStale,
+        contentUpdatedAt: now,
         pages: input.pages,
         isFavorite: input.isFavorite ?? false,
         createdAt: now,
@@ -121,6 +131,7 @@ const documentsSlice = createSlice({
       const idx = state.items.findIndex((d) => d.id === action.payload.id);
       if (idx === -1) return;
       const existing = state.items[idx];
+      const nextTs = nextDocumentTimestamp(existing.updatedAt);
       state.items[idx] = {
         ...existing,
         title: action.payload.title.trim(),
@@ -135,17 +146,20 @@ const documentsSlice = createSlice({
           action.payload.ocrStale !== undefined
             ? action.payload.ocrStale
             : existing.ocrStale,
+        contentUpdatedAt: nextTs,
         pages: action.payload.pages,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nextTs,
       };
     },
     setDocumentOcrText(state, action: PayloadAction<{ id: string; ocrText: string }>) {
       const doc = state.items.find((d) => d.id === action.payload.id);
       if (doc) {
+        const nextTs = nextDocumentTimestamp(doc.updatedAt);
         const cleaned = action.payload.ocrText.trim() || undefined;
         doc.ocrText = cleaned;
         doc.ocrStale = cleaned ? false : undefined;
-        doc.updatedAt = new Date().toISOString();
+        doc.contentUpdatedAt = nextTs;
+        doc.updatedAt = nextTs;
       }
     },
     renameDocument(state, action: PayloadAction<{ id: string; title: string }>) {
@@ -153,8 +167,10 @@ const documentsSlice = createSlice({
       if (!nextTitle) return;
       const doc = state.items.find((d) => d.id === action.payload.id);
       if (doc) {
+        const nextTs = nextDocumentTimestamp(doc.updatedAt);
         doc.title = nextTitle;
-        doc.updatedAt = new Date().toISOString();
+        doc.contentUpdatedAt = nextTs;
+        doc.updatedAt = nextTs;
       }
     },
     duplicateDocument(
@@ -174,6 +190,7 @@ const documentsSlice = createSlice({
         title: `${src.title} (Copy)`,
         pages: src.pages.map(cloneScannedPage),
         isFavorite: false,
+        contentUpdatedAt: now,
         createdAt: now,
         updatedAt: now,
       };
@@ -191,8 +208,12 @@ const documentsSlice = createSlice({
     toggleDocumentFavorite(state, action: PayloadAction<string>) {
       const doc = state.items.find((d) => d.id === action.payload);
       if (doc) {
+        // Lock contentUpdatedAt so starring/unstarring never invalidates linked PDFs
+        if (!doc.contentUpdatedAt) {
+          doc.contentUpdatedAt = doc.updatedAt;
+        }
         doc.isFavorite = !doc.isFavorite;
-        doc.updatedAt = new Date().toISOString();
+        doc.updatedAt = nextDocumentTimestamp(doc.updatedAt);
       }
     },
     importDocuments(state, action: PayloadAction<ScannedDocument[]>) {
@@ -209,6 +230,7 @@ const documentsSlice = createSlice({
     },
     clearAllDocuments(state) {
       state.items = [];
+      state.copiedPage = null;
     },
   },
 });

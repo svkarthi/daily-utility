@@ -12,6 +12,8 @@ export type DriveAssetRef = {
   name: string;
   folder: ManagedFolder;
   mimeType: string;
+  /** For linked scanner PDFs (`scan_pdf_*`), binds the Drive blob to the exact scan content revision */
+  sourceScanUpdatedAt?: string;
 };
 
 export type EmbeddedAssetRef = {
@@ -53,6 +55,7 @@ const VALID_PDF_CATEGORIES = new Set<PdfCategory>([
 ]);
 
 const VALID_DOC_CATEGORIES = new Set<DocCategory>([
+  'personal',
   'ids',
   'receipts',
   'bills',
@@ -62,6 +65,8 @@ const VALID_DOC_CATEGORIES = new Set<DocCategory>([
 ]);
 
 const VALID_SNAP_COLLECTIONS = new Set<SnapCollection>([
+  'personal',
+  'work',
   'payments',
   'tickets',
   'ideas',
@@ -159,6 +164,9 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
           name: r.name,
           folder: r.folder as ManagedFolder,
           mimeType: r.mimeType,
+          ...(typeof r.sourceScanUpdatedAt === 'string' && r.sourceScanUpdatedAt.trim()
+            ? { sourceScanUpdatedAt: r.sourceScanUpdatedAt.trim() }
+            : {}),
         };
       }
     }
@@ -236,6 +244,10 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
         notes: typeof rec.notes === 'string' && rec.notes.trim() ? rec.notes.trim() : undefined,
         ocrText,
         ocrStale,
+        contentUpdatedAt:
+          typeof rec.contentUpdatedAt === 'string' && rec.contentUpdatedAt.trim()
+            ? rec.contentUpdatedAt.trim()
+            : undefined,
         pages: validPages,
         isFavorite: Boolean(rec.isFavorite),
         createdAt: typeof rec.createdAt === 'string' ? rec.createdAt : now,
@@ -319,6 +331,8 @@ export function parseSuiteBackup(rawJson: string): ParsedSuiteBackup {
         category: VALID_PDF_CATEGORIES.has(rawCat) ? rawCat : 'other',
         bookmarks: Array.isArray(rec.bookmarks) ? rec.bookmarks : [],
         annotations: Array.isArray(rec.annotations) ? rec.annotations : [],
+        sourceScanUpdatedAt:
+          typeof rec.sourceScanUpdatedAt === 'string' ? rec.sourceScanUpdatedAt : undefined,
         extractedPreview:
           typeof rec.extractedPreview === 'string' && rec.extractedPreview.trim()
             ? rec.extractedPreview.trim()

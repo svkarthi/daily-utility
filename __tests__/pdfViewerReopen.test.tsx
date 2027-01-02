@@ -17,7 +17,7 @@ const mockSavedPdf = {
   bookmarks: [],
   annotations: [],
 } as unknown as SavedPdf;
-const mockState = { pdfFiles: { items: [mockSavedPdf] }, settings: { savedSignatureSvg: null as string | null } };
+const mockState = { documents: { items: [] }, pdfFiles: { hydrated: true, items: [mockSavedPdf] }, settings: { savedSignatureSvg: null as string | null } };
 let mockParams: PdfReaderStackParamList['PdfViewer'];
 const mockNavigation = { setOptions: jest.fn(), replace: jest.fn(), goBack: jest.fn(), popTo: jest.fn() };
 const mockGoto = jest.fn();

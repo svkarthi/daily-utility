@@ -1,3 +1,4 @@
+import { selectCurrentPdfs } from '../store/currentPdfs';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -17,6 +18,7 @@ import {
 import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Chip, useBottomInset } from '@core/components/ui';
+import { deleteManagedFile } from '@core/storage/fileCleanup';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { setSavedSignatureSvg } from '@core/store/settingsSlice';
 import { radius, spacing, useTheme } from '@core/theme';
@@ -77,7 +79,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
   const [importedId, setImportedId] = useState<string>();
   const resolvedId = pdfId ?? importedId;
   const pdf = useAppSelector((s) =>
-    resolvedId ? s.pdfFiles.items.find((p) => p.id === resolvedId) : undefined,
+    resolvedId ? selectCurrentPdfs(s).find((p) => p.id === resolvedId) : undefined,
   );
 
   const viewerRef = useRef<PdfViewerHandle | null>(null);
@@ -130,21 +132,38 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
   const [passwordIncorrect, setPasswordIncorrect] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
 
-  const allPdfs = useAppSelector((s) => s.pdfFiles.items);
+  const pdfHydrated = useAppSelector((s) => s.pdfFiles.hydrated);
+  const allPdfs = useAppSelector(selectCurrentPdfs);
   const allPdfsRef = useRef(allPdfs);
   allPdfsRef.current = allPdfs;
   const pageTextIntentRef = useRef<'copy' | 'highlight' | null>(null);
-  // Import external Android "Open With" URI if passed
+  // Import external Android "Open With" URI only after SQLite hydration completes
+  // so repeated cold opens match the existing library entry and restore its lastPage.
   useEffect(() => {
-    if (pdfId || !uri) return;
+    if (pdfId || !uri || !pdfHydrated) return;
 
     let cancelled = false;
     (async () => {
       try {
+        const directMatch = findMatchingPdf(allPdfsRef.current, { fileUri: uri });
+        if (directMatch) {
+          setImportedId(directMatch.id);
+          return;
+        }
         const imported = await persistExternalPdfUri(uri, name);
-        if (cancelled) return;
+        if (cancelled) {
+          if (imported.fileUri !== uri) deleteManagedFile(imported.fileUri);
+          return;
+        }
         const existing = findMatchingPdf(allPdfsRef.current, imported);
         if (existing) {
+          // Clean up any redundant copy created by either JS import or the native Open With receiver
+          if (
+            imported.fileUri !== existing.fileUri &&
+            (imported.fileUri !== uri || imported.fileUri.includes('/pdf-library/open_'))
+          ) {
+            deleteManagedFile(imported.fileUri);
+          }
           setImportedId(existing.id);
         } else {
           const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -162,7 +181,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
     return () => {
       cancelled = true;
     };
-  }, [pdfId, uri, name, dispatch]);
+  }, [pdfId, uri, name, pdfHydrated, dispatch]);
 
   // Load PDF bytes as base64 once resolved
   useEffect(() => {
@@ -262,7 +281,9 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           id: pdf.id,
           pageCount: info.totalPages,
           lastPage: info.page,
-          extractedPreview: info.extractedPreview ?? pdf.extractedPreview,
+          extractedPreview: pdf.sourceScanUpdatedAt
+            ? pdf.extractedPreview
+            : info.extractedPreview ?? pdf.extractedPreview,
         }),
       );
     }
@@ -333,7 +354,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
         signatureSvg: svgMarkup,
       });
       const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      dispatch(addPdfFile({ ...created, id }));
+      dispatch(addPdfFile({ ...created, id, allowDuplicate: true }));
       showToast(`Signed Page ${currentPage} — saved new PDF`, 'success');
       navigation.replace('PdfViewer', { pdfId: id });
     } catch (err) {
@@ -358,7 +379,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
         splitTitle.trim() || `${pdf.title} (p.${splitRange.trim()})`,
       );
       const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      dispatch(addPdfFile({ ...created, id }));
+      dispatch(addPdfFile({ ...created, id, allowDuplicate: true }));
       setSplitOpen(false);
       setToolsOpen(false);
       setSplitRange('');
@@ -385,7 +406,8 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
     viewerRef.current?.gotoPage(clamped);
   };
 
-  if (loadError) {
+  const outdatedScan = resolvedId?.startsWith('scan_pdf_') && !pdf;
+  if (loadError || outdatedScan) {
     return (
       <View style={[styles.centerState, { backgroundColor: colors.bg }]}>
         <MaterialCommunityIcons name="file-alert-outline" size={44} color={colors.danger} />
@@ -393,7 +415,7 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
           Could not open PDF
         </AppText>
         <AppText size={13} color={colors.muted} style={styles.centered}>
-          {loadError}
+          {outdatedScan ? 'Reopen the updated document from Doc Scanner.' : loadError}
         </AppText>
         <AppButton label="Back to PDF Library" onPress={() => navigation.popTo('PdfLibrary')} />
       </View>

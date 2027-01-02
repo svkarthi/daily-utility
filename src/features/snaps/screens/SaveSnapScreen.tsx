@@ -74,12 +74,18 @@ export default function SaveSnapScreen() {
   );
 
   const launchedRef = useRef(false);
+  const ocrSessionRef = useRef(0);
 
   const handlePick = useCallback(
     async (source: SnapMediaSource) => {
       try {
         const uris = await pickSnapImages(source, !existing);
         if (uris.length > 0) {
+          // Replacing the image invalidates any previous OCR text & cancels in-flight OCR
+          ocrSessionRef.current += 1;
+          setOcrText('');
+          setOcrBusy(false);
+          setOcrStatus('');
           setImageUris(existing ? [uris[0]] : uris);
           showToast(
             uris.length > 1
@@ -108,21 +114,29 @@ export default function SaveSnapScreen() {
   const handleRunOcr = async () => {
     const primaryUri = imageUris[0];
     if (!primaryUri) return;
+    const sid = (ocrSessionRef.current += 1);
     setOcrBusy(true);
     setOcrStatus('Reading screenshot text...');
     try {
-      const text = await extractTextFromSnap(primaryUri, (_p, st) => setOcrStatus(st));
+      const text = await extractTextFromSnap(primaryUri, (_p, st) => {
+        if (ocrSessionRef.current === sid) setOcrStatus(st);
+      });
+      if (ocrSessionRef.current !== sid) return;
       if (!text) {
+        setOcrText('');
         showToast('No readable text detected in this image', 'info');
       } else {
         setOcrText(text);
         showToast('Extracted text offline (OCR)', 'success');
       }
     } catch (err) {
+      if (ocrSessionRef.current !== sid) return;
       showToast(err instanceof Error ? err.message : 'OCR failed', 'error');
     } finally {
-      setOcrBusy(false);
-      setOcrStatus('');
+      if (ocrSessionRef.current === sid) {
+        setOcrBusy(false);
+        setOcrStatus('');
+      }
     }
   };
 
