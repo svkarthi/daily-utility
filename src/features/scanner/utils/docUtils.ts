@@ -196,9 +196,12 @@ function renderAnnotationHtml(ann: PageAnnotation): string {
     return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;left:${left};top:${top};width:${width};height:${height};opacity:${ann.opacity ?? 1};pointer-events:none;">${shapeSvg}</svg>`;
   }
   if (ann.type === 'path') {
-    const d = ann.points
-      .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
-      .join(' ');
+    const d =
+      ann.points.length === 1
+        ? `M ${(ann.points[0][0] * 1000).toFixed(1)} ${(ann.points[0][1] * 1000).toFixed(1)} L ${(ann.points[0][0] * 1000 + 0.5).toFixed(1)} ${(ann.points[0][1] * 1000 + 0.5).toFixed(1)}`
+        : ann.points
+            .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
+            .join(' ');
     const sw = `max(2px,${(ann.strokeWidth * 100).toFixed(2)}cqmin)`;
     return `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;opacity:${ann.opacity ?? 1};pointer-events:none;"><path d="${d}" stroke="${escapeHtml(ann.color)}" stroke-width="${sw}" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>`;
   }
@@ -212,6 +215,7 @@ function renderAnnotatedPageBlock(
   dataUri: string,
   cardMode: boolean,
   burnedIn = false,
+  rotationBaked = false,
 ): string {
   // When pixels are already sanitized & burned-in by renderPageForExport, emit the
   // flat sanitized raster directly without double-applying CSS filters, rotation, or overlays.
@@ -222,8 +226,9 @@ function renderAnnotatedPageBlock(
   }
 
   const cssFilter = getCssFilter(page.filter);
-  const transform = page.rotation ? `rotate(${page.rotation}deg)` : 'none';
-  const rotatedSideways = page.rotation === 90 || page.rotation === 270;
+  const effectiveRotation = rotationBaked ? 0 : page.rotation;
+  const transform = effectiveRotation ? `rotate(${effectiveRotation}deg)` : 'none';
+  const rotatedSideways = effectiveRotation === 90 || effectiveRotation === 270;
 
   const imgStyle = [
     cardMode
@@ -252,7 +257,7 @@ function renderAnnotatedPageBlock(
  */
 export function buildPdfHtml(
   doc: ScannedDocument,
-  resolvedPages: { page: ScannedPage; dataUri: string; burnedIn?: boolean }[],
+  resolvedPages: { page: ScannedPage; dataUri: string; burnedIn?: boolean; rotationBaked?: boolean }[],
   overrideLayout?: DocLayout,
   extra: PdfExtraOptions = {},
 ): string {
@@ -289,8 +294,9 @@ export function buildPdfHtml(
     burnedIn: boolean,
     cellClass: string,
     label?: string,
+    rotationBaked = false,
   ) => {
-    const inner = renderAnnotatedPageBlock(page, dataUri, true, burnedIn);
+    const inner = renderAnnotatedPageBlock(page, dataUri, true, burnedIn, rotationBaked);
     return `<div class="cut-cell-wrap">
       ${label ? `<div class="id-label">${label}</div>` : ''}
       <div class="cut-cell ${cellClass}">
@@ -313,8 +319,8 @@ export function buildPdfHtml(
       const back = resolvedPages[i + 1];
       sheets.push(
         `<section class="page exact-sheet">
-          ${renderCutMarkCell(front.page, front.dataUri, Boolean(front.burnedIn), 'cr80-cell', 'FRONT · 85.6 × 54.0 mm')}
-          ${back ? renderCutMarkCell(back.page, back.dataUri, Boolean(back.burnedIn), 'cr80-cell', 'BACK · 85.6 × 54.0 mm') : ''}
+          ${renderCutMarkCell(front.page, front.dataUri, Boolean(front.burnedIn), 'cr80-cell', 'FRONT · 85.6 × 54.0 mm', Boolean(front.rotationBaked))}
+          ${back ? renderCutMarkCell(back.page, back.dataUri, Boolean(back.burnedIn), 'cr80-cell', 'BACK · 85.6 × 54.0 mm', Boolean(back.rotationBaked)) : ''}
           ${watermarkHtml}
           ${buildFooter(sheetIdx, totalSheets)}
         </section>`,
@@ -332,9 +338,18 @@ export function buildPdfHtml(
     const gridClass = exactPrint === 'passport8Eu' ? 'passport-grid-8' : 'passport-grid-4';
     const totalSheets = resolvedPages.length;
     sectionsHtml = resolvedPages
-      .map(({ page, dataUri, burnedIn }, idx) => {
+      .map(({ page, dataUri, burnedIn, rotationBaked }, idx) => {
         const cells = Array.from({ length: count })
-          .map(() => renderCutMarkCell(page, dataUri, Boolean(burnedIn), cellClass))
+          .map(() =>
+            renderCutMarkCell(
+              page,
+              dataUri,
+              Boolean(burnedIn),
+              cellClass,
+              undefined,
+              Boolean(rotationBaked),
+            ),
+          )
           .join('');
         return `<section class="page exact-sheet">
           <div class="id-label">${isUs ? 'US PASSPORT · 2 × 2 in (50.8 × 50.8 mm)' : 'PASSPORT · 35 × 45 mm'}</div>
@@ -356,9 +371,16 @@ export function buildPdfHtml(
         front.dataUri,
         true,
         Boolean(front.burnedIn),
+        Boolean(front.rotationBaked),
       );
       const backHtml = back
-        ? renderAnnotatedPageBlock(back.page, back.dataUri, true, Boolean(back.burnedIn))
+        ? renderAnnotatedPageBlock(
+            back.page,
+            back.dataUri,
+            true,
+            Boolean(back.burnedIn),
+            Boolean(back.rotationBaked),
+          )
         : '';
       sheets.push(
         `<section class="page id-sheet">
@@ -375,8 +397,8 @@ export function buildPdfHtml(
     const totalSheets = resolvedPages.length;
     sectionsHtml = resolvedPages
       .map(
-        ({ page, dataUri, burnedIn }, idx) =>
-          `<section class="page">${renderAnnotatedPageBlock(page, dataUri, false, Boolean(burnedIn))}${watermarkHtml}${buildFooter(idx, totalSheets)}</section>`,
+        ({ page, dataUri, burnedIn, rotationBaked }, idx) =>
+          `<section class="page">${renderAnnotatedPageBlock(page, dataUri, false, Boolean(burnedIn), Boolean(rotationBaked))}${watermarkHtml}${buildFooter(idx, totalSheets)}</section>`,
       )
       .join('\n');
   }

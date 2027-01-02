@@ -539,16 +539,18 @@ async function extractWebCanvasInkStamp(uri: string, threshold: number): Promise
             const r = d[idx];
             const g = d[idx + 1];
             const b = d[idx + 2];
+            const origAlpha = d[idx + 3];
             const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
             const maxC = Math.max(r, g, b);
             const minC = Math.min(r, g, b);
             const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
 
-            let alpha = 255;
-            if (lum >= t && sat < 0.22) {
+            let alpha = origAlpha;
+            if (origAlpha < 16 || (lum >= t && sat < 0.3)) {
               alpha = 0;
             } else if (lum > softStart && sat < 0.3) {
-              alpha = Math.max(0, Math.min(255, Math.round(((t - lum) / (t - softStart)) * 255)));
+              const frac = Math.max(0, Math.min(1, (t - lum) / (t - softStart)));
+              alpha = Math.max(0, Math.min(255, Math.round(origAlpha * frac)));
             }
             d[idx + 3] = alpha;
             if (alpha > 12) {
@@ -561,21 +563,23 @@ async function extractWebCanvasInkStamp(uri: string, threshold: number): Promise
         }
         ctx.putImageData(imgData, 0, 0);
 
-        if (maxX >= minX && maxY >= minY) {
-          const pad = 4;
-          const cx = Math.max(0, minX - pad);
-          const cy = Math.max(0, minY - pad);
-          const cw = Math.max(1, Math.min(w - cx, maxX - minX + 1 + pad * 2));
-          const ch = Math.max(1, Math.min(h - cy, maxY - minY + 1 + pad * 2));
-          const cropCanvas = document.createElement('canvas');
-          cropCanvas.width = cw;
-          cropCanvas.height = ch;
-          const cCtx = cropCanvas.getContext('2d');
-          if (cCtx) {
-            cCtx.drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
-            resolve(cropCanvas.toDataURL('image/png'));
-            return;
-          }
+        if (maxX < minX || maxY < minY) {
+          reject(new Error('No ink or stamp detected. Try photographing darker ink on bright paper.'));
+          return;
+        }
+        const pad = 4;
+        const cx = Math.max(0, minX - pad);
+        const cy = Math.max(0, minY - pad);
+        const cw = Math.max(1, Math.min(w - cx, maxX - minX + 1 + pad * 2));
+        const ch = Math.max(1, Math.min(h - cy, maxY - minY + 1 + pad * 2));
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = cw;
+        cropCanvas.height = ch;
+        const cCtx = cropCanvas.getContext('2d');
+        if (cCtx) {
+          cCtx.drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+          resolve(cropCanvas.toDataURL('image/png'));
+          return;
         }
         resolve(canvas.toDataURL('image/png'));
       } catch (err) {
@@ -689,8 +693,10 @@ export async function splitSpreadImage(
   // Fallback via ImageManipulator crop
   const { width, height } = await getImageSize(uri);
   const isH = options.orientation === 'horizontal';
-  const splitX = Math.max(32, Math.min(width - 32, Math.round(width * ratio)));
-  const splitY = Math.max(32, Math.min(height - 32, Math.round(height * ratio)));
+  const minSliceX = Math.min(32, Math.max(1, Math.floor(width / 4)));
+  const minSliceY = Math.min(32, Math.max(1, Math.floor(height / 4)));
+  const splitX = Math.max(minSliceX, Math.min(width - minSliceX, Math.round(width * ratio)));
+  const splitY = Math.max(minSliceY, Math.min(height - minSliceY, Math.round(height * ratio)));
 
   const firstCrop = isH
     ? { originX: 0, originY: 0, width, height: splitY }
@@ -814,7 +820,12 @@ async function applyWebToneRecipe(uri: string, recipe: ToneRecipe): Promise<stri
           } else if (recipe.curvePreset === 'liftShadows') {
             t = Math.pow(t, 0.78);
           } else if (recipe.curvePreset === 'crispInk') {
-            t = t < 0.35 ? t * 0.72 : t > 0.72 ? Math.min(1, 0.72 + (t - 0.72) * 1.45) : t;
+            t =
+              t < 0.35
+                ? t * 0.72
+                : t <= 0.72
+                  ? 0.252 + ((t - 0.35) / 0.37) * (0.72 - 0.252)
+                  : Math.min(1, 0.72 + (t - 0.72) * 1.45);
           }
           lut[i] = Math.max(0, Math.min(255, Math.round(t * 255)));
         }
@@ -1163,6 +1174,52 @@ export async function expandCanvasImage(
   };
 }
 
+type TesseractLineLike = {
+  text: string;
+  bbox: { x0: number; y0: number; x1: number; y1: number };
+};
+
+export function extractTesseractLineBoxes(
+  data: {
+    blocks?: { paragraphs?: { lines?: TesseractLineLike[] }[] }[] | null;
+    lines?: TesseractLineLike[];
+  },
+  imageWidth: number,
+  imageHeight: number,
+): OcrTextBox[] {
+  const w = Math.max(1, imageWidth);
+  const h = Math.max(1, imageHeight);
+  const rawLines: TesseractLineLike[] = [];
+  if (Array.isArray(data.blocks)) {
+    for (const block of data.blocks) {
+      for (const para of block.paragraphs ?? []) {
+        for (const line of para.lines ?? []) {
+          if (line?.text && line?.bbox) rawLines.push(line);
+        }
+      }
+    }
+  } else if (Array.isArray(data.lines)) {
+    for (const line of data.lines) {
+      if (line?.text && line?.bbox) rawLines.push(line);
+    }
+  }
+  return rawLines
+    .map((line) => {
+      const x0 = clamp01(line.bbox.x0 / w);
+      const y0 = clamp01(line.bbox.y0 / h);
+      const x1 = clamp01(line.bbox.x1 / w);
+      const y1 = clamp01(line.bbox.y1 / h);
+      return {
+        text: line.text.trim(),
+        x: x0,
+        y: y0,
+        width: clamp01(x1 - x0),
+        height: clamp01(y1 - y0),
+      };
+    })
+    .filter((b) => b.text.length > 0 && b.width > 0 && b.height > 0);
+}
+
 /**
  * On-device OCR returning normalized [0..1] text bounding boxes for Offline Auto-Redact.
  */
@@ -1172,32 +1229,21 @@ export async function recognizeTextBlocks(uri: string): Promise<OcrTextBox[]> {
     return await native.recognizeTextBlocks(uri);
   }
   if (Platform.OS === 'web') {
+    const Tesseract = await import('tesseract.js');
+    const worker = await Tesseract.createWorker('eng', 1);
     try {
-      const Tesseract = await import('tesseract.js');
-      const worker = await Tesseract.createWorker('eng', 1);
-      try {
-        const res = await worker.recognize(uri);
-        const data = res.data as unknown as {
-          lines?: { text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }[];
-        };
-        const img = await new Promise<{ w: number; h: number }>((resolve) => {
-          const el = new window.Image();
-          el.onload = () => resolve({ w: Math.max(1, el.naturalWidth), h: Math.max(1, el.naturalHeight) });
-          el.onerror = () => resolve({ w: 1000, h: 1400 });
-          el.src = uri;
-        });
-        return (data.lines ?? []).map((line) => ({
-          text: line.text.trim(),
-          x: clamp01(line.bbox.x0 / img.w),
-          y: clamp01(line.bbox.y0 / img.h),
-          width: clamp01((line.bbox.x1 - line.bbox.x0) / img.w),
-          height: clamp01((line.bbox.y1 - line.bbox.y0) / img.h),
-        }));
-      } finally {
-        await worker.terminate();
-      }
-    } catch {
-      return [];
+      const res = await worker.recognize(uri, {}, { blocks: true });
+      const data = res.data as unknown as Parameters<typeof extractTesseractLineBoxes>[0];
+      const img = await new Promise<{ w: number; h: number }>((resolve) => {
+        const el = new window.Image();
+        el.onload = () =>
+          resolve({ w: Math.max(1, el.naturalWidth), h: Math.max(1, el.naturalHeight) });
+        el.onerror = () => resolve({ w: 1000, h: 1400 });
+        el.src = uri;
+      });
+      return extractTesseractLineBoxes(data, img.w, img.h);
+    } finally {
+      await worker.terminate();
     }
   }
   throw new Error('Offline Auto-Redact requires the native Android app build.');

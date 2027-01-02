@@ -91,8 +91,15 @@ export default function SavePlaceScreen() {
     }
   }, [existing, fetchLocation]);
 
-  const parsedLat = Number.parseFloat(latitude);
-  const parsedLng = Number.parseFloat(longitude);
+  const parseStrictCoordinate = (raw: string): number => {
+    const trimmed = raw.trim();
+    if (!trimmed) return Number.NaN;
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) return Number.NaN;
+    return Number(trimmed);
+  };
+
+  const parsedLat = parseStrictCoordinate(latitude);
+  const parsedLng = parseStrictCoordinate(longitude);
   const hasValidCoords =
     Number.isFinite(parsedLat) &&
     Number.isFinite(parsedLng) &&
@@ -138,7 +145,13 @@ export default function SavePlaceScreen() {
     }
 
     if (!hasValidCoords) {
-      showToast('Wait for GPS or enter coordinates manually', 'error');
+      const hasManualInput = Boolean(latitude.trim() || longitude.trim());
+      showToast(
+        hasManualInput
+          ? 'Enter valid decimal coordinates (use . for decimals, e.g. 13.0827)'
+          : 'Wait for GPS or enter coordinates manually',
+        'error',
+      );
       return;
     }
 

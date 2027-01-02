@@ -43,24 +43,32 @@ export default function AutoRedactModal({
   const sessionRef = useRef(0);
   const requestRef = useRef(0);
   const scanningRef = useRef(false);
+  const customKeywordsRef = useRef(customKeywordsRaw);
+  customKeywordsRef.current = customKeywordsRaw;
 
   const supported = isNativeOcrBoxesAvailable();
 
-  const recomputeCandidates = (textBoxes: OcrTextBox[], kwRaw: string) => {
+  const recomputeCandidates = (
+    textBoxes: OcrTextBox[],
+    kwRaw: string,
+    preserveSelections = false,
+  ) => {
     const kws = kwRaw
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
     const found = detectPiiCandidates(textBoxes, kws);
     setCandidates(found);
-    const nextSel: Record<string, boolean> = {};
-    found.forEach((c) => {
-      nextSel[c.id] = true;
+    setSelectedIds((prev) => {
+      const nextSel: Record<string, boolean> = {};
+      found.forEach((c) => {
+        nextSel[c.id] = preserveSelections && c.id in prev ? prev[c.id] : true;
+      });
+      return nextSel;
     });
-    setSelectedIds(nextSel);
   };
 
-  const runScan = async () => {
+  const runScan = async (keywordsOverride?: string) => {
     if (!page || scanningRef.current) return;
     const sid = sessionRef.current;
     const req = ++requestRef.current;
@@ -84,7 +92,9 @@ export default function AutoRedactModal({
       if (sessionRef.current !== sid || requestRef.current !== req) return;
       setBoxes(detected);
       setScannedOnce(true);
-      recomputeCandidates(detected, customKeywordsRaw);
+      const effectiveKeywords =
+        keywordsOverride !== undefined ? keywordsOverride : customKeywordsRef.current;
+      recomputeCandidates(detected, effectiveKeywords, false);
     } catch (err) {
       if (sessionRef.current !== sid || requestRef.current !== req) return;
       showToast(err instanceof Error ? err.message : 'Offline PII scan failed', 'error');
@@ -106,9 +116,10 @@ export default function AutoRedactModal({
       setCandidates([]);
       setSelectedIds({});
       setScannedOnce(false);
+      customKeywordsRef.current = '';
       setCustomKeywordsRaw('');
       if (supported) {
-        void runScan();
+        void runScan('');
       }
     }
   }, [visible, page?.id]);
@@ -151,8 +162,9 @@ export default function AutoRedactModal({
         <TextInput
           value={customKeywordsRaw}
           onChangeText={(val) => {
+            customKeywordsRef.current = val;
             setCustomKeywordsRaw(val);
-            if (boxes.length > 0) recomputeCandidates(boxes, val);
+            if (boxes.length > 0) recomputeCandidates(boxes, val, true);
           }}
           placeholder="Custom keywords (comma-separated)"
           placeholderTextColor={colors.muted}
@@ -165,7 +177,10 @@ export default function AutoRedactModal({
           label={scanning ? 'Scanning…' : 'Rescan'}
           icon="shield-search"
           active={false}
-          onPress={() => void runScan()}
+          onPress={() => {
+            if (!supported || scanning) return;
+            void runScan();
+          }}
         />
       </View>
 

@@ -55,30 +55,36 @@ export default function InkStampExtractorModal({
   }, [visible, initialStampUri]);
 
   const supported = isNativeExtractInkStampAvailable();
+  const extractReqRef = useRef(0);
 
   const runExtraction = async (uri: string, thresh: number) => {
     const sid = sessionRef.current;
+    const req = ++extractReqRef.current;
     setBusy(true);
     try {
       const outUri = await extractInkStamp(uri, thresh);
-      if (sessionRef.current !== sid) return;
+      if (sessionRef.current !== sid || extractReqRef.current !== req) return;
       setExtractedUri(outUri);
     } catch (err) {
-      if (sessionRef.current !== sid) return;
+      if (sessionRef.current !== sid || extractReqRef.current !== req) return;
       showToast(
         err instanceof Error ? err.message : 'Could not extract ink signature or stamp',
         'error',
       );
     } finally {
-      if (sessionRef.current === sid) setBusy(false);
+      if (sessionRef.current === sid && extractReqRef.current === req) {
+        setBusy(false);
+      }
     }
   };
 
   const handlePickPhoto = async (source: 'camera' | 'library') => {
     if (busy) return;
+    const sid = sessionRef.current;
     try {
       if (source === 'camera') {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (sessionRef.current !== sid) return;
         if (!perm.granted) {
           showToast('Camera permission is required to photograph a signature or stamp', 'error');
           return;
@@ -87,7 +93,7 @@ export default function InkStampExtractorModal({
           mediaTypes: ['images'],
           quality: 0.95,
         });
-        if (res.canceled || !res.assets?.[0]?.uri) return;
+        if (sessionRef.current !== sid || res.canceled || !res.assets?.[0]?.uri) return;
         const picked = res.assets[0].uri;
         setSourceUri(picked);
         await runExtraction(picked, threshold);
@@ -96,17 +102,19 @@ export default function InkStampExtractorModal({
           mediaTypes: ['images'],
           quality: 0.95,
         });
-        if (res.canceled || !res.assets?.[0]?.uri) return;
+        if (sessionRef.current !== sid || res.canceled || !res.assets?.[0]?.uri) return;
         const picked = res.assets[0].uri;
         setSourceUri(picked);
         await runExtraction(picked, threshold);
       }
     } catch (err) {
+      if (sessionRef.current !== sid) return;
       showToast(err instanceof Error ? err.message : 'Could not pick image', 'error');
     }
   };
 
   const handleThresholdChange = (val: number) => {
+    if (busy) return;
     setThreshold(val);
     if (sourceUri) {
       void runExtraction(sourceUri, val);

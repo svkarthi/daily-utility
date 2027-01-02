@@ -22,7 +22,6 @@ import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import type { SnapsStackParamList } from '../navigation/types';
 import {
-  extractTextFromSnap,
   persistSnapToVaultIfNeeded,
   pickSnapImages,
   type SnapMediaSource,
@@ -67,25 +66,19 @@ export default function SaveSnapScreen() {
   const [caption, setCaption] = useState(existing?.caption ?? '');
   const [tagText, setTagText] = useState(existing ? formatTagInput(existing.tags) : '');
   const [ocrText, setOcrText] = useState(existing?.ocrText ?? '');
-  const [ocrBusy, setOcrBusy] = useState(false);
-  const [ocrStatus, setOcrStatus] = useState('');
   const [showMoreDetails, setShowMoreDetails] = useState(
     Boolean(existing?.tags?.length || existing?.caption?.trim()),
   );
 
   const launchedRef = useRef(false);
-  const ocrSessionRef = useRef(0);
 
   const handlePick = useCallback(
     async (source: SnapMediaSource) => {
       try {
         const uris = await pickSnapImages(source, !existing);
         if (uris.length > 0) {
-          // Replacing the image invalidates any previous OCR text & cancels in-flight OCR
-          ocrSessionRef.current += 1;
+          // Replacing the image invalidates any previous extracted text
           setOcrText('');
-          setOcrBusy(false);
-          setOcrStatus('');
           setImageUris(existing ? [uris[0]] : uris);
           showToast(
             uris.length > 1

@@ -165,15 +165,17 @@ describe('isBackupFileAvailable & secureStorage.web', () => {
     );
     mockSecureGet.mockResolvedValueOnce('native-val');
     expect(await actualNative.getSecureItem(SECURE_PIN_KEY)).toBe('native-val');
-    await actualNative.setSecureItem(SECURE_PIN_KEY, '1111');
+    expect(await actualNative.setSecureItem(SECURE_PIN_KEY, '1111')).toBe(true);
     await actualNative.deleteSecureItem(SECURE_PIN_KEY);
     expect(mockSecureSet).toHaveBeenCalledWith(SECURE_PIN_KEY, '1111');
     expect(mockSecureDelete).toHaveBeenCalledWith(SECURE_PIN_KEY);
 
     mockSecureGet.mockRejectedValueOnce(new Error('read fail'));
+    expect(await actualNative.readSecureItem(SECURE_PIN_KEY)).toEqual({ status: 'error' });
+    mockSecureGet.mockRejectedValueOnce(new Error('read fail'));
     expect(await actualNative.getSecureItem(SECURE_PIN_KEY)).toBeNull();
     mockSecureSet.mockRejectedValueOnce(new Error('write fail'));
-    await expect(actualNative.setSecureItem(SECURE_PIN_KEY, '2222')).resolves.toBeUndefined();
+    await expect(actualNative.setSecureItem(SECURE_PIN_KEY, '2222')).resolves.toBe(false);
     mockSecureDelete.mockRejectedValueOnce(new Error('delete fail'));
     await expect(actualNative.deleteSecureItem(SECURE_PIN_KEY)).resolves.toBeUndefined();
   });

@@ -279,9 +279,12 @@ export default function PagePreviewImage({
               );
             }
             if (ann.type === 'path') {
-              const d = ann.points
-                .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
-                .join(' ');
+              const d =
+                ann.points.length === 1
+                  ? `M ${(ann.points[0][0] * 1000).toFixed(1)} ${(ann.points[0][1] * 1000).toFixed(1)} L ${(ann.points[0][0] * 1000 + 0.5).toFixed(1)} ${(ann.points[0][1] * 1000 + 0.5).toFixed(1)}`
+                  : ann.points
+                      .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
+                      .join(' ');
               return (
                 <View key={ann.id} style={[StyleSheet.absoluteFill, ann.opacity !== undefined ? { opacity: ann.opacity } : undefined]}>
                   <Svg width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none">

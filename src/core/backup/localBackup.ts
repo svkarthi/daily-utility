@@ -51,7 +51,10 @@ function sanitizeSegment(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
 }
 
-function inferExtAndMime(uri: string, fallbackExt: 'jpg' | 'pdf'): { ext: string; mimeType: string } {
+function inferExtAndMime(
+  uri: string,
+  fallbackExt: 'jpg' | 'png' | 'pdf',
+): { ext: string; mimeType: string } {
   const clean = uri.split('?')[0].toLowerCase();
   if (fallbackExt === 'pdf' || clean.endsWith('.pdf') || uri.startsWith('data:application/pdf')) {
     return { ext: 'pdf', mimeType: 'application/pdf' };
@@ -61,6 +64,9 @@ function inferExtAndMime(uri: string, fallbackExt: 'jpg' | 'pdf'): { ext: string
   }
   if (clean.endsWith('.webp') || uri.startsWith('data:image/webp')) {
     return { ext: 'webp', mimeType: 'image/webp' };
+  }
+  if (fallbackExt === 'png') {
+    return { ext: 'png', mimeType: 'image/png' };
   }
   return { ext: 'jpg', mimeType: 'image/jpeg' };
 }
@@ -164,7 +170,7 @@ export async function buildLocalBackupJson(
         }
         for (const ann of page.annotations ?? []) {
           if (ann.type !== 'stamp' || !ann.imageUri) continue;
-          const { ext, mimeType } = inferExtAndMime(ann.imageUri, 'jpg');
+          const { ext, mimeType } = inferExtAndMime(ann.imageUri, 'png');
           pending.push({
             key: scanStampAssetKey(doc.id, page.id, ann.id),
             uri: ann.imageUri,
@@ -176,7 +182,7 @@ export async function buildLocalBackupJson(
       }
     }
     if (data.settings?.savedInkStampUri) {
-      const { ext, mimeType } = inferExtAndMime(data.settings.savedInkStampUri, 'jpg');
+      const { ext, mimeType } = inferExtAndMime(data.settings.savedInkStampUri, 'png');
       pending.push({
         key: savedInkStampAssetKey(),
         uri: data.settings.savedInkStampUri,

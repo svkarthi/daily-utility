@@ -1,13 +1,19 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-export type ManagedFolder = 'place-photos' | 'scanned-docs' | 'snap-vault' | 'pdf-library';
+export type ManagedFolder =
+  | 'place-photos'
+  | 'scanned-docs'
+  | 'snap-vault'
+  | 'pdf-library'
+  | 'signatures';
 
 const MANAGED_SEGMENTS: ManagedFolder[] = [
   'place-photos',
   'scanned-docs',
   'snap-vault',
   'pdf-library',
+  'signatures',
 ];
 
 export function isManagedLocalFile(uri?: string): boolean {

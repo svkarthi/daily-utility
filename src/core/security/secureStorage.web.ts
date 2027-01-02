@@ -34,19 +34,34 @@ const memoryStorage: WebStorageLike = {
   },
 };
 
-export async function getSecureItem(key: string): Promise<string | null> {
+export type SecureReadResult =
+  | { status: 'ok'; value: string | null }
+  | { status: 'error' };
+
+export async function readSecureItem(key: string): Promise<SecureReadResult> {
   try {
-    return getStorage(key)?.getItem(key) ?? null;
+    const storage = getStorage(key);
+    return { status: 'ok', value: storage?.getItem(key) ?? null };
   } catch {
-    return memory.get(key) ?? null;
+    return { status: 'error' };
   }
 }
 
-export async function setSecureItem(key: string, value: string): Promise<void> {
+export async function getSecureItem(key: string): Promise<string | null> {
+  const res = await readSecureItem(key);
+  if (res.status === 'ok') return res.value;
+  return memory.get(key) ?? null;
+}
+
+export async function setSecureItem(key: string, value: string): Promise<boolean> {
   try {
-    getStorage(key)?.setItem(key, value);
+    const storage = getStorage(key);
+    if (!storage) return false;
+    storage.setItem(key, value);
+    return true;
   } catch {
     memory.set(key, value);
+    return false;
   }
 }
 

@@ -41,7 +41,7 @@ const settingsPersistTransform = createTransform<SettingsState, SettingsState>(
     mapApp: inbound.mapApp,
     themeMode: inbound.themeMode,
     googleDrive: { ...inbound.googleDrive, accessToken: null },
-    security: { ...inbound.security, fallbackPin: null },
+    security: { lockEnabled: inbound.security.lockEnabled, fallbackPin: null },
     savedSignatureSvg: inbound.savedSignatureSvg,
     savedInkStampUri: inbound.savedInkStampUri ?? null,
     savedEditPresets: inbound.savedEditPresets ?? [],

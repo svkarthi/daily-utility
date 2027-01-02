@@ -16,8 +16,8 @@ import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import { radius, spacing, useTheme } from '@core/theme';
 import { formatSavedDate } from '../../places/utils/maps';
 import type { SnapsStackParamList } from '../navigation/types';
-import { extractTextFromSnap, shareSnapImage } from '../services/snapMediaService';
-import { deleteSnap, setSnapOcrText, toggleSnapFavorite } from '../store/snapsSlice';
+import { shareSnapImage } from '../services/snapMediaService';
+import { deleteSnap, toggleSnapFavorite } from '../store/snapsSlice';
 import { getSnapCollectionMeta } from '../types';
 
 export default function SnapDetailScreen() {
@@ -32,7 +32,6 @@ export default function SnapDetailScreen() {
     s.snaps.items.find((item) => item.id === route.params.snapId),
   );
 
-  const [ocrBusy, setOcrBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [lightboxZoom, setLightboxZoom] = useState<PreviewZoom | null>(null);
 

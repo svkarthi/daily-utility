@@ -40,6 +40,7 @@ type ExportPdfSheetProps = {
   visible: boolean;
   doc: ScannedDocument | null;
   busy?: boolean;
+  onBeforeExport?: () => ScannedDocument | void;
   onClose: () => void;
   onExport: (quality: PdfQuality, layout: DocLayout, extra?: PdfExtraOptions) => void;
 };
@@ -48,6 +49,7 @@ export default function ExportPdfSheet({
   visible,
   doc,
   busy = false,
+  onBeforeExport,
   onClose,
   onExport,
 }: ExportPdfSheetProps) {
@@ -68,24 +70,41 @@ export default function ExportPdfSheet({
 
   useEffect(() => {
     if (visible && doc) {
+      setFormat('pdf');
       setLayout(doc.layout ?? 'standard');
+      setPageSize('a4');
       setPageIndex(0);
       setExactPrint('none');
+      setShowPageNumbers(false);
+      setStampPreset('none');
+      setCustomStamp('');
+      setLockPdf(false);
+      setPdfPassword('');
+    } else if (!visible) {
+      // Clear plaintext password as soon as the sheet closes
+      setLockPdf(false);
+      setPdfPassword('');
     }
-  }, [visible, doc]);
+  }, [visible, doc?.id]);
 
   if (!doc) return null;
+
+  const resolveActiveDoc = (): ScannedDocument => onBeforeExport?.() ?? doc;
 
   const isBusy = busy || imageBusy;
   const isImage = format === 'jpeg' || format === 'png';
   const formatLabel = format === 'png' ? 'PNG' : 'JPG';
   const safePageIndex = Math.min(pageIndex, Math.max(0, doc.pages.length - 1));
   const sizeEstimate = estimatePdfSizeLabel(isImage ? 1 : doc.pages.length, quality);
+  const exactPrintActive = exactPrint !== 'none';
+  const customStampInvalid = stampPreset === 'custom' && !customStamp.trim();
+  const pdfExportDisabled = isBusy || (lockPdf && !pdfPassword.trim()) || customStampInvalid;
 
   const handleExportDocx = async () => {
     setImageBusy(true);
     try {
-      await exportDocumentAsDocx(doc);
+      const targetDoc = resolveActiveDoc();
+      await exportDocumentAsDocx(targetDoc);
       onClose();
       showToast(
         Platform.OS === 'web' ? 'Downloaded Word (.docx)' : 'Word (.docx) ready to share',
@@ -99,11 +118,14 @@ export default function ExportPdfSheet({
   };
 
   const handleShareImage = async () => {
-    const targetPage = doc.pages[safePageIndex];
-    if (!targetPage || (format !== 'jpeg' && format !== 'png')) return;
+    if (format !== 'jpeg' && format !== 'png') return;
     setImageBusy(true);
     try {
-      await exportPageAsImage(doc.title, targetPage, safePageIndex, {
+      const targetDoc = resolveActiveDoc();
+      const targetPage =
+        targetDoc.pages[Math.min(safePageIndex, Math.max(0, targetDoc.pages.length - 1))];
+      if (!targetPage) return;
+      await exportPageAsImage(targetDoc.title, targetPage, safePageIndex, {
         format,
         quality,
       });
@@ -125,7 +147,8 @@ export default function ExportPdfSheet({
     if (format !== 'jpeg' && format !== 'png') return;
     setImageBusy(true);
     try {
-      const count = await saveDocumentImagesToGallery(doc, {
+      const targetDoc = resolveActiveDoc();
+      const count = await saveDocumentImagesToGallery(targetDoc, {
         format,
         quality,
         pageIndex: allPages ? undefined : safePageIndex,
@@ -151,8 +174,10 @@ export default function ExportPdfSheet({
         : stampPreset === 'custom'
           ? customStamp.trim() || undefined
           : STAMP_LABELS[stampPreset];
+    const effectivePageSize: PdfPageSize =
+      exactPrint !== 'none' && pageSize === 'fit' ? 'a4' : pageSize;
     return {
-      pageSize,
+      pageSize: effectivePageSize,
       exactPrint: exactPrint === 'none' ? undefined : exactPrint,
       showPageNumbers,
       watermarkText,
@@ -163,17 +188,18 @@ export default function ExportPdfSheet({
   const handleSaveToFolder = async () => {
     setImageBusy(true);
     try {
+      const targetDoc = resolveActiveDoc();
       let res;
       if (format === 'pdf') {
-        res = await saveDocumentPdfToFolder(doc, {
+        res = await saveDocumentPdfToFolder(targetDoc, {
           quality,
           layout,
           ...buildPdfExtra(),
         });
       } else if (format === 'docx') {
-        res = await saveDocumentDocxToFolder(doc);
+        res = await saveDocumentDocxToFolder(targetDoc);
       } else {
-        res = await saveDocumentImagesToFolder(doc, {
+        res = await saveDocumentImagesToFolder(targetDoc, {
           format,
           quality,
         });
@@ -298,21 +324,25 @@ export default function ExportPdfSheet({
               PAGE LAYOUT &amp; SIZE
             </AppText>
             <View style={styles.chipRow}>
-              <Chip
-                label="Standard"
-                icon="file-document-outline"
-                active={layout === 'standard'}
-                onPress={() => setLayout('standard')}
-              />
-              <Chip
-                label="ID Card 2-in-1"
-                icon="card-account-details-outline"
-                active={layout === 'idCard'}
-                onPress={() => setLayout('idCard')}
-              />
+              {!exactPrintActive ? (
+                <>
+                  <Chip
+                    label="Standard"
+                    icon="file-document-outline"
+                    active={layout === 'standard'}
+                    onPress={() => setLayout('standard')}
+                  />
+                  <Chip
+                    label="ID Card 2-in-1"
+                    icon="card-account-details-outline"
+                    active={layout === 'idCard'}
+                    onPress={() => setLayout('idCard')}
+                  />
+                </>
+              ) : null}
               <Chip
                 label="A4"
-                active={pageSize === 'a4'}
+                active={pageSize === 'a4' || (exactPrintActive && pageSize === 'fit')}
                 onPress={() => setPageSize('a4')}
               />
               <Chip
@@ -320,11 +350,13 @@ export default function ExportPdfSheet({
                 active={pageSize === 'letter'}
                 onPress={() => setPageSize('letter')}
               />
-              <Chip
-                label="Auto-Fit"
-                active={pageSize === 'fit'}
-                onPress={() => setPageSize('fit')}
-              />
+              {!exactPrintActive ? (
+                <Chip
+                  label="Auto-Fit"
+                  active={pageSize === 'fit'}
+                  onPress={() => setPageSize('fit')}
+                />
+              ) : null}
               <Chip
                 label="Page #"
                 icon="format-list-numbered"
@@ -335,9 +367,19 @@ export default function ExportPdfSheet({
                 label="Lock"
                 icon="lock-outline"
                 active={lockPdf}
-                onPress={() => setLockPdf((v) => !v)}
+                onPress={() =>
+                  setLockPdf((v) => {
+                    if (v) setPdfPassword('');
+                    return !v;
+                  })
+                }
               />
             </View>
+            {exactPrintActive ? (
+              <AppText size={11} color={colors.muted}>
+                Exact Size Print uses fixed A4 or Letter paper to preserve true 1:1 mm dimensions.
+              </AppText>
+            ) : null}
             {lockPdf ? (
               <TextInput
                 value={pdfPassword}
@@ -450,7 +492,7 @@ export default function ExportPdfSheet({
             <AppButton
               label={isBusy ? 'Exporting...' : 'Export'}
               icon={lockPdf && pdfPassword.trim() ? 'lock-check-outline' : 'file-pdf-box'}
-              disabled={isBusy || (lockPdf && !pdfPassword.trim())}
+              disabled={pdfExportDisabled}
               onPress={() => onExport(quality, layout, buildPdfExtra())}
               style={styles.flex}
             />
@@ -458,7 +500,7 @@ export default function ExportPdfSheet({
               label="Folder"
               icon="folder-download-outline"
               variant="secondary"
-              disabled={isBusy || (lockPdf && !pdfPassword.trim())}
+              disabled={pdfExportDisabled}
               onPress={() => void handleSaveToFolder()}
               style={styles.flex}
             />

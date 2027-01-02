@@ -118,14 +118,13 @@ export default function PageMarkupModal({
   selectedIdRef.current = selectedId;
 
   const commitAnnotations = (updater: (prev: PageAnnotation[]) => PageAnnotation[]) => {
-    setAnnotationsState((prev) => {
-      const next = updater(prev);
-      if (next !== prev) {
-        setUndoStack((u) => [...u.slice(-24), prev]);
-        setRedoStack([]);
-      }
-      return next;
-    });
+    const prev = annotationsRef.current;
+    const next = updater(prev);
+    if (next === prev) return;
+    annotationsRef.current = next;
+    setAnnotationsState(next);
+    setUndoStack((u) => [...u.slice(-24), prev]);
+    setRedoStack([]);
   };
 
   const imgRect = useMemo(
@@ -1043,7 +1042,14 @@ export default function PageMarkupModal({
                 }
                 if (ann.type === 'stamp') {
                   return (
-                    <View key={ann.id} style={[boxStyle, selOutline]}>
+                    <View
+                      key={ann.id}
+                      style={[
+                        boxStyle,
+                        ann.opacity !== undefined ? { opacity: ann.opacity } : undefined,
+                        selOutline,
+                      ]}
+                    >
                       <Image source={{ uri: ann.imageUri }} resizeMode="contain" style={styles.stampImg} />
                     </View>
                   );
@@ -1056,6 +1062,7 @@ export default function PageMarkupModal({
                         boxStyle,
                         styles.textAnnBox,
                         ann.bgColor ? { backgroundColor: ann.bgColor } : undefined,
+                        ann.opacity !== undefined ? { opacity: ann.opacity } : undefined,
                         selOutline,
                       ]}
                     >
@@ -1104,7 +1111,14 @@ export default function PageMarkupModal({
                           ? 'M 32 6 L 6 6 L 6 32'
                           : 'M 68 6 L 94 6 L 94 32';
                   return (
-                    <View key={ann.id} style={[boxStyle, selOutline]}>
+                    <View
+                      key={ann.id}
+                      style={[
+                        boxStyle,
+                        ann.opacity !== undefined ? { opacity: ann.opacity } : undefined,
+                        selOutline,
+                      ]}
+                    >
                       <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
                         {ann.shape === 'ellipse' ? (
                           <Ellipse
@@ -1161,11 +1175,20 @@ export default function PageMarkupModal({
                   );
                 }
                 if (ann.type === 'path') {
-                  const d = ann.points
-                    .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
-                    .join(' ');
+                  const d =
+                    ann.points.length === 1
+                      ? `M ${(ann.points[0][0] * 1000).toFixed(1)} ${(ann.points[0][1] * 1000).toFixed(1)} L ${(ann.points[0][0] * 1000 + 0.5).toFixed(1)} ${(ann.points[0][1] * 1000 + 0.5).toFixed(1)}`
+                      : ann.points
+                          .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
+                          .join(' ');
                   return (
-                    <View key={ann.id} style={StyleSheet.absoluteFill}>
+                    <View
+                      key={ann.id}
+                      style={[
+                        StyleSheet.absoluteFill,
+                        ann.opacity !== undefined ? { opacity: ann.opacity } : undefined,
+                      ]}
+                    >
                       <Svg width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none">
                         <Path
                           d={d}
@@ -1192,11 +1215,16 @@ export default function PageMarkupModal({
                 <View style={StyleSheet.absoluteFill}>
                   <Svg width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none">
                     <Path
-                      d={draftPath
-                        .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
-                        .join(' ')}
+                      d={
+                        draftPath.length === 1
+                          ? `M ${(draftPath[0][0] * 1000).toFixed(1)} ${(draftPath[0][1] * 1000).toFixed(1)} L ${(draftPath[0][0] * 1000 + 0.5).toFixed(1)} ${(draftPath[0][1] * 1000 + 0.5).toFixed(1)}`
+                          : draftPath
+                              .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
+                              .join(' ')
+                      }
                       stroke={inkColor}
-                      strokeWidth={7}
+                      strokeWidth={Math.max(2, 0.007 * Math.min(imgRect.width, imgRect.height))}
+                      vectorEffect="non-scaling-stroke"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       fill="none"

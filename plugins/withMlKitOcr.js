@@ -1,7 +1,7 @@
 const { withAndroidManifest, withAppBuildGradle } = require('expo/config-plugins');
 
 const MLKIT_META_NAME = 'com.google.mlkit.vision.DEPENDENCIES';
-const MLKIT_TEXT_DEP = 'com.google.mlkit:text-recognition:16.0.1';
+const MLKIT_TEXT_DEP = 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1';
 
 /**
  * Declares ML Kit OCR as an install-time Google Play dependency so the
@@ -40,7 +40,10 @@ function addMlKitOcrMetaData(manifest) {
 }
 
 function addMlKitGradleDependency(buildGradle) {
-  if (buildGradle.includes('com.google.mlkit:text-recognition')) {
+  if (
+    buildGradle.includes('play-services-mlkit-text-recognition') ||
+    buildGradle.includes('com.google.mlkit:text-recognition')
+  ) {
     return buildGradle;
   }
   return buildGradle.replace(

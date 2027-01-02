@@ -473,7 +473,8 @@ describe('pageRenderService web canvas & native export paths', () => {
       expect(fallbackOut).toEqual({
         uri: 'file:///cache/out.png',
         base64: 'QUJDRA==',
-        burnedIn: false,
+        burnedIn: true,
+        rotationBaked: true,
       });
     } finally {
       Object.defineProperty(Platform, 'OS', { value: origOs, configurable: true });

@@ -533,11 +533,13 @@ it('edits scan page order, rotation, filters and redaction, and retries an expor
   await fireEvent.press(screen.getByText('3'));
   await fireEvent.press(screen.getByLabelText('Delete Page'));
   await fireEvent.press(screen.getByText('Export'));
+  // Opening Export defers persistence until confirmation so cancelling never writes a partial copy
+  expect(store.getState().documents.items[0].pages).toHaveLength(3);
+  await fireEvent.press(screen.getByText('Confirm scan export'));
   expect(store.getState().documents.items).toMatchObject([{
     id: 'existing',
     pages: [{ id: 'middle', filter: 'bw' }, { id: 'front', filter: 'bw', rotation: 90, annotations: [{ type: 'redact' }] }],
   }]);
-  await fireEvent.press(screen.getByText('Confirm scan export'));
   expect(mockToast).toHaveBeenLastCalledWith('Export unavailable', 'error');
   expect(mockPopTo).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText('Confirm scan export'));

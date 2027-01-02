@@ -353,6 +353,7 @@ describe('Scanner Pro Studio — UI Modals & Compare Slider', () => {
     await fireEvent.press(screen.getByText('Top / Bottom'));
     await fireEvent.press(screen.getByLabelText('Move split line later'));
     expect(screen.getByText('55%')).toBeTruthy();
+    await fireEvent.press(screen.getByText('De-Shadow Spine'));
 
     await act(async () => {
       fireEvent.press(screen.getByText('Split Into 2 Pages'));
@@ -364,7 +365,7 @@ describe('Scanner Pro Studio — UI Modals & Compare Slider', () => {
         'file:///cache/sanitized_redacted.jpg',
         'horizontal',
         0.55,
-        true,
+        false,
       );
       expect(onApplySplit).toHaveBeenCalledWith(
         'file:///scanned-docs/split_a.jpg',

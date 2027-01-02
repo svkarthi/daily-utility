@@ -13,7 +13,15 @@ jest.mock('expo-local-authentication', () => ({
   isEnrolledAsync: () => mockEnrolled(),
   authenticateAsync: (options: unknown) => mockAuthenticate(options),
 }));
+jest.mock('../src/core/security/secureStorage', () => ({
+  getSecureItem: jest.fn(async () => null),
+  readSecureItem: jest.fn(async () => ({ status: 'ok', value: null })),
+  setSecureItem: jest.fn(async () => true),
+  deleteSecureItem: jest.fn(async () => undefined),
+}));
+const mockDispatch = jest.fn();
 jest.mock('../src/core/store/hooks', () => ({
+  useAppDispatch: () => mockDispatch,
   useAppSelector: (selector: (state: unknown) => unknown) =>
     selector({ settings: { security: mockSecurity } }),
 }));

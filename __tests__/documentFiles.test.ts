@@ -262,11 +262,19 @@ it('prepares native scan PDFs for sharing, printing, and the PDF Reader library'
   mockManipulate.mockResolvedValue({ uri: 'file:///cache/image.jpg', base64: pixel });
 
   await exportDocumentAsPdf(scan, { watermarkText: 'INTERNAL' });
-  expect(mockPrintToFile).toHaveBeenCalledWith({ html: expect.stringMatching(/INTERNAL/) });
+  expect(mockPrintToFile).toHaveBeenCalledWith(
+    expect.objectContaining({
+      html: expect.stringMatching(/INTERNAL/),
+      width: 595,
+      height: 842,
+    }),
+  );
   expect(mockShare).toHaveBeenCalledWith('file:///cache/Travel_Receipt.pdf', expect.objectContaining({
     mimeType: 'application/pdf',
   }));
   expect(mockFiles.get('file:///cache/Travel_Receipt.pdf')).toEqual(bytes);
+  // Print.printToFileAsync creates a fresh temp file on each call
+  mockFiles.set(uri, bytes);
   const imported = await saveScannedDocToPdfReader(scan);
   expect(imported).toMatchObject({ title: scan.title, category: 'bills', pageCount: 1 });
   expect(imported.fileUri).toMatch(/\/pdf-library\//);

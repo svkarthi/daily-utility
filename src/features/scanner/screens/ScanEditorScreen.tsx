@@ -4,7 +4,6 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,10 +13,18 @@ import {
   View,
 } from 'react-native';
 
+import { useStore } from 'react-redux';
+
 import { useToast } from '@core/components/ToastProvider';
 import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { AppButton, AppText, Card, Chip, useStickyFooterPadding } from '@core/components/ui';
+import {
+  cleanupUnreferencedScanUris,
+  releaseActiveScanUris,
+  retainActiveScanUris,
+} from '@core/storage/activeScanUris';
+import type { RootState } from '@core/store';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
 import {
   deleteEditPreset,
@@ -37,7 +44,6 @@ import RestoreAndExpandModal from '../components/RestoreAndExpandModal';
 import SplitSpreadModal from '../components/SplitSpreadModal';
 import ToneLabModal from '../components/ToneLabModal';
 import type { ScannerStackParamList } from '../navigation/types';
-import { extractTextFromPages } from '../services/ocrService';
 import { exportDocumentAsPdf } from '../services/pdfExportService';
 import {
   captureScanPages,
@@ -82,15 +88,25 @@ export default function ScanEditorScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ScannerStackParamList>>();
   const route = useRoute<RouteProp<ScannerStackParamList, 'ScanEditor'>>();
   const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
   const { colors } = useTheme();
   const { showToast } = useToast();
   const stickyFooterPadding = useStickyFooterPadding();
 
-  const editingId = route.params?.documentId;
+  const [persistedDocId, setPersistedDocId] = useState<string | null>(
+    route.params?.documentId ?? null,
+  );
+  const persistedDocIdRef = useRef<string | null>(route.params?.documentId ?? null);
+  // Keep one stable document ID across draft -> first save so retrying an export
+  // never changes ExportPdfSheet's doc.id and resets Lock / password / watermark.
+  const sessionDocIdRef = useRef<string>(
+    route.params?.documentId ??
+      `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+  );
   const initialSource = route.params?.initialSource;
   const initialLayout = route.params?.initialLayout;
   const existing = useAppSelector((s) =>
-    editingId ? s.documents.items.find((d) => d.id === editingId) : undefined,
+    persistedDocId ? s.documents.items.find((d) => d.id === persistedDocId) : undefined,
   );
   const savedSignatureSvg = useAppSelector((s) => s.settings.savedSignatureSvg);
   const savedInkStampUri = useAppSelector((s) => s.settings.savedInkStampUri ?? null);
@@ -108,16 +124,33 @@ export default function ScanEditorScreen() {
   );
   const notes = existing?.notes ?? '';
   const [ocrText, setOcrText] = useState(existing?.ocrText ?? '');
-  const [ocrStale, setOcrStale] = useState(
+  const [ocrStale, setOcrStaleState] = useState(
     () => Boolean(existing?.ocrText?.trim() && !getSafeDocumentOcrText(existing)),
   );
+  const ocrStaleRef = useRef(ocrStale);
+  const setOcrStale = useCallback((next: boolean) => {
+    ocrStaleRef.current = next;
+    setOcrStaleState(next);
+  }, []);
   const [pages, updatePages] = useState<ScannedPage[]>(existing?.pages ?? []);
   const pagesRef = useRef<ScannedPage[]>(existing?.pages ?? []);
-  const [historyPast, setHistoryPast] = useState<ScannedPage[][]>([]);
-  const [historyFuture, setHistoryFuture] = useState<ScannedPage[][]>([]);
+  type EditorSnapshot = {
+    pages: ScannedPage[];
+    toneByPage: Record<string, ToneRecipe>;
+    ocrStale: boolean;
+  };
+  const [historyPast, setHistoryPast] = useState<EditorSnapshot[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
   const originalPagesRef = useRef<Map<string, ScannedPage>>(
     new Map((existing?.pages ?? []).map((p) => [p.id, p])),
   );
+  const sessionSeenUrisRef = useRef<Set<string>>(
+    new Set((existing?.pages ?? []).map((p) => p.uri)),
+  );
+  const editorOwnerIdRef = useRef(
+    `scan-editor-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  );
+  const lastToneByPageRef = useRef<Map<string, ToneRecipe>>(new Map());
   // Invalidate pending extraction synchronously, including edits batched by React.
   const ocrRevision = useRef(0);
   const setPages = useCallback((next: React.SetStateAction<ScannedPage[]>) => {
@@ -125,18 +158,51 @@ export default function ScanEditorScreen() {
     const resolved = typeof next === 'function' ? next(prev) : next;
     ocrRevision.current += 1;
     if (resolved === prev) return;
+    const prevSnapshot: EditorSnapshot = {
+      pages: prev,
+      toneByPage: Object.fromEntries(lastToneByPageRef.current.entries()),
+      ocrStale: ocrStaleRef.current,
+    };
     // Keep history/ref bookkeeping outside React's state updater so it stays pure.
     pagesRef.current = resolved;
     for (const p of resolved) {
+      if (p.uri) sessionSeenUrisRef.current.add(p.uri);
       if (!originalPagesRef.current.has(p.id)) {
         originalPagesRef.current.set(p.id, p);
       }
     }
     updatePages(resolved);
-    setHistoryPast((past) => [...past.slice(-24), prev]);
+    setHistoryPast((past) => [...past.slice(-24), prevSnapshot]);
     setHistoryFuture([]);
   }, []);
   const [selectedIdx, setSelectedIdx] = useState(0);
+
+  // Retain all URIs reachable from current pages, Undo/Redo stacks, and Compare baseline
+  // so disk cleanup never deletes files while the editor session is open.
+  useEffect(() => {
+    const retained = new Set<string>();
+    const collect = (list: ScannedPage[]) => {
+      for (const p of list) {
+        if (p.uri) retained.add(p.uri);
+        for (const ann of p.annotations ?? []) {
+          if (ann.type === 'stamp' && ann.imageUri) retained.add(ann.imageUri);
+        }
+      }
+    };
+    collect(pages);
+    for (const snap of historyPast) collect(snap.pages);
+    for (const snap of historyFuture) collect(snap.pages);
+    collect(Array.from(originalPagesRef.current.values()));
+    retainActiveScanUris(editorOwnerIdRef.current, retained);
+  }, [pages, historyPast, historyFuture]);
+
+  useEffect(() => {
+    const ownerId = editorOwnerIdRef.current;
+    return () => {
+      releaseActiveScanUris(ownerId);
+      cleanupUnreferencedScanUris(store.getState(), Array.from(sessionSeenUrisRef.current));
+    };
+  }, [store]);
 
   const [previewZoom, setPreviewZoom] = useState<PreviewZoom | null>(null);
   const [markupOpen, setMarkupOpen] = useState(false);
@@ -152,9 +218,6 @@ export default function ScanEditorScreen() {
     filter: ScanFilter;
     toneRecipe?: ToneRecipe;
   } | null>(null);
-  const lastToneByPageRef = useRef<Map<string, ToneRecipe>>(new Map());
-  const [ocrRunning, setOcrRunning] = useState(false);
-  const [ocrStatus, setOcrStatus] = useState('');
   const [exportSheetDoc, setExportSheetDoc] = useState<ScannedDocument | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -168,6 +231,7 @@ export default function ScanEditorScreen() {
           const next = [...pagesRef.current, ...added];
           setPages(next);
           setSelectedIdx(next.length - 1);
+          if (ocrText.trim()) setOcrStale(true);
           showToast(
             usedAutoCornerDetection
               ? `Auto-cropped ${added.length} ${added.length === 1 ? 'page' : 'pages'}`
@@ -205,33 +269,44 @@ export default function ScanEditorScreen() {
   };
 
   const handleRotate = async () => {
-    if (!activePage) return;
-    const rotatedUri = await rotateNativeImage90(activePage.uri);
-    setPages((prev) =>
-      prev.map((p, idx) => {
-        if (idx !== selectedIdx) return p;
-        const rotatedAnns = rotateAnnotations90Cw(p.annotations);
-        if (rotatedUri) {
-          return { ...p, uri: rotatedUri, rotation: 0, annotations: rotatedAnns };
-        }
-        return { ...p, rotation: nextRotation(p.rotation), annotations: rotatedAnns };
-      }),
-    );
-    if (ocrText.trim()) setOcrStale(true);
-    showToast('Rotated 90°', 'info');
+    if (!activePage || busy) return;
+    const targetPage = activePage;
+    setBusy(true);
+    try {
+      const rotatedUri =
+        targetPage.rotation % 360 === 0
+          ? await rotateNativeImage90(targetPage.uri)
+          : null;
+      setPages((prev) =>
+        prev.map((p) => {
+          if (p.id !== targetPage.id) return p;
+          const rotatedAnns = rotateAnnotations90Cw(p.annotations);
+          if (rotatedUri) {
+            return { ...p, uri: rotatedUri, rotation: 0, annotations: rotatedAnns };
+          }
+          return { ...p, rotation: nextRotation(p.rotation), annotations: rotatedAnns };
+        }),
+      );
+      if (ocrText.trim()) setOcrStale(true);
+      showToast('Rotated 90°', 'info');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleRetakePage = async () => {
-    if (!activePage) return;
+    if (!activePage || busy) return;
+    const targetPage = activePage;
+    setBusy(true);
     try {
       const source: ScanSource = Platform.OS === 'web' ? 'library' : 'camera';
       const { pages: captured } = await captureScanPages(source, { maxPages: 1 });
       if (captured.length === 0) return;
       const replacement = captured[0];
-      const hadMarkup = Boolean(activePage.annotations?.length);
+      const hadMarkup = Boolean(targetPage.annotations?.length);
       setPages((prev) =>
-        prev.map((p, idx) =>
-          idx === selectedIdx
+        prev.map((p) =>
+          p.id === targetPage.id
             ? {
                 ...p,
                 id: replacement.id,
@@ -243,10 +318,14 @@ export default function ScanEditorScreen() {
             : p,
         ),
       );
+      lastToneByPageRef.current.delete(targetPage.id);
+      setCompareMode(false);
       if (ocrText.trim()) setOcrStale(true);
       showToast(hadMarkup ? 'Page retaken (previous markup cleared)' : 'Page retaken', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not retake page', 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -304,10 +383,12 @@ export default function ScanEditorScreen() {
     recipe: ToneRecipe,
     meta?: { burnedMarkup?: boolean; filter?: ScanFilter },
   ) => {
-    if (activePage) {
-      lastToneByPageRef.current.set(activePage.id, recipe);
-    }
+    const targetId = activePage?.id;
+    // Apply page update BEFORE recording the new recipe so Undo snapshots preserve the prior recipe.
     handleApplyAdjustedUri(newUri, meta);
+    if (targetId) {
+      lastToneByPageRef.current.set(targetId, recipe);
+    }
   };
 
   const handleCopyEdits = () => {
@@ -321,15 +402,16 @@ export default function ScanEditorScreen() {
 
   const handlePasteEdits = async () => {
     if (!activePage || !copiedEdits || busy) return;
+    const targetPage = activePage;
     setBusy(true);
     try {
-      let nextUri = activePage.uri;
+      let nextUri = targetPage.uri;
       let burnedMarkup = false;
       if (copiedEdits.toneRecipe) {
-        let sourceUri = activePage.uri;
-        if (hasSensitiveMarkup(activePage.annotations)) {
+        let sourceUri = targetPage.uri;
+        if (hasSensitiveMarkup(targetPage.annotations)) {
           const sanitized = await renderPageForExport(
-            { ...activePage, filter: 'original' },
+            { ...targetPage, filter: 'original' },
             { format: 'jpeg', quality: 'high' },
           );
           sourceUri = sanitized.uri;
@@ -347,12 +429,10 @@ export default function ScanEditorScreen() {
           return;
         }
         nextUri = res.uri;
-        lastToneByPageRef.current.set(activePage.id, copiedEdits.toneRecipe);
       }
-      if (ocrText.trim()) setOcrStale(true);
       setPages((prev) =>
-        prev.map((p, idx) =>
-          idx === selectedIdx
+        prev.map((p) =>
+          p.id === targetPage.id
             ? burnedMarkup
               ? {
                   ...p,
@@ -366,6 +446,10 @@ export default function ScanEditorScreen() {
             : p,
         ),
       );
+      if (copiedEdits.toneRecipe) {
+        lastToneByPageRef.current.set(targetPage.id, copiedEdits.toneRecipe);
+      }
+      if (ocrText.trim()) setOcrStale(true);
       showToast('Pasted edits onto page', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not paste edits', 'error');
@@ -417,6 +501,8 @@ export default function ScanEditorScreen() {
       next.splice(selectedIdx, 1, firstPage, secondPage);
       return next;
     });
+    lastToneByPageRef.current.delete(activePage.id);
+    setCompareMode(false);
     if (ocrText.trim()) setOcrStale(true);
     showToast('Split spread into 2 clean pages', 'success');
   };
@@ -424,26 +510,38 @@ export default function ScanEditorScreen() {
   const handleUndo = () => {
     if (historyPast.length === 0) return;
     const previous = historyPast[historyPast.length - 1];
-    const current = pagesRef.current;
+    const current: EditorSnapshot = {
+      pages: pagesRef.current,
+      toneByPage: Object.fromEntries(lastToneByPageRef.current.entries()),
+      ocrStale: ocrStaleRef.current,
+    };
     ocrRevision.current += 1;
     setHistoryPast((past) => past.slice(0, -1));
     setHistoryFuture((future) => [current, ...future.slice(0, 24)]);
-    pagesRef.current = previous;
-    updatePages(previous);
-    setSelectedIdx((idx) => Math.max(0, Math.min(idx, Math.max(0, previous.length - 1))));
+    pagesRef.current = previous.pages;
+    lastToneByPageRef.current = new Map(Object.entries(previous.toneByPage));
+    setOcrStale(previous.ocrStale);
+    updatePages(previous.pages);
+    setSelectedIdx((idx) => Math.max(0, Math.min(idx, Math.max(0, previous.pages.length - 1))));
     showToast('Undid last change', 'info');
   };
 
   const handleRedo = () => {
     if (historyFuture.length === 0) return;
     const next = historyFuture[0];
-    const current = pagesRef.current;
+    const current: EditorSnapshot = {
+      pages: pagesRef.current,
+      toneByPage: Object.fromEntries(lastToneByPageRef.current.entries()),
+      ocrStale: ocrStaleRef.current,
+    };
     ocrRevision.current += 1;
     setHistoryFuture((future) => future.slice(1));
     setHistoryPast((past) => [...past.slice(-24), current]);
-    pagesRef.current = next;
-    updatePages(next);
-    setSelectedIdx((idx) => Math.max(0, Math.min(idx, Math.max(0, next.length - 1))));
+    pagesRef.current = next.pages;
+    lastToneByPageRef.current = new Map(Object.entries(next.toneByPage));
+    setOcrStale(next.ocrStale);
+    updatePages(next.pages);
+    setSelectedIdx((idx) => Math.max(0, Math.min(idx, Math.max(0, next.pages.length - 1))));
     showToast('Redid change', 'info');
   };
 
@@ -457,6 +555,7 @@ export default function ScanEditorScreen() {
       return next;
     });
     setSelectedIdx(insertAt);
+    if (ocrText.trim()) setOcrStale(true);
     showToast('Page duplicated', 'success');
   };
 
@@ -479,6 +578,7 @@ export default function ScanEditorScreen() {
       return next;
     });
     setSelectedIdx(insertAt);
+    if (ocrText.trim()) setOcrStale(true);
     showToast('Page pasted', 'success');
   };
 
@@ -521,19 +621,42 @@ export default function ScanEditorScreen() {
     showToast('Page removed', 'info');
   };
 
-  const persistCurrentDocument = (): ScannedDocument => {
+  const buildDraftDocument = (overrideId?: string): ScannedDocument => {
     const finalTitle = title.trim() || defaultScanTitle(layout);
     const now = new Date().toISOString();
-    const docId = existing?.id ?? `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const docId = overrideId ?? persistedDocIdRef.current ?? sessionDocIdRef.current;
+    return {
+      id: docId,
+      title: finalTitle,
+      category,
+      layout,
+      notes: notes.trim() || undefined,
+      ocrText: ocrText.trim() || undefined,
+      ocrStale: ocrText.trim() ? ocrStale : false,
+      pages,
+      isFavorite: existing?.isFavorite ?? false,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+  };
+
+  const persistCurrentDocument = (): ScannedDocument => {
+    const finalTitle = title.trim() || defaultScanTitle(layout);
+    const existingId = persistedDocIdRef.current;
+    const docId = existingId ?? sessionDocIdRef.current;
 
     if (Platform.OS !== 'web') {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
 
-    if (existing) {
+    const alreadyPersisted = Boolean(
+      existingId && store.getState().documents.items.some((d) => d.id === existingId),
+    );
+
+    if (alreadyPersisted && existingId) {
       dispatch(
         updateDocument({
-          id: existing.id,
+          id: existingId,
           title: finalTitle,
           category,
           layout,
@@ -556,21 +679,12 @@ export default function ScanEditorScreen() {
           pages,
         }),
       );
+      persistedDocIdRef.current = docId;
+      setPersistedDocId(docId);
     }
 
-    return {
-      id: docId,
-      title: finalTitle,
-      category,
-      layout,
-      notes: notes.trim() || undefined,
-      ocrText: ocrText.trim() || undefined,
-      ocrStale: ocrText.trim() ? ocrStale : undefined,
-      pages,
-      isFavorite: existing?.isFavorite ?? false,
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
-    };
+    const savedInStore = store.getState().documents.items.find((d) => d.id === docId);
+    return savedInStore ?? buildDraftDocument(docId);
   };
 
   const handleSaveOnly = () => {
@@ -578,8 +692,9 @@ export default function ScanEditorScreen() {
       showToast('Add at least one scanned page first', 'error');
       return;
     }
+    const wasExisting = Boolean(persistedDocIdRef.current);
     const saved = persistCurrentDocument();
-    showToast(existing ? 'Document updated' : `Saved “${saved.title}”`, 'success');
+    showToast(wasExisting ? 'Document updated' : `Saved “${saved.title}”`, 'success');
     navigation.popTo('ScannerList');
   };
 
@@ -588,8 +703,9 @@ export default function ScanEditorScreen() {
       showToast('Add at least one scanned page first', 'error');
       return;
     }
-    const saved = persistCurrentDocument();
-    setExportSheetDoc(saved);
+    // Defer persistence until export is actually confirmed so cancelling never creates
+    // duplicate or unredacted copies in the library.
+    setExportSheetDoc(buildDraftDocument());
   };
 
   const handleExportConfirm = async (
@@ -600,7 +716,9 @@ export default function ScanEditorScreen() {
     if (!exportSheetDoc) return;
     setBusy(true);
     try {
-      await exportDocumentAsPdf(exportSheetDoc, { quality, layout: chosenLayout, ...extra });
+      const saved = persistCurrentDocument();
+      setExportSheetDoc(saved);
+      await exportDocumentAsPdf(saved, { quality, layout: chosenLayout, ...extra });
       setExportSheetDoc(null);
       showToast('Saved & exported PDF', 'success');
       navigation.popTo('ScannerList');
@@ -1147,7 +1265,15 @@ export default function ScanEditorScreen() {
                       },
                     ]}
                   >
-                    <Image source={{ uri: p.uri }} style={styles.thumbImg} />
+                    <PagePreviewImage
+                      uri={p.uri}
+                      filter={p.filter}
+                      rotation={p.rotation}
+                      annotations={p.annotations}
+                      height={58}
+                      frameWidth={46}
+                      frameStyle={styles.thumbImg}
+                    />
                     <View style={[styles.thumbNum, { backgroundColor: colors.primary }]}>
                       <AppText size={10} bold color="#FFFFFF">
                         {layout === 'idCard' && idx < 2 ? (idx === 0 ? 'F' : 'B') : idx + 1}
@@ -1275,7 +1401,7 @@ export default function ScanEditorScreen() {
                   <View style={[styles.staleOcrBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                     <MaterialCommunityIcons name="alert-outline" size={15} color="#D97706" />
                     <AppText size={11} color={colors.muted} style={styles.flex}>
-                      This draft is hidden from search and exports. Run OCR again or review it below.
+                      This draft is hidden from search and exports. Review or edit the extracted text below.
                     </AppText>
                   </View>
                 ) : null}
@@ -1301,7 +1427,6 @@ export default function ScanEditorScreen() {
                   <AppButton
                     label="Confirm reviewed text"
                     variant="secondary"
-                    disabled={ocrRunning}
                     onPress={() => setOcrStale(false)}
                   />
                 ) : null}
@@ -1420,6 +1545,11 @@ export default function ScanEditorScreen() {
         visible={exportSheetDoc !== null}
         doc={exportSheetDoc}
         busy={busy}
+        onBeforeExport={() => {
+          const saved = persistCurrentDocument();
+          setExportSheetDoc(saved);
+          return saved;
+        }}
         onClose={() => {
           setExportSheetDoc(null);
         }}

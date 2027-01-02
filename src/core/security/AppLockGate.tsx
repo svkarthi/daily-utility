@@ -3,9 +3,17 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppButton, AppText } from '../components/ui';
-import { useAppSelector } from '../store/hooks';
+import { useAppDispatch, useAppSelector } from '../store/hooks';
+import { hydrateSecureSession, setAppLock } from '../store/settingsSlice';
 import { radius, spacing, useTheme } from '../theme';
-import { canUseBiometricAuth, promptBiometricUnlock } from './biometricAuth';
+import {
+  canUseBiometricAuth,
+  canUseDeviceCredentialRecovery,
+  promptBiometricUnlock,
+  promptDeviceCredentialRecovery,
+} from './biometricAuth';
+import { SECURE_PIN_KEY } from './secureKeys';
+import { getSecureItem, readSecureItem } from './secureStorage';
 
 const BACKGROUND_LOCK_GRACE_MS = 15_000;
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as const;
@@ -14,12 +22,19 @@ const COOLDOWN_MS = 30_000;
 
 export function AppLockGate({ children }: { children: ReactNode }) {
   const { colors } = useTheme();
+  const dispatch = useAppDispatch();
   const security = useAppSelector((s) => s.settings.security);
+  const storedPinStatus = useAppSelector((s) => s.settings.pinStatus);
   const lockEnabled = Boolean(security?.lockEnabled);
   const savedPin = security?.fallbackPin ?? null;
+  const pinStatus = storedPinStatus ?? (savedPin ? 'loaded' : 'idle');
 
   const [locked, setLocked] = useState(lockEnabled);
   const [hasBiometric, setHasBiometric] = useState(false);
+  const [hasDeviceRecovery, setHasDeviceRecovery] = useState(false);
+  const [bioChecked, setBioChecked] = useState(false);
+  const [retryingPin, setRetryingPin] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [pinEntry, setPinEntry] = useState('');
   const [pinError, setPinError] = useState(false);
   const [attempts, setAttempts] = useState(0);
@@ -30,19 +45,81 @@ export function AppLockGate({ children }: { children: ReactNode }) {
   const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const attemptBiometric = useCallback(async () => {
-    const supported = await canUseBiometricAuth();
-    setHasBiometric(supported);
-    if (!supported) return;
-    const ok = await promptBiometricUnlock();
-    if (ok) {
-      setLocked(false);
-      setPinEntry('');
-      setPinError(false);
-      setAttempts(0);
-      setCooldownUntil(null);
-      setCooldownLeft(0);
+    try {
+      const [supported, deviceRecovery] = await Promise.all([
+        canUseBiometricAuth(),
+        typeof canUseDeviceCredentialRecovery === 'function'
+          ? canUseDeviceCredentialRecovery()
+          : Promise.resolve(false),
+      ]);
+      setHasBiometric(supported);
+      setHasDeviceRecovery(deviceRecovery);
+      if (!supported) return;
+      const ok = await promptBiometricUnlock();
+      if (ok) {
+        setLocked(false);
+        setPinEntry('');
+        setPinError(false);
+        setRecoveryError(null);
+        setAttempts(0);
+        setCooldownUntil(null);
+        setCooldownLeft(0);
+      }
+    } finally {
+      setBioChecked(true);
     }
   }, []);
+
+  const handleRetrySecurePin = useCallback(async () => {
+    setRetryingPin(true);
+    setRecoveryError(null);
+    try {
+      const pinRes =
+        typeof readSecureItem === 'function'
+          ? await readSecureItem(SECURE_PIN_KEY)
+          : await getSecureItem(SECURE_PIN_KEY).then((value) => ({ status: 'ok' as const, value }));
+      if (pinRes.status === 'error') {
+        dispatch(hydrateSecureSession({ fallbackPin: null, pinStatus: 'error' }));
+        setRecoveryError('Secure storage is still unavailable. Please try again.');
+      } else if (pinRes.value) {
+        dispatch(hydrateSecureSession({ fallbackPin: pinRes.value, pinStatus: 'loaded' }));
+      } else {
+        dispatch(hydrateSecureSession({ fallbackPin: null, pinStatus: 'missing' }));
+      }
+      const [supported, deviceRecovery] = await Promise.all([
+        canUseBiometricAuth(),
+        typeof canUseDeviceCredentialRecovery === 'function'
+          ? canUseDeviceCredentialRecovery()
+          : Promise.resolve(false),
+      ]);
+      setHasBiometric(supported);
+      setHasDeviceRecovery(deviceRecovery);
+    } finally {
+      setRetryingPin(false);
+    }
+  }, [dispatch]);
+
+  const handleDeviceCredentialRecovery = useCallback(async () => {
+    setRecoveryError(null);
+    const verified =
+      typeof promptDeviceCredentialRecovery === 'function'
+        ? await promptDeviceCredentialRecovery()
+        : false;
+    if (!verified) {
+      setRecoveryError('Device verification is required before unlocking or changing App Lock.');
+      return;
+    }
+    // Only after verified OS device authentication may recovery unlock the app.
+    if (pinStatus === 'missing') {
+      dispatch(setAppLock({ lockEnabled: false, fallbackPin: null }));
+    }
+    setLocked(false);
+    setPinEntry('');
+    setPinError(false);
+    setAttempts(0);
+    setCooldownUntil(null);
+    setCooldownLeft(0);
+  }, [dispatch, pinStatus]);
 
   // Lock on initial mount if lockEnabled is true; don't lock immediately when user just toggles it on in Settings
   useEffect(() => {
@@ -220,6 +297,43 @@ export function AppLockGate({ children }: { children: ReactNode }) {
           onPress={() => void attemptBiometric()}
           style={styles.bioBtn}
         />
+      ) : null}
+
+      {!savedPin && bioChecked && !hasBiometric ? (
+        <View style={styles.lockHeader}>
+          <AppText size={12} color="#FCA5A5" style={styles.center}>
+            {pinStatus === 'error'
+              ? 'Could not read your saved PIN from secure storage. Retry reading your PIN or verify with your device passcode.'
+              : hasDeviceRecovery
+                ? 'Your saved PIN could not be found. Verify with your device passcode to recover access.'
+                : 'Your saved PIN is unavailable and no device lock screen or biometric method is enrolled. Enable device security in OS settings, then tap Retry.'}
+          </AppText>
+          {recoveryError ? (
+            <AppText size={12} bold color="#FCA5A5" style={styles.center}>
+              {recoveryError}
+            </AppText>
+          ) : null}
+          <AppButton
+            label={retryingPin ? 'Checking...' : 'Retry'}
+            icon="refresh"
+            variant="secondary"
+            disabled={retryingPin}
+            onPress={() => void handleRetrySecurePin()}
+            style={styles.bioBtn}
+          />
+          {hasDeviceRecovery ? (
+            <AppButton
+              label={
+                pinStatus === 'error'
+                  ? 'Unlock with Device Passcode'
+                  : 'Recover with Device Passcode'
+              }
+              icon="shield-key-outline"
+              onPress={() => void handleDeviceCredentialRecovery()}
+              style={styles.bioBtn}
+            />
+          ) : null}
+        </View>
       ) : null}
     </View>
   );

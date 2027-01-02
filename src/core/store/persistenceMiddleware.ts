@@ -46,6 +46,10 @@ import {
 } from '../../features/snaps/store/snapsSlice';
 import { captureError } from '../monitoring/sentry';
 import { documentsDriver } from '../storage/documentsDriver';
+import {
+  cleanupUnreferencedScanUris,
+  collectPageManagedUris,
+} from '../storage/activeScanUris';
 import { clearManagedFolder, deleteManagedFile } from '../storage/fileCleanup';
 import { pdfFilesDriver } from '../storage/pdfFilesDriver';
 import { placesDriver } from '../storage/placesDriver';
@@ -144,14 +148,7 @@ persistenceMiddleware.startListening({
 
 // --- Doc Scanner write-through + disk file cleanup ---
 function cleanupScanPages(state: RootState, candidates: string[]) {
-  if (!candidates.length) return;
-  const unused = new Set(candidates);
-  for (const doc of state.documents.items) {
-    for (const page of doc.pages) unused.delete(page.uri);
-  }
-  const clipboard = state.documents.copiedPage;
-  if (clipboard) unused.delete(clipboard.uri);
-  for (const uri of unused) deleteManagedFile(uri);
+  cleanupUnreferencedScanUris(state, candidates);
 }
 
 persistenceMiddleware.startListening({
@@ -172,7 +169,7 @@ persistenceMiddleware.startListening({
       const old = prev.find((item) => item.id === doc.id);
       await documentsDriver.upsert(doc);
       if (old && old.pages !== doc.pages) {
-        cleanupScanPages(api.getState() as RootState, old.pages.map((page) => page.uri));
+        cleanupScanPages(api.getState() as RootState, collectPageManagedUris(old.pages));
       }
     } catch (err) {
       captureError(err, 'sqlite.documents.upsert');
@@ -200,7 +197,7 @@ persistenceMiddleware.startListening({
       const deleted = prev.documents.items.find((d) => d.id === action.payload);
       await documentsDriver.remove(action.payload);
       if (deleted) {
-        cleanupScanPages(api.getState() as RootState, deleted.pages.map((page) => page.uri));
+        cleanupScanPages(api.getState() as RootState, collectPageManagedUris(deleted.pages));
       }
     } catch (err) {
       captureError(err, 'sqlite.documents.remove');

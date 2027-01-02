@@ -142,6 +142,7 @@ export default function ToneLabModal({
   const [savingPreset, setSavingPreset] = useState(false);
   const [busy, setBusy] = useState(false);
   const [presetFilter, setPresetFilter] = useState<ScanFilter | null>(null);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const sessionRef = useRef(0);
 
   useEffect(() => {
@@ -150,6 +151,7 @@ export default function ToneLabModal({
     if (visible && page) {
       setRecipe(DEFAULT_TONE_RECIPE);
       setPresetFilter(null);
+      setActivePresetId(null);
       setCompareMode(false);
       setSavingPreset(false);
       setPresetName('');
@@ -300,10 +302,11 @@ export default function ToneLabModal({
                 <Chip
                   label={p.name}
                   icon="bookmark-outline"
-                  active={presetFilter === p.filter && Boolean(p.toneRecipe)}
+                  active={activePresetId === p.id}
                   onPress={() => {
                     if (p.toneRecipe) setRecipe(p.toneRecipe);
                     setPresetFilter(p.filter);
+                    setActivePresetId(p.id);
                   }}
                 />
                 {onDeletePreset ? (
@@ -311,7 +314,10 @@ export default function ToneLabModal({
                     accessibilityRole="button"
                     accessibilityLabel={`Delete preset ${p.name}`}
                     hitSlop={6}
-                    onPress={() => onDeletePreset(p.id)}
+                    onPress={() => {
+                      if (activePresetId === p.id) setActivePresetId(null);
+                      onDeletePreset(p.id);
+                    }}
                     style={styles.presetDeleteBtn}
                   >
                     <MaterialCommunityIcons name="close-circle-outline" size={16} color={colors.muted} />

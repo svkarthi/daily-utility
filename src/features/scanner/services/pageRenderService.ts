@@ -20,6 +20,8 @@ export type RenderedPageOutput = {
   base64?: string;
   /** True when filters, rotation, and all markup have been burned directly into the pixels */
   burnedIn: boolean;
+  /** True when rotation was baked into pixels even if CSS filters/annotations remain unburned */
+  rotationBaked?: boolean;
 };
 
 export function pageHasVisualEdits(page: ScannedPage): boolean {
@@ -34,13 +36,16 @@ export function documentHasSensitiveMarkup(doc: ScannedDocument): boolean {
   return doc.pages.some((p) => hasSensitiveMarkup(p.annotations));
 }
 
-async function getImageWidthSafe(uri: string): Promise<number | null> {
+async function getImageDimensionsSafe(
+  uri: string,
+): Promise<{ width: number; height: number } | null> {
   if (typeof Image?.getSize !== 'function') return null;
   return new Promise((resolve) => {
     try {
       Image.getSize(
         uri,
-        (width) => resolve(width),
+        (width, height) =>
+          resolve(width > 0 && height > 0 ? { width, height } : null),
         () => resolve(null),
       );
     } catch {
@@ -183,10 +188,12 @@ async function drawAnnotationsOnCanvas(
 ): Promise<void> {
   if (!annotations || annotations.length === 0) return;
   for (const ann of annotations) {
-    const ax = Math.max(0, Math.min(1, ann.x)) * w;
-    const ay = Math.max(0, Math.min(1, ann.y)) * h;
-    const aw = Math.max(0, Math.min(1 - ann.x, ann.width)) * w;
-    const ah = Math.max(0, Math.min(1 - ann.y, ann.height)) * h;
+    const clampedX = Math.max(0, Math.min(1, ann.x));
+    const clampedY = Math.max(0, Math.min(1, ann.y));
+    const ax = clampedX * w;
+    const ay = clampedY * h;
+    const aw = Math.max(0, Math.min(1 - clampedX, ann.width)) * w;
+    const ah = Math.max(0, Math.min(1 - clampedY, ann.height)) * h;
 
     if (ann.type === 'redact') {
       ctx.fillStyle = '#000000';
@@ -201,16 +208,24 @@ async function drawAnnotationsOnCanvas(
       ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
       ctx.fillRect(ax, ay, aw, ah);
     } else if (ann.type === 'highlight') {
+      ctx.save();
+      ctx.globalAlpha = ann.opacity ?? 1;
       ctx.fillStyle = 'rgba(250, 204, 21, 0.38)';
       ctx.fillRect(ax, ay, aw, ah);
+      ctx.restore();
     } else if (ann.type === 'signature') {
+      ctx.save();
+      ctx.globalAlpha = ann.opacity ?? 1;
       drawSvgSignatureOnCanvas(ctx, ann.svgMarkup, ax, ay, aw, ah);
+      ctx.restore();
     } else if (ann.type === 'stamp') {
       const stampImg = await loadHtmlImage(ann.imageUri);
       if (stampImg && stampImg.naturalWidth > 0 && stampImg.naturalHeight > 0) {
         const scale = Math.min(aw / stampImg.naturalWidth, ah / stampImg.naturalHeight);
         const drawW = stampImg.naturalWidth * scale;
         const drawH = stampImg.naturalHeight * scale;
+        ctx.save();
+        ctx.globalAlpha = ann.opacity ?? 1;
         ctx.drawImage(
           stampImg,
           ax + (aw - drawW) / 2,
@@ -218,6 +233,7 @@ async function drawAnnotationsOnCanvas(
           drawW,
           drawH,
         );
+        ctx.restore();
       }
     } else if (ann.type === 'path' && ann.points.length > 0) {
       ctx.save();
@@ -227,12 +243,19 @@ async function drawAnnotationsOnCanvas(
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ann.points.forEach(([px, py], idx) => {
-        const sx = Math.max(0, Math.min(1, px)) * w;
-        const sy = Math.max(0, Math.min(1, py)) * h;
-        if (idx === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      });
+      if (ann.points.length === 1) {
+        const sx = Math.max(0, Math.min(1, ann.points[0][0])) * w;
+        const sy = Math.max(0, Math.min(1, ann.points[0][1])) * h;
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + 0.5, sy + 0.5);
+      } else {
+        ann.points.forEach(([px, py], idx) => {
+          const sx = Math.max(0, Math.min(1, px)) * w;
+          const sy = Math.max(0, Math.min(1, py)) * h;
+          if (idx === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+      }
       ctx.stroke();
       ctx.restore();
     } else if (ann.type === 'shape') {
@@ -473,12 +496,15 @@ export async function renderPageForExport(
 
   // Fallback path (unchanged pages needing resize/format conversion, or non-sensitive edits when native plugin absent)
   const actions: ({ resize: { width: number } } | { rotate: number })[] = [];
-  if (page.rotation && page.rotation % 360 !== 0) {
-    actions.push({ rotate: page.rotation });
+  const rot = ((page.rotation || 0) % 360 + 360) % 360;
+  const didRotate = rot !== 0;
+  if (didRotate) {
+    actions.push({ rotate: rot });
   }
   if (targetMaxWidth !== null) {
-    const naturalWidth = await getImageWidthSafe(page.uri);
-    if (naturalWidth === null || naturalWidth > targetMaxWidth) {
+    const dims = await getImageDimensionsSafe(page.uri);
+    const effectiveWidth = dims ? (rot === 90 || rot === 270 ? dims.height : dims.width) : null;
+    if (effectiveWidth === null || effectiveWidth > targetMaxWidth) {
       actions.push({ resize: { width: targetMaxWidth } });
     }
   }
@@ -489,15 +515,21 @@ export async function renderPageForExport(
     ...(options.includeBase64 ? { base64: true } : {}),
   });
 
+  const hasRemainingVisualOverlays =
+    page.filter !== 'original' || Boolean(page.annotations && page.annotations.length > 0);
+  const burnedIn = didRotate && !hasRemainingVisualOverlays;
+  const rotationBaked = didRotate;
+
   if (options.includeBase64 && !manipulated.base64) {
     const f = new File(manipulated.uri);
     const base64 = await f.base64();
-    return { uri: manipulated.uri, base64, burnedIn: false };
+    return { uri: manipulated.uri, base64, burnedIn, rotationBaked };
   }
 
   return {
     uri: manipulated.uri,
     base64: manipulated.base64,
-    burnedIn: false,
+    burnedIn,
+    rotationBaked,
   };
 }

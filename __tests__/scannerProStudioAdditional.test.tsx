@@ -239,7 +239,7 @@ describe('Additional Pro Studio — Native Bridges, Plugins & Presets', () => {
 
     const mlKitPlugin = require('../plugins/withMlKitOcr.js');
     const updatedGradle = mlKitPlugin.addMlKitGradleDependency('dependencies {\n}');
-    expect(updatedGradle).toContain('com.google.mlkit:text-recognition');
+    expect(updatedGradle).toContain('com.google.android.gms:play-services-mlkit-text-recognition:19.0.1');
   });
 });
 

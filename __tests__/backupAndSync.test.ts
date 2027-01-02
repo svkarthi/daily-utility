@@ -148,7 +148,7 @@ describe('Settings security reducers', () => {
 
 describe('Backup settings & stamp availability', () => {
 
-  it('removes missing stamp annotations and saved ink stamp while keeping presets', () => {
+  it('skips incomplete scans with missing stamp images while clearing unavailable saved ink stamp and keeping presets', () => {
     const stampDoc: ScannedDocument = {
       ...baseDoc,
       pages: [
@@ -185,10 +185,9 @@ describe('Backup settings & stamp availability', () => {
       parsed,
       (uri) => uri === 'file:///scanned-docs/p1.jpg',
     );
-    expect(result.documents).toHaveLength(1);
-    expect(result.documents[0].pages[0].annotations).toEqual([
-      expect.objectContaining({ id: 'r1', type: 'redact' }),
-    ]);
+    // Partial scan with missing stamp is skipped so it cannot overwrite a complete local copy.
+    expect(result.documents).toHaveLength(0);
+    expect(result.skippedCount).toBe(1);
     expect(result.settings?.savedInkStampUri).toBeNull();
     expect(result.settings?.savedEditPresets).toEqual([
       { id: 'p1', name: 'Contract', filter: 'bw' },

@@ -52,7 +52,10 @@ export function contentFingerprint(base64: string, sizeBytes: number): string {
   return `${sizeBytes}_${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-function inferExtAndMime(uri: string, fallbackExt: 'jpg' | 'pdf'): { ext: string; mimeType: string } {
+function inferExtAndMime(
+  uri: string,
+  fallbackExt: 'jpg' | 'png' | 'pdf',
+): { ext: string; mimeType: string } {
   const clean = uri.split('?')[0].toLowerCase();
   if (fallbackExt === 'pdf' || clean.endsWith('.pdf') || uri.startsWith('data:application/pdf')) {
     return { ext: 'pdf', mimeType: 'application/pdf' };
@@ -62,6 +65,9 @@ function inferExtAndMime(uri: string, fallbackExt: 'jpg' | 'pdf'): { ext: string
   }
   if (clean.endsWith('.webp') || uri.startsWith('data:image/webp')) {
     return { ext: 'webp', mimeType: 'image/webp' };
+  }
+  if (fallbackExt === 'png') {
+    return { ext: 'png', mimeType: 'image/png' };
   }
   return { ext: 'jpg', mimeType: 'image/jpeg' };
 }
@@ -149,7 +155,7 @@ export async function uploadSelectedDriveMedia(
         });
         for (const ann of page.annotations ?? []) {
           if (ann.type !== 'stamp' || !ann.imageUri) continue;
-          const stamp = inferExtAndMime(ann.imageUri, 'jpg');
+          const stamp = inferExtAndMime(ann.imageUri, 'png');
           pending.push({
             key: scanStampAssetKey(doc.id, page.id, ann.id),
             uri: ann.imageUri,
@@ -163,7 +169,7 @@ export async function uploadSelectedDriveMedia(
     }
     const savedInkStampUri = data.settings?.savedInkStampUri;
     if (savedInkStampUri) {
-      const stamp = inferExtAndMime(savedInkStampUri, 'jpg');
+      const stamp = inferExtAndMime(savedInkStampUri, 'png');
       pending.push({
         key: savedInkStampAssetKey(),
         uri: savedInkStampUri,

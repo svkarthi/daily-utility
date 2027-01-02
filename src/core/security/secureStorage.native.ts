@@ -2,20 +2,32 @@ import * as SecureStore from 'expo-secure-store';
 
 import { captureError } from '../monitoring/sentry';
 
-export async function getSecureItem(key: string): Promise<string | null> {
+export type SecureReadResult =
+  | { status: 'ok'; value: string | null }
+  | { status: 'error' };
+
+export async function readSecureItem(key: string): Promise<SecureReadResult> {
   try {
-    return await SecureStore.getItemAsync(key);
+    const value = await SecureStore.getItemAsync(key);
+    return { status: 'ok', value };
   } catch (err) {
     captureError(err, 'secureStorage.get');
-    return null;
+    return { status: 'error' };
   }
 }
 
-export async function setSecureItem(key: string, value: string): Promise<void> {
+export async function getSecureItem(key: string): Promise<string | null> {
+  const res = await readSecureItem(key);
+  return res.status === 'ok' ? res.value : null;
+}
+
+export async function setSecureItem(key: string, value: string): Promise<boolean> {
   try {
     await SecureStore.setItemAsync(key, value);
+    return true;
   } catch (err) {
     captureError(err, 'secureStorage.set');
+    return false;
   }
 }
 

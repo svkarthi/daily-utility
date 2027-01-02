@@ -22,7 +22,7 @@ from pydantic import BaseModel
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RUNS = HERE / "runs"
-APP = re.compile(r"(?:(?:src|__tests__)/[\w./-]+\.(?:tsx?|jsx?)|App.tsx|index.ts|app.json|app.config.js|package.json|tsconfig.json|\.github/workflows/[\w.-]+\.ya?ml)")
+APP = re.compile(r"(?:(?:src|__tests__)/[\w./-]+\.(?:tsx?|jsx?)|plugins/[\w./-]+\.js|App\.tsx|index\.ts|app\.json|app\.config\.js|package\.json|tsconfig\.json|\.github/workflows/[\w.-]+\.ya?ml)")
 LIMIT = 500_000
 
 
@@ -79,12 +79,12 @@ def git(*args):
 
 def allowed(path):
     p = Path(path)
-    return (APP.fullmatch(path) and str(p) == path and ".." not in p.parts
+    return (APP.fullmatch(path) and p.as_posix() == path and ".." not in p.parts
             and (ROOT / p).resolve() == ROOT / p
             and not re.search(r"(?i)(credential|secret|private[-_]?key|google-services)", path))
 
 
-def snapshot(base, only, include):
+def snapshot(base, only, include, allow_missing=False):
     rev = git("rev-parse", "--verify", "--end-of-options", base + "^{commit}").strip()
     names = set(git("diff", "--no-renames", "--name-only", "-z", rev, "--").split("\0"))
     names.update(git("ls-files", "--others", "--exclude-standard", "-z").split("\0"))
@@ -97,10 +97,13 @@ def snapshot(base, only, include):
             raise ValueError(f"Outside review scope: {path}")
         file = ROOT / path
         if not file.is_file() and path not in names:
+            if allow_missing:
+                files[path] = None
+                continue
             raise ValueError(f"Missing requested source: {path}")
         if file.is_file() and file.stat().st_size > LIMIT:
             raise ValueError(f"Large file {path}. Narrow scope with --only.")
-        files[path] = file.read_text() if file.is_file() else None
+        files[path] = file.read_text(encoding="utf-8") if file.is_file() else None
     if not files:
         raise ValueError("No matching changes. Supply --base or --include.")
     diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", rev, "--", *files)
@@ -141,8 +144,8 @@ def make_patch(files, edits):
 
 def checks(bundle=False, base="HEAD"):
     commands = [["npm", "test", "--", "--runInBand", "--silent"],
-                ["npm", "run", "typecheck"], ["git", "diff", "--check", base]]
-    changed = set(git("diff", "--name-only", "-z", base).split("\0"))
+                ["npm", "run", "typecheck"], ["git", "diff", "--check", base, "--"]]
+    changed = set(git("diff", "--name-only", "-z", base, "--").split("\0"))
     changed.update(git("ls-files", "--others", "--exclude-standard", "-z").split("\0"))
     lint = sorted(p for p in changed if allowed(p) and p.endswith((".ts", ".tsx"))
                   and (ROOT / p).is_file())
@@ -179,7 +182,7 @@ async def run_graph(mode, payload, fixture=None):
     if fixture is not None:
         model = DemoModel(model=model, reply=fixture.model_dump_json())
     role = Agent(name=mode.title(), model=model, output_schema=schema,
-                 instruction=(HERE / "context.md").read_text() + "\n" + instruction)
+                 instruction=(HERE / "context.md").read_text(encoding="utf-8") + "\n" + instruction)
 
     def collect_context():
         return json.dumps(payload, ensure_ascii=False)
@@ -188,7 +191,8 @@ async def run_graph(mode, payload, fixture=None):
         result = schema.model_validate(node_input)
         if mode == "review":
             for item in result.findings:
-                if item.path not in payload["files"] or item.line < 1:
+                src = payload["files"].get(item.path)
+                if src is None or item.line < 1 or item.line > max(1, len(src.splitlines())):
                     raise ValueError("Finding outside supplied context")
         return result.model_dump()
 
@@ -196,9 +200,14 @@ async def run_graph(mode, payload, fixture=None):
         (START, collect_context), (collect_context, role), (role, validate_result)])
     async with InMemoryRunner(node=workflow, app_name="daily_utility") as runner:
         events = await runner.run_debug("Run the selected task", quiet=True)
-        if not events or any(e.error_message for e in events):
-            raise RuntimeError("ADK did not complete successfully")
-        return schema.model_validate(events[-1].output)
+        errors = [e.error_message for e in events if getattr(e, "error_message", None)]
+        if not events or errors:
+            detail = "; ".join(str(msg) for msg in errors) if errors else "no events returned"
+            raise RuntimeError(f"ADK did not complete successfully: {detail}")
+        output = next((e.output for e in reversed(events) if getattr(e, "output", None) is not None), None)
+        if output is None:
+            raise RuntimeError("ADK completed without producing a structured output")
+        return schema.model_validate(output)
 
 
 async def demo():
@@ -239,15 +248,15 @@ async def main():
     if mode in ("fix", "verify"):
         if not review_file.exists():
             parser.error("Run review first.")
-        previous = json.loads(review_file.read_text())
+        previous = json.loads(review_file.read_text(encoding="utf-8"))
         if not args.number or not 1 <= args.number <= len(previous["findings"]):
             parser.error("Select a finding number from the latest review.")
         if args.only or args.include or args.base != "HEAD":
             parser.error("Fix and verify reuse the scope saved by review.")
         args.base, args.only, args.include = previous["base"], previous["only"], previous["include"]
-        # A successful repair may restore the base version and vanish from git diff.
+        # A successful repair may restore the base version or remove an untracked file.
         args.include = sorted(set(args.include) | set(previous["paths"]))
-    payload, excluded = snapshot(args.base, args.only, args.include)
+    payload, excluded = snapshot(args.base, args.only, args.include, allow_missing=(mode == "verify"))
     fingerprint = digest(payload)
     if previous:
         if mode == "fix" and previous["fingerprint"] != fingerprint:
@@ -270,7 +279,7 @@ async def main():
     if mode == "verify":
         payload["check_exit_codes"] = checks(args.bundle, args.base)
     result = await run_graph(mode, payload)
-    if fingerprint != digest(snapshot(args.base, args.only, args.include)[0]):
+    if fingerprint != digest(snapshot(args.base, args.only, args.include, allow_missing=(mode == "verify"))[0]):
         raise ValueError("Source changed during the run. Discarding response.")
     RUNS.mkdir(mode=0o700, exist_ok=True)
     record = result.model_dump()
@@ -283,18 +292,18 @@ async def main():
             print(index, item.severity, item.path, item.problem)
     if mode == "fix" and result.edits:
         patch = make_patch(payload["files"], result.edits)
-        subprocess.run(["git", "apply", "--check", "-"], cwd=ROOT, input=patch, text=True, check=True)
+        subprocess.run(["git", "apply", "--check", "-"], cwd=ROOT, input=patch, text=True, encoding="utf-8", check=True)
         patch_file = RUNS / f"proposal-{args.number}-{digest(patch)[:10]}.patch"
-        patch_file.write_text(patch)
+        patch_file.write_text(patch, encoding="utf-8")
         record["patch"] = str(patch_file)
         print("Inspect before applying:", patch_file)
     if mode == "verify":
         record["check_exit_codes"] = payload["check_exit_codes"]
         if any(payload["check_exit_codes"].values()) and result.status == "fixed":
             record["status"] = "unverified"
-    dest.write_text(json.dumps(record, indent=2) + "\n")
+    dest.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     print(dest)
-    print(dest.read_text())
+    print(dest.read_text(encoding="utf-8"))
     return int(mode == "verify" and record["status"] != "fixed")
 
 
@@ -302,5 +311,5 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         sys.exit(asyncio.run(main()))
-    except (ValueError, OSError, subprocess.SubprocessError, RuntimeError) as err:
+    except Exception as err:
         sys.exit(str(err))

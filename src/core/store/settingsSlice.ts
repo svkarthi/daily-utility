@@ -6,6 +6,8 @@ import type { ThemeMode } from '../theme';
 
 export type MapAppPreference = 'google' | 'system';
 
+export type PinReadStatus = 'idle' | 'loaded' | 'missing' | 'error';
+
 export type SecuritySettings = {
   lockEnabled: boolean;
   fallbackPin: string | null;
@@ -33,6 +35,8 @@ export type SettingsState = {
   themeMode: ThemeMode;
   googleDrive: GoogleDriveSettings;
   security: SecuritySettings;
+  /** Transient runtime status of the last secure-storage PIN read (never persisted). */
+  pinStatus?: PinReadStatus;
   savedSignatureSvg: string | null;
   savedInkStampUri?: string | null;
   savedEditPresets?: SavedEditPreset[];
@@ -91,13 +95,21 @@ const settingsSlice = createSlice({
         lockEnabled: action.payload.lockEnabled,
         fallbackPin: action.payload.fallbackPin,
       };
+      state.pinStatus = action.payload.fallbackPin ? 'loaded' : 'idle';
     },
     hydrateSecureSession(
       state,
-      action: PayloadAction<{ fallbackPin?: string | null; googleAccessToken?: string | null }>,
+      action: PayloadAction<{
+        fallbackPin?: string | null;
+        pinStatus?: PinReadStatus;
+        googleAccessToken?: string | null;
+      }>,
     ) {
       if (action.payload.fallbackPin !== undefined) {
         state.security.fallbackPin = action.payload.fallbackPin;
+      }
+      if (action.payload.pinStatus !== undefined) {
+        state.pinStatus = action.payload.pinStatus;
       }
       if (action.payload.googleAccessToken !== undefined) {
         if (!state.googleDrive) {

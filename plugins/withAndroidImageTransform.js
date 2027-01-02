@@ -31,8 +31,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
-import java.net.URLDecoder
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -58,6 +59,13 @@ class ImageTransformModule(
 
   override fun getName(): String = "ImageTransform"
 
+  private val worker = Executors.newSingleThreadExecutor()
+
+  override fun invalidate() {
+    super.invalidate()
+    worker.shutdownNow()
+  }
+
   private fun openUriStream(fileUri: String): InputStream? {
     if (fileUri.startsWith("content://")) {
       return try {
@@ -66,18 +74,22 @@ class ImageTransformModule(
         null
       }
     }
-    val rawPath = fileUri.removePrefix("file://")
-    val decodedPath = try {
-      URLDecoder.decode(rawPath, "UTF-8")
+    val parsedPath = try {
+      if (fileUri.startsWith("file://")) {
+        Uri.parse(fileUri).path
+      } else {
+        fileUri.substringBefore("?").substringBefore("#")
+      }
     } catch (_: Throwable) {
-      rawPath
+      fileUri.removePrefix("file://").substringBefore("?").substringBefore("#")
     }
-    val file = File(decodedPath)
+    if (parsedPath.isNullOrBlank()) return null
+    val file = File(parsedPath)
     if (!file.exists()) return null
     return file.inputStream()
   }
 
-  private fun decodeOrientedBitmap(fileUri: String, maxDecodeDim: Int = 4096): Bitmap? {
+  private fun decodeOrientedBitmap(fileUri: String, maxDecodeDim: Int = 3072): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     val boundsStream = openUriStream(fileUri) ?: return null
     boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -95,28 +107,40 @@ class ImageTransformModule(
     }
     val raw = openUriStream(fileUri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
 
-    val exifDegrees = try {
-      val orientation = openUriStream(fileUri)?.use { stream ->
+    val orientation = try {
+      openUriStream(fileUri)?.use { stream ->
         ExifInterface(stream).getAttributeInt(
           ExifInterface.TAG_ORIENTATION,
           ExifInterface.ORIENTATION_NORMAL
         )
       } ?: ExifInterface.ORIENTATION_NORMAL
-      when (orientation) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-        else -> 0f
-      }
     } catch (_: Throwable) {
-      0f
+      ExifInterface.ORIENTATION_NORMAL
     }
 
-    if (exifDegrees == 0f) return raw
-    val m = Matrix().apply { postRotate(exifDegrees) }
-    val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
-    if (rotated !== raw) raw.recycle()
-    return rotated
+    val m = Matrix()
+    var needsTransform = true
+    when (orientation) {
+      ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+      ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+      ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+      ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+      ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+      ExifInterface.ORIENTATION_TRANSPOSE -> {
+        m.postRotate(90f)
+        m.postScale(-1f, 1f)
+      }
+      ExifInterface.ORIENTATION_TRANSVERSE -> {
+        m.postRotate(270f)
+        m.postScale(-1f, 1f)
+      }
+      else -> needsTransform = false
+    }
+
+    if (!needsTransform) return raw
+    val transformed = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+    if (transformed !== raw) raw.recycle()
+    return transformed
   }
 
   private fun saveBitmap(
@@ -130,12 +154,16 @@ class ImageTransformModule(
     val isPng = format.equals("png", ignoreCase = true)
     val ext = if (isPng) "png" else "jpg"
     val outFile = File(dir, "\${prefix}_\${System.currentTimeMillis()}_\${(Math.random() * 10000).toInt()}.\${ext}")
-    FileOutputStream(outFile).use { fos ->
+    val ok = FileOutputStream(outFile).use { fos ->
       if (isPng) {
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
       } else {
         bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(40, 100), fos)
       }
+    }
+    if (!ok) {
+      outFile.delete()
+      throw IOException("Failed to write compressed image")
     }
     return "file://" + outFile.absolutePath
   }
@@ -173,35 +201,38 @@ class ImageTransformModule(
 
   private fun buildFilterColorMatrix(filter: String): ColorMatrix? {
     if (filter == "document") {
-      val cm = ColorMatrix()
-      cm.setSaturation(0.82f)
+      // Match Preview & CSS filter order: contrast(1.38) brightness(1.06) saturate(0.82)
       val c = 1.38f
-      val b = 0.06f * 255f
-      val t = ((-0.5f * c + 0.5f) * 255f) + b
-      cm.postConcat(
-        ColorMatrix(
-          floatArrayOf(
-            c, 0f, 0f, 0f, t,
-            0f, c, 0f, 0f, t,
-            0f, 0f, c, 0f, t,
-            0f, 0f, 0f, 1f, 0f
-          )
+      val bFactor = 1.06f
+      val scale = bFactor * c
+      val t = bFactor * ((-0.5f * c + 0.5f) * 255f)
+      val cm = ColorMatrix(
+        floatArrayOf(
+          scale, 0f, 0f, 0f, t,
+          0f, scale, 0f, 0f, t,
+          0f, 0f, scale, 0f, t,
+          0f, 0f, 0f, 1f, 0f
         )
       )
+      val sat = ColorMatrix()
+      sat.setSaturation(0.82f)
+      cm.postConcat(sat)
       return cm
     }
     if (filter == "bw") {
+      // Match Preview & CSS filter order: grayscale(1) contrast(1.65) brightness(1.10)
       val cm = ColorMatrix()
       cm.setSaturation(0f)
       val c = 1.65f
-      val b = 0.10f * 255f
-      val t = ((-0.5f * c + 0.5f) * 255f) + b
+      val bFactor = 1.10f
+      val scale = bFactor * c
+      val t = bFactor * ((-0.5f * c + 0.5f) * 255f)
       cm.postConcat(
         ColorMatrix(
           floatArrayOf(
-            c, 0f, 0f, 0f, t,
-            0f, c, 0f, 0f, t,
-            0f, 0f, c, 0f, t,
+            scale, 0f, 0f, 0f, t,
+            0f, scale, 0f, 0f, t,
+            0f, 0f, scale, 0f, t,
             0f, 0f, 0f, 1f, 0f
           )
         )
@@ -211,7 +242,7 @@ class ImageTransformModule(
     return null
   }
 
-  private fun drawSignatureSvg(canvas: Canvas, svgMarkup: String, box: RectF) {
+  private fun drawSignatureSvg(canvas: Canvas, svgMarkup: String, box: RectF, opacity: Float = 1f) {
     val vbRegex = Regex("""viewBox\\s*=\\s*["']\\s*([0-9.-]+)\\s+([0-9.-]+)\\s+([0-9.-]+)\\s+([0-9.-]+)\\s*["']""")
     val vbMatch = vbRegex.find(svgMarkup)
     val vbX = vbMatch?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
@@ -249,6 +280,7 @@ class ImageTransformModule(
       } catch (_: Throwable) {
         Color.BLACK
       }
+      paint.alpha = (opacity.coerceIn(0.05f, 1f) * 255f).roundToInt().coerceIn(10, 255)
       paint.strokeWidth = (strokeW * scale).coerceAtLeast(1.5f)
 
       val path = Path()
@@ -345,26 +377,35 @@ class ImageTransformModule(
     val smallH = (h / 16).coerceIn(24, 160)
     val small = Bitmap.createScaledBitmap(srcBmp, smallW, smallH, true)
     var smallPx = IntArray(smallW * smallH)
-    small.getPixels(smallPx, 0, smallW, 0, 0, smallW, smallH)
+    try {
+      small.getPixels(smallPx, 0, smallW, 0, 0, smallW, smallH)
+    } finally {
+      if (small !== srcBmp) small.recycle()
+    }
     // Remove dark text strokes via 3x3 max filter, then smooth with 2x box blur
     smallPx = dilate3x3Rgb(smallPx, smallW, smallH)
     smallPx = boxBlurRgb(smallPx, smallW, smallH, 3)
     smallPx = boxBlurRgb(smallPx, smallW, smallH, 3)
     val illumSmall = Bitmap.createBitmap(smallPx, smallW, smallH, Bitmap.Config.ARGB_8888)
-    small.recycle()
 
     // 2. Upscale B(x, y) smoothly with bilinear filtering
-    val illumFull = Bitmap.createScaledBitmap(illumSmall, w, h, true)
-    illumSmall.recycle()
+    val illumFull = try {
+      Bitmap.createScaledBitmap(illumSmall, w, h, true)
+    } finally {
+      if (smallW != w || smallH != h) illumSmall.recycle()
+    }
 
-    // 3. Normalize each pixel: out = clamp(255 * orig / max(B, 1)) blended by strength
+    // 3. Normalize each pixel in-place to reduce peak ART heap allocations:
+    //    out = clamp(255 * orig / max(B, 1)) blended by strength
     val origPx = IntArray(w * h)
     val bgPx = IntArray(w * h)
-    srcBmp.getPixels(origPx, 0, w, 0, 0, w, h)
-    illumFull.getPixels(bgPx, 0, w, 0, 0, w, h)
-    illumFull.recycle()
+    try {
+      srcBmp.getPixels(origPx, 0, w, 0, 0, w, h)
+      illumFull.getPixels(bgPx, 0, w, 0, 0, w, h)
+    } finally {
+      if (!illumFull.isRecycled) illumFull.recycle()
+    }
 
-    val outPx = IntArray(w * h)
     val invS = 1f - s
     for (i in origPx.indices) {
       val oc = origPx[i]
@@ -381,10 +422,10 @@ class ImageTransformModule(
       val fr = (r * invS + nr * s).roundToInt().coerceIn(0, 255)
       val fg = (g * invS + ng * s).roundToInt().coerceIn(0, 255)
       val fb = (b * invS + nb * s).roundToInt().coerceIn(0, 255)
-      outPx[i] = Color.argb(Color.alpha(oc), fr, fg, fb)
+      origPx[i] = Color.argb(Color.alpha(oc), fr, fg, fb)
     }
 
-    return Bitmap.createBitmap(outPx, w, h, Bitmap.Config.ARGB_8888)
+    return Bitmap.createBitmap(origPx, w, h, Bitmap.Config.ARGB_8888)
   }
 
   private fun medianFromHistogram(hist: IntArray, total: Int): Int {
@@ -467,7 +508,7 @@ class ImageTransformModule(
     return decodeOrientedBitmap(imageUri, 1600)
   }
 
-  private fun drawStampImage(canvas: Canvas, imageUri: String, box: RectF) {
+  private fun drawStampImage(canvas: Canvas, imageUri: String, box: RectF, opacity: Float = 1f) {
     val stampBmp = decodeStampBitmap(imageUri) ?: return
     try {
       val sw = stampBmp.width.toFloat().coerceAtLeast(1f)
@@ -478,7 +519,9 @@ class ImageTransformModule(
       val dx = box.left + (box.width() - drawW) / 2f
       val dy = box.top + (box.height() - drawH) / 2f
       val dst = RectF(dx, dy, dx + drawW, dy + drawH)
-      val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+      val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        alpha = (opacity.coerceIn(0.05f, 1f) * 255f).roundToInt().coerceIn(10, 255)
+      }
       canvas.drawBitmap(stampBmp, null, dst, paint)
     } finally {
       stampBmp.recycle()
@@ -606,10 +649,11 @@ class ImageTransformModule(
   }
 
   private fun drawTextAnnotation(canvas: Canvas, obj: JSONObject, rect: RectF) {
-    val label = obj.optString("text", "").trim()
+    val label = if (obj.isNull("text")) "" else obj.optString("text", "").trim()
     if (label.isEmpty()) return
-    val color = parseColorSafe(obj.optString("color"), Color.parseColor("#1D4ED8"))
-    val bgHex = obj.optString("bgColor", "")
+    val colorHex = if (obj.isNull("color")) null else obj.optString("color")
+    val color = parseColorSafe(colorHex, Color.parseColor("#1D4ED8"))
+    val bgHex = if (obj.isNull("bgColor")) "" else obj.optString("bgColor", "")
     val opacity = obj.optDouble("opacity", 1.0).coerceIn(0.05, 1.0)
     val alphaInt = (opacity * 255).roundToInt().coerceIn(10, 255)
 
@@ -749,42 +793,49 @@ class ImageTransformModule(
     contrast: Double,
     promise: Promise
   ) {
-    try {
-      val srcBmp = decodeOrientedBitmap(fileUri)
-      if (srcBmp == null) {
-        promise.reject("ENOENT", "Source image could not be decoded")
-        return
-      }
+    worker.execute {
+      try {
+        val srcBmp = decodeOrientedBitmap(fileUri)
+        if (srcBmp == null) {
+          promise.reject("ENOENT", "Source image could not be decoded")
+          return@execute
+        }
 
-      val c = contrast.coerceIn(0.5, 1.8).toFloat()
-      val bFactor = (1.0 + brightness.coerceIn(-0.45, 0.45)).toFloat().coerceAtLeast(0.4f)
-      // Match RN/CSS filter order: contrast(c) then brightness(bFactor)
-      // out = bFactor * (c * (v - 127.5) + 127.5) = (bFactor * c) * v + bFactor * (-0.5 * c + 0.5) * 255
-      val scale = bFactor * c
-      val translate = bFactor * ((-0.5f * c + 0.5f) * 255f)
+        val c = contrast.coerceIn(0.5, 1.8).toFloat()
+        val bFactor = (1.0 + brightness.coerceIn(-0.45, 0.45)).toFloat().coerceAtLeast(0.4f)
+        // Match RN/CSS filter order: contrast(c) then brightness(bFactor)
+        // out = bFactor * (c * (v - 127.5) + 127.5) = (bFactor * c) * v + bFactor * (-0.5 * c + 0.5) * 255
+        val scale = bFactor * c
+        val translate = bFactor * ((-0.5f * c + 0.5f) * 255f)
 
-      val cm = ColorMatrix(
-        floatArrayOf(
-          scale, 0f, 0f, 0f, translate,
-          0f, scale, 0f, 0f, translate,
-          0f, 0f, scale, 0f, translate,
-          0f, 0f, 0f, 1f, 0f
+        val cm = ColorMatrix(
+          floatArrayOf(
+            scale, 0f, 0f, 0f, translate,
+            0f, scale, 0f, 0f, translate,
+            0f, 0f, scale, 0f, translate,
+            0f, 0f, 0f, 1f, 0f
+          )
         )
-      )
 
-      val outBmp = Bitmap.createBitmap(srcBmp.width, srcBmp.height, Bitmap.Config.ARGB_8888)
-      val canvas = Canvas(outBmp)
-      val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-        colorFilter = ColorMatrixColorFilter(cm)
+        val outBmp = Bitmap.createBitmap(srcBmp.width, srcBmp.height, Bitmap.Config.ARGB_8888)
+        try {
+          val canvas = Canvas(outBmp)
+          canvas.drawColor(Color.WHITE)
+          val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(cm)
+          }
+          canvas.drawBitmap(srcBmp, 0f, 0f, paint)
+          srcBmp.recycle()
+
+          val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "adjusted", "jpeg", 96)
+          promise.resolve(outUri)
+        } finally {
+          if (!srcBmp.isRecycled) srcBmp.recycle()
+          outBmp.recycle()
+        }
+      } catch (e: Throwable) {
+        promise.reject("ADJUST_FAILED", e.message ?: "Failed to adjust image", e)
       }
-      canvas.drawBitmap(srcBmp, 0f, 0f, paint)
-      srcBmp.recycle()
-
-      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "adjusted", "jpeg", 96)
-      outBmp.recycle()
-      promise.resolve(outUri)
-    } catch (e: Throwable) {
-      promise.reject("ADJUST_FAILED", e.message ?: "Failed to adjust image", e)
     }
   }
 
@@ -798,19 +849,27 @@ class ImageTransformModule(
     strength: Double,
     promise: Promise
   ) {
-    try {
-      val srcBmp = decodeOrientedBitmap(fileUri)
-      if (srcBmp == null) {
-        promise.reject("ENOENT", "Source image could not be decoded")
-        return
+    worker.execute {
+      try {
+        val srcBmp = decodeOrientedBitmap(fileUri)
+        if (srcBmp == null) {
+          promise.reject("ENOENT", "Source image could not be decoded")
+          return@execute
+        }
+        val outBmp = try {
+          computeDeshadowedBitmap(srcBmp, strength.toFloat().coerceIn(0f, 1f))
+        } finally {
+          srcBmp.recycle()
+        }
+        val outUri = try {
+          saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "deshadowed", "jpeg", 96)
+        } finally {
+          outBmp.recycle()
+        }
+        promise.resolve(outUri)
+      } catch (e: Throwable) {
+        promise.reject("DESHADOW_FAILED", e.message ?: "Failed to remove shadows", e)
       }
-      val outBmp = computeDeshadowedBitmap(srcBmp, strength.toFloat().coerceIn(0f, 1f))
-      srcBmp.recycle()
-      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "deshadowed", "jpeg", 96)
-      outBmp.recycle()
-      promise.resolve(outUri)
-    } catch (e: Throwable) {
-      promise.reject("DESHADOW_FAILED", e.message ?: "Failed to remove shadows", e)
     }
   }
 
@@ -824,72 +883,84 @@ class ImageTransformModule(
     threshold: Double,
     promise: Promise
   ) {
-    try {
-      val srcBmp = decodeOrientedBitmap(fileUri, 1600)
-      if (srcBmp == null) {
-        promise.reject("ENOENT", "Source image could not be decoded")
-        return
-      }
-      val w = srcBmp.width
-      val h = srcBmp.height
-      val pixels = IntArray(w * h)
-      srcBmp.getPixels(pixels, 0, w, 0, 0, w, h)
-      srcBmp.recycle()
+    worker.execute {
+      try {
+        val srcBmp = decodeOrientedBitmap(fileUri, 1600)
+        if (srcBmp == null) {
+          promise.reject("ENOENT", "Source image could not be decoded")
+          return@execute
+        }
+        val w = srcBmp.width
+        val h = srcBmp.height
+        val pixels = IntArray(w * h)
+        try {
+          srcBmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        } finally {
+          srcBmp.recycle()
+        }
 
-      val t = threshold.coerceIn(0.4, 0.95)
-      val softStart = (t - 0.14).coerceAtLeast(0.15)
-      var minX = w; var minY = h; var maxX = -1; var maxY = -1
+        val t = threshold.coerceIn(0.4, 0.95)
+        val softStart = (t - 0.14).coerceAtLeast(0.15)
+        var minX = w; var minY = h; var maxX = -1; var maxY = -1
 
-      for (y in 0 until h) {
-        val rowOff = y * w
-        for (x in 0 until w) {
-          val c = pixels[rowOff + x]
-          val r = Color.red(c)
-          val g = Color.green(c)
-          val b = Color.blue(c)
-          val lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
-          val maxC = max(r, max(g, b))
-          val minC = min(r, min(g, b))
-          val sat = if (maxC == 0) 0.0 else (maxC - minC).toDouble() / maxC.toDouble()
+        for (y in 0 until h) {
+          val rowOff = y * w
+          for (x in 0 until w) {
+            val c = pixels[rowOff + x]
+            val origAlpha = Color.alpha(c)
+            val r = Color.red(c)
+            val g = Color.green(c)
+            val b = Color.blue(c)
+            val lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+            val maxC = max(r, max(g, b))
+            val minC = min(r, min(g, b))
+            val sat = if (maxC == 0) 0.0 else (maxC - minC).toDouble() / maxC.toDouble()
 
-          val alpha = when {
-            lum >= t && sat < 0.22 -> 0
-            lum > softStart && sat < 0.30 -> {
-              val frac = ((t - lum) / (t - softStart)).coerceIn(0.0, 1.0)
-              (frac * 255.0).roundToInt().coerceIn(0, 255)
+            val alpha = when {
+              origAlpha < 16 || (lum >= t && sat < 0.30) -> 0
+              lum > softStart && sat < 0.30 -> {
+                val frac = ((t - lum) / (t - softStart)).coerceIn(0.0, 1.0)
+                (origAlpha * frac).roundToInt().coerceIn(0, 255)
+              }
+              else -> origAlpha
             }
-            else -> 255
-          }
 
-          pixels[rowOff + x] = Color.argb(alpha, r, g, b)
-          if (alpha > 12) {
-            if (x < minX) minX = x
-            if (x > maxX) maxX = x
-            if (y < minY) minY = y
-            if (y > maxY) maxY = y
+            pixels[rowOff + x] = Color.argb(alpha, r, g, b)
+            if (alpha > 12) {
+              if (x < minX) minX = x
+              if (x > maxX) maxX = x
+              if (y < minY) minY = y
+              if (y > maxY) maxY = y
+            }
           }
         }
-      }
 
-      val fullOut = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
-      val finalBmp = if (maxX >= minX && maxY >= minY) {
+        if (maxX < minX || maxY < minY) {
+          promise.reject("NO_INK_DETECTED", "No ink or stamp detected. Try photographing darker ink on bright paper.")
+          return@execute
+        }
+
+        val fullOut = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
         val pad = 4
         val cx = max(0, minX - pad)
         val cy = max(0, minY - pad)
         val cw = min(w - cx, (maxX - minX + 1) + pad * 2).coerceAtLeast(1)
         val ch = min(h - cy, (maxY - minY + 1) + pad * 2).coerceAtLeast(1)
-        val cropped = Bitmap.createBitmap(fullOut, cx, cy, cw, ch)
-        if (cropped !== fullOut) fullOut.recycle()
-        cropped
-      } else {
-        fullOut
-      }
+        val finalBmp = try {
+          Bitmap.createBitmap(fullOut, cx, cy, cw, ch)
+        } finally {
+          fullOut.recycle()
+        }
 
-      val outUri = saveBitmap(finalBmp, File(reactCtx.filesDir, "signatures"), "ink_stamp", "png", 100)
-      finalBmp.recycle()
-      promise.resolve(outUri)
-    } catch (e: Throwable) {
-      promise.reject("EXTRACT_STAMP_FAILED", e.message ?: "Failed to extract ink signature or stamp", e)
+        val outUri = try {
+          saveBitmap(finalBmp, File(reactCtx.filesDir, "signatures"), "ink_stamp", "png", 100)
+        } finally {
+          finalBmp.recycle()
+        }
+        promise.resolve(outUri)
+      } catch (e: Throwable) {
+        promise.reject("EXTRACT_STAMP_FAILED", e.message ?: "Failed to extract ink signature or stamp", e)
+      }
     }
   }
 
@@ -905,51 +976,61 @@ class ImageTransformModule(
     deshadowGutter: Boolean,
     promise: Promise
   ) {
-    try {
-      val srcBmp = decodeOrientedBitmap(fileUri)
-      if (srcBmp == null) {
-        promise.reject("ENOENT", "Source image could not be decoded")
-        return
+    worker.execute {
+      try {
+        val srcBmp = decodeOrientedBitmap(fileUri)
+        if (srcBmp == null) {
+          promise.reject("ENOENT", "Source image could not be decoded")
+          return@execute
+        }
+        val w = srcBmp.width
+        val h = srcBmp.height
+        val ratio = splitRatio.coerceIn(0.2, 0.8)
+        val isHorizontal = orientation.equals("horizontal", ignoreCase = true)
+
+        var firstBmp: Bitmap
+        var secondBmp: Bitmap
+        try {
+          if (isHorizontal) {
+            val minSlice = min(32, max(1, h / 4))
+            val splitY = (h * ratio).roundToInt().coerceIn(minSlice, max(minSlice, h - minSlice))
+            firstBmp = Bitmap.createBitmap(srcBmp, 0, 0, w, splitY)
+            secondBmp = Bitmap.createBitmap(srcBmp, 0, splitY, w, max(1, h - splitY))
+          } else {
+            val minSlice = min(32, max(1, w / 4))
+            val splitX = (w * ratio).roundToInt().coerceIn(minSlice, max(minSlice, w - minSlice))
+            firstBmp = Bitmap.createBitmap(srcBmp, 0, 0, splitX, h)
+            secondBmp = Bitmap.createBitmap(srcBmp, splitX, 0, max(1, w - splitX), h)
+          }
+        } finally {
+          srcBmp.recycle()
+        }
+
+        try {
+          if (deshadowGutter) {
+            val cleanFirst = computeDeshadowedBitmap(firstBmp, 0.65f)
+            firstBmp.recycle()
+            firstBmp = cleanFirst
+            val cleanSecond = computeDeshadowedBitmap(secondBmp, 0.65f)
+            secondBmp.recycle()
+            secondBmp = cleanSecond
+          }
+
+          val outDir = File(reactCtx.filesDir, "scanned-docs")
+          val firstUri = saveBitmap(firstBmp, outDir, "split_a", "jpeg", 96)
+          val secondUri = saveBitmap(secondBmp, outDir, "split_b", "jpeg", 96)
+
+          val res = Arguments.createMap()
+          res.putString("firstUri", firstUri)
+          res.putString("secondUri", secondUri)
+          promise.resolve(res)
+        } finally {
+          if (!firstBmp.isRecycled) firstBmp.recycle()
+          if (!secondBmp.isRecycled) secondBmp.recycle()
+        }
+      } catch (e: Throwable) {
+        promise.reject("SPLIT_FAILED", e.message ?: "Failed to split spread", e)
       }
-      val w = srcBmp.width
-      val h = srcBmp.height
-      val ratio = splitRatio.coerceIn(0.2, 0.8)
-      val isHorizontal = orientation.equals("horizontal", ignoreCase = true)
-
-      var firstBmp: Bitmap
-      var secondBmp: Bitmap
-      if (isHorizontal) {
-        val splitY = (h * ratio).roundToInt().coerceIn(32, h - 32)
-        firstBmp = Bitmap.createBitmap(srcBmp, 0, 0, w, splitY)
-        secondBmp = Bitmap.createBitmap(srcBmp, 0, splitY, w, h - splitY)
-      } else {
-        val splitX = (w * ratio).roundToInt().coerceIn(32, w - 32)
-        firstBmp = Bitmap.createBitmap(srcBmp, 0, 0, splitX, h)
-        secondBmp = Bitmap.createBitmap(srcBmp, splitX, 0, w - splitX, h)
-      }
-      srcBmp.recycle()
-
-      if (deshadowGutter) {
-        val cleanFirst = computeDeshadowedBitmap(firstBmp, 0.65f)
-        firstBmp.recycle()
-        firstBmp = cleanFirst
-        val cleanSecond = computeDeshadowedBitmap(secondBmp, 0.65f)
-        secondBmp.recycle()
-        secondBmp = cleanSecond
-      }
-
-      val outDir = File(reactCtx.filesDir, "scanned-docs")
-      val firstUri = saveBitmap(firstBmp, outDir, "split_a", "jpeg", 96)
-      val secondUri = saveBitmap(secondBmp, outDir, "split_b", "jpeg", 96)
-      firstBmp.recycle()
-      secondBmp.recycle()
-
-      val res = Arguments.createMap()
-      res.putString("firstUri", firstUri)
-      res.putString("secondUri", secondUri)
-      promise.resolve(res)
-    } catch (e: Throwable) {
-      promise.reject("SPLIT_FAILED", e.message ?: "Failed to split spread", e)
     }
   }
 
@@ -1001,50 +1082,61 @@ class ImageTransformModule(
    */
   @ReactMethod
   fun applyToneRecipe(fileUri: String, recipeJson: String, promise: Promise) {
-    try {
-      var bmp = decodeOrientedBitmap(fileUri)
-      if (bmp == null) {
-        promise.reject("ENOENT", "Source image could not be decoded")
-        return
-      }
-      val cfg = JSONObject(recipeJson)
-      val deshadow = cfg.optDouble("deshadow", 0.0).toFloat().coerceIn(0f, 1f)
-      if (deshadow >= 0.01f) {
-        val ds = computeDeshadowedBitmap(bmp, deshadow)
-        bmp.recycle()
-        bmp = ds
-      }
-
-      val blackPt = cfg.optDouble("blackPoint", 0.0).coerceIn(0.0, 100.0)
-      val whitePt = cfg.optDouble("whitePoint", 255.0).coerceIn(blackPt + 16.0, 255.0)
-      val gamma = cfg.optDouble("gamma", 1.0).coerceIn(0.4, 2.5)
-      val curvePreset = cfg.optString("curvePreset", "none")
-      val temp = cfg.optDouble("temperature", 0.0).coerceIn(-50.0, 50.0)
-      val tint = cfg.optDouble("tint", 0.0).coerceIn(-50.0, 50.0)
-      val autoWb = cfg.optBoolean("autoWhiteBalance", false)
-      val saturation = cfg.optDouble("saturation", 1.0).coerceIn(0.0, 2.0)
-      val sharpen = cfg.optDouble("sharpen", 0.0).coerceIn(0.0, 1.0)
-
-      val lut = IntArray(256)
-      val span = (whitePt - blackPt).coerceAtLeast(1.0)
-      val invGamma = 1.0 / gamma
-      for (i in 0 until 256) {
-        var t = ((i - blackPt) / span).coerceIn(0.0, 1.0)
-        t = t.pow(invGamma)
-        t = when (curvePreset) {
-          "sCurve" -> t * t * (3.0 - 2.0 * t)
-          "liftShadows" -> t.pow(0.78)
-          "crispInk" -> if (t < 0.35) t * 0.72 else if (t > 0.72) min(1.0, 0.72 + (t - 0.72) * 1.45) else t
-          else -> t
+    worker.execute {
+      try {
+        var bmp = decodeOrientedBitmap(fileUri)
+        if (bmp == null) {
+          promise.reject("ENOENT", "Source image could not be decoded")
+          return@execute
         }
-        lut[i] = (t * 255.0).roundToInt().coerceIn(0, 255)
-      }
+        val cfg = JSONObject(recipeJson)
+        val deshadow = cfg.optDouble("deshadow", 0.0).toFloat().coerceIn(0f, 1f)
+        if (deshadow >= 0.01f) {
+          val ds = try {
+            computeDeshadowedBitmap(bmp, deshadow)
+          } finally {
+            bmp.recycle()
+          }
+          bmp = ds
+        }
 
-      val w = bmp.width
-      val h = bmp.height
-      val px = IntArray(w * h)
-      bmp.getPixels(px, 0, w, 0, 0, w, h)
-      bmp.recycle()
+        val blackPt = cfg.optDouble("blackPoint", 0.0).coerceIn(0.0, 100.0)
+        val whitePt = cfg.optDouble("whitePoint", 255.0).coerceIn(blackPt + 16.0, 255.0)
+        val gamma = cfg.optDouble("gamma", 1.0).coerceIn(0.4, 2.5)
+        val curvePreset = cfg.optString("curvePreset", "none")
+        val temp = cfg.optDouble("temperature", 0.0).coerceIn(-50.0, 50.0)
+        val tint = cfg.optDouble("tint", 0.0).coerceIn(-50.0, 50.0)
+        val autoWb = cfg.optBoolean("autoWhiteBalance", false)
+        val saturation = cfg.optDouble("saturation", 1.0).coerceIn(0.0, 2.0)
+        val sharpen = cfg.optDouble("sharpen", 0.0).coerceIn(0.0, 1.0)
+
+        val lut = IntArray(256)
+        val span = (whitePt - blackPt).coerceAtLeast(1.0)
+        val invGamma = 1.0 / gamma
+        for (i in 0 until 256) {
+          var t = ((i - blackPt) / span).coerceIn(0.0, 1.0)
+          t = t.pow(invGamma)
+          t = when (curvePreset) {
+            "sCurve" -> t * t * (3.0 - 2.0 * t)
+            "liftShadows" -> t.pow(0.78)
+            "crispInk" -> when {
+              t < 0.35 -> t * 0.72
+              t <= 0.72 -> 0.252 + ((t - 0.35) / 0.37) * (0.72 - 0.252)
+              else -> min(1.0, 0.72 + (t - 0.72) * 1.45)
+            }
+            else -> t
+          }
+          lut[i] = (t * 255.0).roundToInt().coerceIn(0, 255)
+        }
+
+        val w = bmp.width
+        val h = bmp.height
+        val px = IntArray(w * h)
+        try {
+          bmp.getPixels(px, 0, w, 0, 0, w, h)
+        } finally {
+          bmp.recycle()
+        }
 
       var wbR = 1.0
       var wbG = 1.0
@@ -1101,12 +1193,16 @@ class ImageTransformModule(
         }
       }
 
-      val outBmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
-      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "toned", "jpeg", 96)
-      outBmp.recycle()
-      promise.resolve(outUri)
-    } catch (e: Throwable) {
-      promise.reject("TONE_FAILED", e.message ?: "Failed to apply Tone Lab recipe", e)
+        val outBmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        val outUri = try {
+          saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "toned", "jpeg", 96)
+        } finally {
+          outBmp.recycle()
+        }
+        promise.resolve(outUri)
+      } catch (e: Throwable) {
+        promise.reject("TONE_FAILED", e.message ?: "Failed to apply Tone Lab recipe", e)
+      }
     }
   }
 
@@ -1116,12 +1212,13 @@ class ImageTransformModule(
    */
   @ReactMethod
   fun restoreDocumentImage(fileUri: String, optionsJson: String, promise: Promise) {
-    try {
-      val origBmp = decodeOrientedBitmap(fileUri)
-      if (origBmp == null) {
-        promise.reject("ENOENT", "Source image could not be decoded")
-        return
-      }
+    worker.execute {
+      try {
+        val origBmp = decodeOrientedBitmap(fileUri)
+        if (origBmp == null) {
+          promise.reject("ENOENT", "Source image could not be decoded")
+          return@execute
+        }
       val cfg = JSONObject(optionsJson)
       val removeBleed = cfg.optBoolean("removeBleedThrough", false)
       val despeckle = cfg.optBoolean("despeckle", false)
@@ -1214,12 +1311,16 @@ class ImageTransformModule(
         }
       }
 
-      val outBmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
-      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "restored", "jpeg", 96)
-      outBmp.recycle()
-      promise.resolve(outUri)
-    } catch (e: Throwable) {
-      promise.reject("RESTORE_FAILED", e.message ?: "Failed to restore document", e)
+        val outBmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        val outUri = try {
+          saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "restored", "jpeg", 96)
+        } finally {
+          outBmp.recycle()
+        }
+        promise.resolve(outUri)
+      } catch (e: Throwable) {
+        promise.reject("RESTORE_FAILED", e.message ?: "Failed to restore document", e)
+      }
     }
   }
 
@@ -1235,32 +1336,43 @@ class ImageTransformModule(
     scale: Double,
     promise: Promise
   ) {
-    try {
-      val srcBmp = decodeOrientedBitmap(fileUri)
-      if (srcBmp == null) {
-        promise.reject("ENOENT", "Source image could not be decoded")
-        return
-      }
-      val sw = srcBmp.width
-      val sh = srcBmp.height
+    worker.execute {
+      try {
+        val srcBmp = decodeOrientedBitmap(fileUri)
+        if (srcBmp == null) {
+          promise.reject("ENOENT", "Source image could not be decoded")
+          return@execute
+        }
+        val sw = srcBmp.width
+        val sh = srcBmp.height
 
-      // Sample outer 12px border median RGB for seamless paper extension
-      val rH = IntArray(256); val gH = IntArray(256); val bH = IntArray(256); var cnt = 0
-      val ring = min(12, max(2, min(sw, sh) / 20))
-      val step = max(1, min(sw, sh) / 60)
-      for (y in 0 until sh step step) {
-        for (x in 0 until sw step step) {
-          if (x < ring || x >= sw - ring || y < ring || y >= sh - ring) {
-            val c = srcBmp.getPixel(x, y)
-            rH[Color.red(c)]++; gH[Color.green(c)]++; bH[Color.blue(c)]++; cnt++
+        // Sample all 4 outer border strips evenly for seamless paper extension at any resolution
+        val rH = IntArray(256); val gH = IntArray(256); val bH = IntArray(256); var cnt = 0
+        val ring = min(12, max(2, min(sw, sh) / 20))
+        val xStep = max(1, sw / 64)
+        val yStep = max(1, sh / 64)
+        val stripStep = max(1, ring / 3)
+        fun samplePixel(px: Int, py: Int) {
+          val c = srcBmp.getPixel(px.coerceIn(0, sw - 1), py.coerceIn(0, sh - 1))
+          rH[Color.red(c)]++; gH[Color.green(c)]++; bH[Color.blue(c)]++; cnt++
+        }
+        for (y in 0 until ring step stripStep) {
+          for (x in 0 until sw step xStep) {
+            samplePixel(x, y)
+            samplePixel(x, sh - 1 - y)
           }
         }
-      }
-      val paperColor = Color.rgb(
-        medianFromHistogram(rH, cnt),
-        medianFromHistogram(gH, cnt),
-        medianFromHistogram(bH, cnt)
-      )
+        for (x in 0 until ring step stripStep) {
+          for (y in 0 until sh step yStep) {
+            samplePixel(x, y)
+            samplePixel(sw - 1 - x, y)
+          }
+        }
+        val paperColor = Color.rgb(
+          medianFromHistogram(rH, cnt),
+          medianFromHistogram(gH, cnt),
+          medianFromHistogram(bH, cnt)
+        )
 
       val ratio = when (targetAspect) {
         "letter" -> 8.5 / 11.0
@@ -1298,55 +1410,79 @@ class ImageTransformModule(
       canvas.drawBitmap(srcBmp, null, RectF(left, top, left + drawW, top + drawH), paint)
       srcBmp.recycle()
 
-      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "expanded", "jpeg", 96)
-      outBmp.recycle()
-      promise.resolve(outUri)
-    } catch (e: Throwable) {
-      promise.reject("EXPAND_FAILED", e.message ?: "Failed to expand page canvas", e)
+        val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "expanded", "jpeg", 96)
+        outBmp.recycle()
+        promise.resolve(outUri)
+      } catch (e: Throwable) {
+        promise.reject("EXPAND_FAILED", e.message ?: "Failed to expand page canvas", e)
+      }
     }
   }
 
   /**
-   * On-device ML Kit OCR returning normalized [0..1] line & word bounding boxes for Offline Auto-Redact.
+   * On-device ML Kit OCR returning normalized [0..1] line bounding boxes for Offline Auto-Redact.
    */
   @ReactMethod
   fun recognizeTextBlocks(fileUri: String, promise: Promise) {
-    try {
-      val bmp = decodeOrientedBitmap(fileUri, 2048)
-      if (bmp == null) {
-        promise.reject("ENOENT", "Source image could not be decoded")
-        return
-      }
-      val w = bmp.width.toDouble().coerceAtLeast(1.0)
-      val h = bmp.height.toDouble().coerceAtLeast(1.0)
-      val image = InputImage.fromBitmap(bmp, 0)
-      val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-      recognizer.process(image)
-        .addOnSuccessListener { visionText ->
-          val arr = Arguments.createArray()
-          for (block in visionText.textBlocks) {
-            for (line in block.lines) {
-              val box = line.boundingBox ?: continue
-              val item = Arguments.createMap()
-              item.putString("text", line.text)
-              item.putDouble("x", (box.left / w).coerceIn(0.0, 1.0))
-              item.putDouble("y", (box.top / h).coerceIn(0.0, 1.0))
-              item.putDouble("width", (box.width() / w).coerceIn(0.0, 1.0))
-              item.putDouble("height", (box.height() / h).coerceIn(0.0, 1.0))
-              arr.pushMap(item)
+    worker.execute {
+      var bmp: Bitmap? = null
+      var recognizer: com.google.mlkit.vision.text.TextRecognizer? = null
+      try {
+        bmp = decodeOrientedBitmap(fileUri, 2048)
+        if (bmp == null) {
+          promise.reject("ENOENT", "Source image could not be decoded")
+          return@execute
+        }
+        val activeBmp = bmp
+        val w = activeBmp.width.toDouble().coerceAtLeast(1.0)
+        val h = activeBmp.height.toDouble().coerceAtLeast(1.0)
+        val image = InputImage.fromBitmap(activeBmp, 0)
+        val activeRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        recognizer = activeRecognizer
+        activeRecognizer.process(image)
+          .addOnSuccessListener(worker) { visionText ->
+            try {
+              val arr = Arguments.createArray()
+              for (block in visionText.textBlocks) {
+                for (line in block.lines) {
+                  val box = line.boundingBox ?: continue
+                  val left = (box.left / w).coerceIn(0.0, 1.0)
+                  val top = (box.top / h).coerceIn(0.0, 1.0)
+                  val right = (box.right / w).coerceIn(0.0, 1.0)
+                  val bottom = (box.bottom / h).coerceIn(0.0, 1.0)
+                  val bw = (right - left).coerceIn(0.0, 1.0)
+                  val bh = (bottom - top).coerceIn(0.0, 1.0)
+                  if (bw <= 0.0 || bh <= 0.0) continue
+                  val item = Arguments.createMap()
+                  item.putString("text", line.text)
+                  item.putDouble("x", left)
+                  item.putDouble("y", top)
+                  item.putDouble("width", bw)
+                  item.putDouble("height", bh)
+                  arr.pushMap(item)
+                }
+              }
+              promise.resolve(arr)
+            } finally {
+              if (!activeBmp.isRecycled) activeBmp.recycle()
+              activeRecognizer.close()
             }
           }
-          bmp.recycle()
-          recognizer.close()
-          promise.resolve(arr)
-        }
-        .addOnFailureListener { err ->
-          bmp.recycle()
-          recognizer.close()
-          promise.reject("OCR_BOX_FAILED", err.message ?: "On-device text detection failed", err)
-        }
-    } catch (e: Throwable) {
-      promise.reject("OCR_BOX_FAILED", e.message ?: "On-device text detection failed", e)
+          .addOnFailureListener(worker) { err ->
+            if (!activeBmp.isRecycled) activeBmp.recycle()
+            activeRecognizer.close()
+            promise.reject("OCR_BOX_FAILED", err.message ?: "On-device text detection failed", err)
+          }
+          .addOnCanceledListener(worker) {
+            if (!activeBmp.isRecycled) activeBmp.recycle()
+            activeRecognizer.close()
+            promise.reject("OCR_BOX_CANCELED", "On-device text detection was canceled")
+          }
+      } catch (e: Throwable) {
+        if (bmp != null && !bmp.isRecycled) bmp.recycle()
+        try { recognizer?.close() } catch (_: Throwable) {}
+        promise.reject("OCR_BOX_FAILED", e.message ?: "On-device text detection failed", e)
+      }
     }
   }
 
@@ -1366,107 +1502,115 @@ class ImageTransformModule(
     jpegQuality: Int,
     promise: Promise
   ) {
-    try {
-      var bmp = decodeOrientedBitmap(fileUri)
-      if (bmp == null) {
-        promise.reject("ENOENT", "Source image could not be decoded")
-        return
-      }
+    worker.execute {
+      try {
+        var bmp = decodeOrientedBitmap(fileUri)
+        if (bmp == null) {
+          promise.reject("ENOENT", "Source image could not be decoded")
+          return@execute
+        }
 
-      val rot = ((rotationDegrees % 360) + 360) % 360
-      if (rot != 0) {
-        val m = Matrix().apply { postRotate(rot.toFloat()) }
-        val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
-        if (rotated !== bmp) bmp.recycle()
-        bmp = rotated
-      }
+        val rot = ((rotationDegrees % 360) + 360) % 360
+        if (rot != 0) {
+          val m = Matrix().apply { postRotate(rot.toFloat()) }
+          val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+          if (rotated !== bmp) bmp.recycle()
+          bmp = rotated
+        }
 
-      // Downscale proportionally ONLY when maxWidth > 0 and source is wider (never upscale)
-      if (maxWidth > 0 && bmp.width > maxWidth) {
-        val scale = maxWidth.toFloat() / bmp.width.toFloat()
-        val targetH = (bmp.height * scale).roundToInt().coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(bmp, maxWidth, targetH, true)
-        if (scaled !== bmp) bmp.recycle()
-        bmp = scaled
-      }
+        // Downscale proportionally ONLY when maxWidth > 0 and source is wider (never upscale)
+        if (maxWidth > 0 && bmp.width > maxWidth) {
+          val scale = maxWidth.toFloat() / bmp.width.toFloat()
+          val targetH = (bmp.height * scale).roundToInt().coerceAtLeast(1)
+          val scaled = Bitmap.createScaledBitmap(bmp, maxWidth, targetH, true)
+          if (scaled !== bmp) bmp.recycle()
+          bmp = scaled
+        }
 
-      val outW = bmp.width
-      val outH = bmp.height
-      val outBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-      val canvas = Canvas(outBmp)
-      canvas.drawColor(Color.WHITE)
+        val outW = bmp.width
+        val outH = bmp.height
+        val outBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        try {
+          val canvas = Canvas(outBmp)
+          canvas.drawColor(Color.WHITE)
 
-      val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-      val filterCm = buildFilterColorMatrix(filter)
-      if (filterCm != null) {
-        imgPaint.colorFilter = ColorMatrixColorFilter(filterCm)
-      }
-      canvas.drawBitmap(bmp, 0f, 0f, imgPaint)
-      bmp.recycle()
+          val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+          val filterCm = buildFilterColorMatrix(filter)
+          if (filterCm != null) {
+            imgPaint.colorFilter = ColorMatrixColorFilter(filterCm)
+          }
+          canvas.drawBitmap(bmp, 0f, 0f, imgPaint)
+          bmp.recycle()
 
-      if (annotationsJson.isNotBlank() && annotationsJson != "[]") {
-        val arr = JSONArray(annotationsJson)
-        val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        for (i in 0 until arr.length()) {
-          val obj = arr.optJSONObject(i) ?: continue
-          val type = obj.optString("type")
-          val ax = obj.optDouble("x", 0.0).coerceIn(0.0, 1.0).toFloat()
-          val ay = obj.optDouble("y", 0.0).coerceIn(0.0, 1.0).toFloat()
-          val aw = obj.optDouble("width", 0.0).coerceIn(0.0, 1.0).toFloat()
-          val ah = obj.optDouble("height", 0.0).coerceIn(0.0, 1.0).toFloat()
-          val rect = RectF(
-            ax * outW,
-            ay * outH,
-            ((ax + aw).coerceAtMost(1f)) * outW,
-            ((ay + ah).coerceAtMost(1f)) * outH
-          )
+          if (annotationsJson.isNotBlank() && annotationsJson != "[]") {
+            val arr = JSONArray(annotationsJson)
+            val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+            for (i in 0 until arr.length()) {
+              val obj = arr.optJSONObject(i) ?: continue
+              val type = obj.optString("type")
+              val ax = obj.optDouble("x", 0.0).coerceIn(0.0, 1.0).toFloat()
+              val ay = obj.optDouble("y", 0.0).coerceIn(0.0, 1.0).toFloat()
+              val aw = obj.optDouble("width", 0.0).coerceIn(0.0, 1.0).toFloat()
+              val ah = obj.optDouble("height", 0.0).coerceIn(0.0, 1.0).toFloat()
+              val annOpacity = obj.optDouble("opacity", 1.0).coerceIn(0.05, 1.0).toFloat()
+              val rect = RectF(
+                ax * outW,
+                ay * outH,
+                ((ax + aw).coerceAtMost(1f)) * outW,
+                ((ay + ah).coerceAtMost(1f)) * outH
+              )
 
-          when (type) {
-            "redact" -> {
-              boxPaint.color = Color.BLACK
-              canvas.drawRect(rect, boxPaint)
-            }
-            "whiteout" -> {
-              boxPaint.color = Color.WHITE
-              canvas.drawRect(rect, boxPaint)
-            }
-            "heal" -> {
-              applyPaperHealRect(outBmp, canvas, rect)
-            }
-            "highlight" -> {
-              boxPaint.color = Color.argb(97, 250, 204, 21)
-              canvas.drawRect(rect, boxPaint)
-            }
-            "signature" -> {
-              val svg = obj.optString("svgMarkup", "")
-              if (svg.isNotBlank()) {
-                drawSignatureSvg(canvas, svg, rect)
+              when (type) {
+                "redact" -> {
+                  boxPaint.color = Color.BLACK
+                  canvas.drawRect(rect, boxPaint)
+                }
+                "whiteout" -> {
+                  boxPaint.color = Color.WHITE
+                  canvas.drawRect(rect, boxPaint)
+                }
+                "heal" -> {
+                  applyPaperHealRect(outBmp, canvas, rect)
+                }
+                "highlight" -> {
+                  val hlAlpha = (97f * annOpacity).roundToInt().coerceIn(10, 255)
+                  boxPaint.color = Color.argb(hlAlpha, 250, 204, 21)
+                  canvas.drawRect(rect, boxPaint)
+                }
+                "signature" -> {
+                  val svg = if (obj.isNull("svgMarkup")) "" else obj.optString("svgMarkup", "")
+                  if (svg.isNotBlank()) {
+                    drawSignatureSvg(canvas, svg, rect, annOpacity)
+                  }
+                }
+                "stamp" -> {
+                  val imgUri = if (obj.isNull("imageUri")) "" else obj.optString("imageUri", "")
+                  if (imgUri.isNotBlank()) {
+                    drawStampImage(canvas, imgUri, rect, annOpacity)
+                  }
+                }
+                "path" -> {
+                  drawFreehandPath(canvas, obj, outW, outH)
+                }
+                "shape" -> {
+                  drawShapeAnnotation(canvas, obj, rect, outW, outH)
+                }
+                "text" -> {
+                  drawTextAnnotation(canvas, obj, rect)
+                }
               }
-            }
-            "stamp" -> {
-              val imgUri = obj.optString("imageUri", "")
-              if (imgUri.isNotBlank()) {
-                drawStampImage(canvas, imgUri, rect)
-              }
-            }
-            "path" -> {
-              drawFreehandPath(canvas, obj, outW, outH)
-            }
-            "shape" -> {
-              drawShapeAnnotation(canvas, obj, rect, outW, outH)
-            }
-            "text" -> {
-              drawTextAnnotation(canvas, obj, rect)
             }
           }
-        }
-      }
 
-      val outUri = saveBitmap(outBmp, reactCtx.cacheDir, "rendered_page", format, jpegQuality)
-      outBmp.recycle()
-      promise.resolve(outUri)
-    } catch (e: Throwable) {
-      promise.reject("RENDER_FAILED", e.message ?: "Failed to render edited page", e)
+          val outUri = saveBitmap(outBmp, reactCtx.cacheDir, "rendered_page", format, jpegQuality)
+          promise.resolve(outUri)
+        } finally {
+          if (!bmp.isRecycled) bmp.recycle()
+          outBmp.recycle()
+        }
+      } catch (e: Throwable) {
+        promise.reject("RENDER_FAILED", e.message ?: "Failed to render edited page", e)
+      }
     }
   }
 
@@ -1477,23 +1621,27 @@ class ImageTransformModule(
    */
   @ReactMethod
   fun detectDocumentCorners(fileUri: String, promise: Promise) {
-    try {
-      val srcBmp = decodeOrientedBitmap(fileUri, 1200)
-      if (srcBmp == null) {
-        promise.reject("DECODE_FAILED", "Could not read image file")
-        return
-      }
+    worker.execute {
+      try {
+        val srcBmp = decodeOrientedBitmap(fileUri, 1200)
+        if (srcBmp == null) {
+          promise.reject("DECODE_FAILED", "Could not read image file")
+          return@execute
+        }
 
-      val maxSide = 280
-      val scale = maxSide.toFloat() / max(srcBmp.width, srcBmp.height).coerceAtLeast(1)
-      val w = (srcBmp.width * scale).roundToInt().coerceIn(32, maxSide)
-      val h = (srcBmp.height * scale).roundToInt().coerceIn(32, maxSide)
-      val small = Bitmap.createScaledBitmap(srcBmp, w, h, true)
-      srcBmp.recycle()
+        val maxSide = 280
+        val scale = maxSide.toFloat() / max(srcBmp.width, srcBmp.height).coerceAtLeast(1)
+        val w = (srcBmp.width * scale).roundToInt().coerceIn(32, maxSide)
+        val h = (srcBmp.height * scale).roundToInt().coerceIn(32, maxSide)
+        val small = Bitmap.createScaledBitmap(srcBmp, w, h, true)
+        if (small !== srcBmp) srcBmp.recycle()
 
-      val pixels = IntArray(w * h)
-      small.getPixels(pixels, 0, w, 0, 0, w, h)
-      small.recycle()
+        val pixels = IntArray(w * h)
+        try {
+          small.getPixels(pixels, 0, w, 0, 0, w, h)
+        } finally {
+          small.recycle()
+        }
 
       // Estimate background color from outer border strip
       var bgR = 0L
@@ -1590,8 +1738,9 @@ class ImageTransformModule(
         res.putBoolean("detected", false)
       }
       promise.resolve(res)
-    } catch (e: Throwable) {
-      promise.reject("DETECT_FAILED", e.message ?: "Failed to detect corners", e)
+      } catch (e: Throwable) {
+        promise.reject("DETECT_FAILED", e.message ?: "Failed to detect corners", e)
+      }
     }
   }
 }

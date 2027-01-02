@@ -77,8 +77,16 @@ export default function RestoreAndExpandModal({
       let sourceUri = page.uri;
       let burnedMarkup = false;
 
-      // Safety invariant: burn existing sensitive redactions/whiteout/heal BEFORE pixel operations
-      if (hasSensitiveMarkup(page.annotations)) {
+      // Safety invariant:
+      // - For Restore: burn sensitive markup (redactions/whiteout/heal) BEFORE pixel processing.
+      // - For Expand Canvas: geometry/aspect changes, so burn rotation and ALL annotations
+      //   so signatures, stamps, highlights, and redactions never shift off target.
+      const hasAnyAnnotations = Boolean(page.annotations && page.annotations.length > 0);
+      const hasRotation = Boolean(page.rotation && page.rotation % 360 !== 0);
+      const shouldBurn =
+        hasSensitiveMarkup(page.annotations) ||
+        (mode === 'expand' && (hasAnyAnnotations || hasRotation));
+      if (shouldBurn) {
         const sanitized = await renderPageForExport(
           { ...page, filter: 'original' },
           { format: 'jpeg', quality: 'high' },

@@ -4,8 +4,6 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { useStore } from 'react-redux';
-import type { RootState } from '@core/store';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 
 import { ActionStrip } from '@core/components/ActionStrip';
@@ -22,7 +20,6 @@ import { formatSavedDate } from '../../places/utils/maps';
 import ExportPdfSheet from '../components/ExportPdfSheet';
 import PagePreviewImage from '../components/PagePreviewImage';
 import type { ScannerStackParamList } from '../navigation/types';
-import { extractTextFromPages } from '../services/ocrService';
 import { exportPageAsImage, saveDocumentImagesToGallery } from '../services/imageExportService';
 import { exportDocumentAsPdf, saveScannedDocToPdfReader } from '../services/pdfExportService';
 import {
@@ -30,7 +27,6 @@ import {
   deleteDocument,
   duplicateDocument,
   renameDocument,
-  setDocumentOcrText,
   toggleDocumentFavorite,
 } from '../store/documentsSlice';
 import {
@@ -46,7 +42,6 @@ export default function DocumentDetailScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ScannerStackParamList>>();
   const route = useRoute<RouteProp<ScannerStackParamList, 'DocumentDetail'>>();
   const dispatch = useAppDispatch();
-  const store = useStore<RootState>();
   const { colors, isDark } = useTheme();
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
@@ -57,7 +52,6 @@ export default function DocumentDetailScreen() {
   const [exportSheetOpen, setExportSheetOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [openingPdfReader, setOpeningPdfReader] = useState(false);
-  const [ocrBusy, setOcrBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
@@ -327,7 +321,7 @@ export default function DocumentDetailScreen() {
             </AppText>
           </View>
           <AppText size={12} color={colors.muted}>
-            Pages were edited or redacted after OCR ran. Tap Extract to refresh text from the updated pages, or open Edit to review.
+            Pages were edited or redacted after text was extracted. Open Edit to review or clear the saved text.
           </AppText>
         </Card>
       ) : safeOcrText ? (

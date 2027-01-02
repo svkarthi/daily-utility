@@ -95,10 +95,14 @@ export function parsePageRange(input: string, maxPages: number): number[] {
     if (!token) continue;
     const rangeMatch = token.match(/^(\d+)\s*-\s*(\d+)$/);
     if (rangeMatch) {
-      const start = Math.max(1, Math.min(maxPages, parseInt(rangeMatch[1], 10)));
-      const end = Math.max(1, Math.min(maxPages, parseInt(rangeMatch[2], 10)));
-      const lo = Math.min(start, end);
-      const hi = Math.max(start, end);
+      const rawA = parseInt(rangeMatch[1], 10);
+      const rawB = parseInt(rangeMatch[2], 10);
+      const rawLo = Math.min(rawA, rawB);
+      const rawHi = Math.max(rawA, rawB);
+      // Reject wholly out-of-bounds ranges (e.g. "0-0" or "8-10" on a 3-page PDF)
+      if (rawHi < 1 || rawLo > maxPages) continue;
+      const lo = Math.max(1, rawLo);
+      const hi = Math.min(maxPages, rawHi);
       for (let p = lo; p <= hi; p++) {
         pages.add(p);
       }

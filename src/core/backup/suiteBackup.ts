@@ -448,26 +448,17 @@ export function filterBackupForAvailableFiles(
     return rest;
   });
 
-  const documents = parsed.documents
-    .filter((doc) => {
-      const keep = doc.pages.every((page) => isAvailable(page.uri));
-      if (!keep) skippedCount++;
-      return keep;
-    })
-    .map((doc) => ({
-      ...doc,
-      pages: doc.pages.map((page) => {
-        if (!page.annotations?.some((a) => a.type === 'stamp' && !isAvailable(a.imageUri))) {
-          return page;
-        }
-        return {
-          ...page,
-          annotations: page.annotations.filter(
-            (a) => a.type !== 'stamp' || isAvailable(a.imageUri),
-          ),
-        };
-      }),
-    }));
+  // Every page AND every referenced ink stamp image must be available before restoring a
+  // scan so partial backups never silently drop stamps or overwrite a complete local copy.
+  const documents = parsed.documents.filter((doc) => {
+    const keep = doc.pages.every(
+      (page) =>
+        isAvailable(page.uri) &&
+        (page.annotations ?? []).every((a) => a.type !== 'stamp' || isAvailable(a.imageUri)),
+    );
+    if (!keep) skippedCount++;
+    return keep;
+  });
 
   const snaps = parsed.snaps.filter((snap) => {
     const keep = isAvailable(snap.imageUri);

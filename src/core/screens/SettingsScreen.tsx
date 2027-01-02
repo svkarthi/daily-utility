@@ -8,6 +8,8 @@ import { GoogleDriveBackupCard } from '../components/GoogleDriveBackupCard';
 import { useToast } from '../components/ToastProvider';
 import { AppButton, AppText, Card, Chip, IconBadge, useBottomInset } from '../components/ui';
 import { canUseBiometricAuth } from '../security/biometricAuth';
+import { SECURE_PIN_KEY } from '../security/secureKeys';
+import { setSecureItem } from '../security/secureStorage';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import {
   setAppLock,
@@ -24,7 +26,7 @@ export default function SettingsScreen() {
   const { showToast } = useToast();
   const bottomInset = useBottomInset();
 
-  const appVersion = Constants.expoConfig?.version ?? '2.2.16';
+  const appVersion = Constants.expoConfig?.version ?? '2.4.2';
 
   const mapApp = useAppSelector((s) => s.settings.mapApp);
   const themeMode = useAppSelector((s) => s.settings.themeMode);
@@ -66,6 +68,11 @@ export default function SettingsScreen() {
     const cleanPin = pinDraft.trim();
     if (!/^\d{4}$/.test(cleanPin)) {
       showToast('Enter a 4-digit PIN', 'error');
+      return;
+    }
+    const persisted = await setSecureItem(SECURE_PIN_KEY, cleanPin);
+    if (!persisted) {
+      showToast('Could not save PIN securely. App Lock was not enabled.', 'error');
       return;
     }
     const bioAvailable = await canUseBiometricAuth();
