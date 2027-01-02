@@ -388,13 +388,12 @@ it('stores extracted screenshot text and copies the selected image into Snap Vau
   mockSnapOcr.mockResolvedValue('Booking ABC123');
   await render(<Provider store={store}><SaveSnapScreen /></Provider>);
   await fireEvent.changeText(screen.getAllByDisplayValue('')[0], 'Rail booking');
-  await fireEvent.press(await screen.findByText('Extract'));
-  expect(screen.getByDisplayValue('Booking ABC123')).toBeTruthy();
+  expect(screen.queryByText('Extract')).toBeNull();
   await fireEvent.press(screen.getByText('Save'));
   expect(mockPickSnaps).toHaveBeenCalledWith('library', true);
   expect(mockPersistSnap).toHaveBeenCalledWith('file:///cache/ticket.jpg');
   expect(store.getState().snaps.items).toMatchObject([{
-    title: 'Rail booking', imageUri: 'file:///snap-vault/saved-ticket.jpg', ocrText: 'Booking ABC123',
+    title: 'Rail booking', imageUri: 'file:///snap-vault/saved-ticket.jpg',
   }]);
   expect(mockPopTo).toHaveBeenCalledWith('SnapsGrid');
 });
@@ -435,17 +434,15 @@ it('copies saved coordinates and records a visit when navigating to the place', 
   expect(mockNavigate).toHaveBeenCalledWith('SavePlace', { placeId: 'place' });
 });
 
-it('updates OCR text on an existing snap and copies it from the details screen', async () => {
+it('copies existing OCR text on a snap and supports edit/delete from the details screen', async () => {
   const store = storeForLibrary();
   mockRouteParams = { snapId: 'snap' };
-  mockSnapOcr.mockResolvedValue('Confirmation 123');
   store.dispatch(addSnap({
     id: 'snap', title: 'Booking', imageUri: 'file:///snap-vault/booking.jpg',
-    collection: 'tickets', tags: ['trip'], caption: 'Train booking',
+    collection: 'tickets', tags: ['trip'], caption: 'Train booking', ocrText: 'Confirmation 123',
   }));
   await render(<Provider store={store}><SnapDetailScreen /></Provider>);
-  await fireEvent.press(screen.getByText('Extract'));
-  expect(store.getState().snaps.items[0].ocrText).toBe('Confirmation 123');
+  expect(screen.queryByText('Extract')).toBeNull();
   await fireEvent.press(screen.getByLabelText('Copy extracted text'));
   expect(mockClipboard).toHaveBeenCalledWith('Confirmation 123');
   await fireEvent.press(screen.getByText('Edit'));
@@ -535,11 +532,9 @@ it('edits scan page order, rotation, filters and redaction, and retries an expor
   await fireEvent.press(screen.getByText('arrow-right'));
   await fireEvent.press(screen.getByText('3'));
   await fireEvent.press(screen.getByLabelText('Delete Page'));
-  await fireEvent.press(screen.getByText('Edit text'));
-  expect(screen.getByDisplayValue('Account reference')).toBeTruthy();
   await fireEvent.press(screen.getByText('Export'));
   expect(store.getState().documents.items).toMatchObject([{
-    id: 'existing', ocrText: 'Account reference',
+    id: 'existing',
     pages: [{ id: 'middle', filter: 'bw' }, { id: 'front', filter: 'bw', rotation: 90, annotations: [{ type: 'redact' }] }],
   }]);
   await fireEvent.press(screen.getByText('Confirm scan export'));
@@ -589,7 +584,7 @@ it('requests screenshot access and opens the selected device screenshot', async 
   expect(mockNavigate).toHaveBeenCalledWith('SaveSnap', { uri: 'content://screenshots/1' });
 });
 
-it('keeps existing OCR text through recognition failure and updates it on a retry', async () => {
+it('copies existing OCR text and deletes the document from DocumentDetailScreen', async () => {
   const store = storeForLibrary();
   mockRouteParams = { documentId: 'scan' };
   store.dispatch(addDocument({
@@ -599,16 +594,11 @@ it('keeps existing OCR text through recognition failure and updates it on a retr
       addedAt: '2026-12-01T00:00:00.000Z',
     }],
   }));
-  mockExtractPages.mockRejectedValueOnce(new Error('OCR engine unavailable'))
-    .mockResolvedValueOnce('Updated member number');
   await render(<Provider store={store}><DocumentDetailScreen /></Provider>);
-  await fireEvent.press(screen.getByText('Extract'));
-  expect(mockToast).toHaveBeenLastCalledWith('OCR engine unavailable', 'error');
+  expect(screen.queryByText('Extract')).toBeNull();
   expect(screen.getByText('Previously saved')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Extract'));
-  expect(store.getState().documents.items[0].ocrText).toBe('Updated member number');
   await fireEvent.press(screen.getByLabelText('Copy extracted text'));
-  expect(mockClipboard).toHaveBeenCalledWith('Updated member number');
+  expect(mockClipboard).toHaveBeenCalledWith('Previously saved');
   await fireEvent.press(screen.getByText('Delete'));
   await fireEvent.press(within(screen.getByTestId('Delete scanned document?')).getByText('Delete'));
   expect(store.getState().documents.items).toEqual([]);
@@ -637,19 +627,16 @@ it('keeps legacy OCR hidden when saving without reviewing the text', async () =>
   expect(getSafeDocumentOcrText(store.getState().documents.items[0])).toBeUndefined();
 });
 
-it('discards OCR completed after a redaction was added', async () => {
+it('saves redaction cleanly without triggering OCR', async () => {
   const store = storeForLibrary();
   mockRouteParams = { documentId: 'scan' };
   store.dispatch(addDocument({
     ...markedScan, pages: [{ ...markedScan.pages[0], annotations: [] }],
   }));
-  let finish!: (text: string) => void;
-  mockExtractPages.mockImplementation(() => new Promise<string>((resolve) => { finish = resolve; }));
   await render(<Provider store={store}><ScanEditorScreen /></Provider>);
-  await fireEvent.press(screen.getByText('Edit text'));
+  expect(screen.queryByText('Edit text')).toBeNull();
   await fireEvent.press(screen.getByText('Markup'));
   await fireEvent.press(screen.getByText('Apply test redaction'));
-  await act(async () => { finish('PREMASK987'); });
   await fireEvent.press(screen.getByText('Save'));
   const saved = store.getState().documents.items[0];
   expect(saved.pages[0].annotations?.[0].type).toBe('redact');

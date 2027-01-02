@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Image, Platform, StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
-import { SvgXml } from 'react-native-svg';
+import { Image, Platform, StyleSheet, Text, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
+import Svg, { Ellipse, Line, Path, Rect, SvgXml } from 'react-native-svg';
 
 import { radius, useTheme } from '@core/theme';
 import type { PageAnnotation, PageRotation, ScanFilter } from '../types';
@@ -147,8 +147,78 @@ export default function PagePreviewImage({
             if (ann.type === 'whiteout') {
               return <View key={ann.id} style={[boxStyle, styles.whiteoutBox]} />;
             }
+            if (ann.type === 'heal') {
+              return <View key={ann.id} style={[boxStyle, styles.healBox]} />;
+            }
             if (ann.type === 'highlight') {
               return <View key={ann.id} style={[boxStyle, styles.highlightBox]} />;
+            }
+            if (ann.type === 'stamp') {
+              return (
+                <View key={ann.id} style={[boxStyle, ann.opacity !== undefined ? { opacity: ann.opacity } : undefined]}>
+                  <Image source={{ uri: ann.imageUri }} resizeMode="contain" style={styles.sigImg} />
+                </View>
+              );
+            }
+            if (ann.type === 'text') {
+              return (
+                <View
+                  key={ann.id}
+                  style={[
+                    boxStyle,
+                    styles.textAnnBox,
+                    ann.bgColor ? { backgroundColor: ann.bgColor } : undefined,
+                    ann.opacity !== undefined ? { opacity: ann.opacity } : undefined,
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    style={[styles.textAnnLabel, { color: ann.color }]}
+                  >
+                    {ann.text}
+                  </Text>
+                </View>
+              );
+            }
+            if (ann.type === 'shape') {
+              return (
+                <View key={ann.id} style={[boxStyle, ann.opacity !== undefined ? { opacity: ann.opacity } : undefined]}>
+                  <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                    {ann.shape === 'ellipse' ? (
+                      <Ellipse cx="50" cy="50" rx="46" ry="46" stroke={ann.color} strokeWidth="6" fill="none" />
+                    ) : ann.shape === 'line' ? (
+                      <Line x1="4" y1="96" x2="96" y2="4" stroke={ann.color} strokeWidth="6" strokeLinecap="round" />
+                    ) : ann.shape === 'arrow' ? (
+                      <>
+                        <Line x1="6" y1="94" x2="94" y2="6" stroke={ann.color} strokeWidth="6" strokeLinecap="round" />
+                        <Path d="M 70 6 L 94 6 L 94 30" stroke={ann.color} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                      </>
+                    ) : (
+                      <Rect x="4" y="4" width="92" height="92" stroke={ann.color} strokeWidth="6" fill="none" />
+                    )}
+                  </Svg>
+                </View>
+              );
+            }
+            if (ann.type === 'path') {
+              const d = ann.points
+                .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
+                .join(' ');
+              return (
+                <View key={ann.id} style={[StyleSheet.absoluteFill, ann.opacity !== undefined ? { opacity: ann.opacity } : undefined]}>
+                  <Svg width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+                    <Path
+                      d={d}
+                      stroke={ann.color}
+                      strokeWidth={Math.max(4, ann.strokeWidth * 1000)}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                  </Svg>
+                </View>
+              );
             }
 
             return (
@@ -190,6 +260,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 2,
   },
+  healBox: {
+    backgroundColor: '#F8F7F4',
+    borderRadius: 3,
+  },
   highlightBox: {
     backgroundColor: 'rgba(250, 204, 21, 0.38)',
     borderRadius: 2,
@@ -197,5 +271,16 @@ const styles = StyleSheet.create({
   sigImg: {
     width: '100%',
     height: '100%',
+  },
+  textAnnBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 4,
+    paddingHorizontal: 4,
+  },
+  textAnnLabel: {
+    fontWeight: '700',
+    fontSize: 13,
+    textAlign: 'center',
   },
 });

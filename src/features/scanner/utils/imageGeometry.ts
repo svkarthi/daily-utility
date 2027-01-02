@@ -96,13 +96,25 @@ export function rotateAnnotations90Cw(
   annotations: PageAnnotation[] | undefined,
 ): PageAnnotation[] | undefined {
   if (!annotations || annotations.length === 0) return annotations;
-  return annotations.map((ann) => ({
-    ...ann,
-    x: Math.max(0, Math.min(1, 1 - (ann.y + ann.height))),
-    y: Math.max(0, Math.min(1, ann.x)),
-    width: ann.height,
-    height: ann.width,
-  }));
+  return annotations.map((ann) => {
+    const base = {
+      ...ann,
+      x: Math.max(0, Math.min(1, 1 - (ann.y + ann.height))),
+      y: Math.max(0, Math.min(1, ann.x)),
+      width: ann.height,
+      height: ann.width,
+    };
+    if (base.type === 'path') {
+      return {
+        ...base,
+        points: base.points.map(([px, py]): [number, number] => [
+          Math.max(0, Math.min(1, 1 - py)),
+          Math.max(0, Math.min(1, px)),
+        ]),
+      };
+    }
+    return base;
+  });
 }
 
 /**
@@ -110,5 +122,5 @@ export function rotateAnnotations90Cw(
  */
 export function hasSensitiveMarkup(annotations: PageAnnotation[] | undefined): boolean {
   if (!annotations || annotations.length === 0) return false;
-  return annotations.some((a) => a.type === 'redact' || a.type === 'whiteout');
+  return annotations.some((a) => a.type === 'redact' || a.type === 'whiteout' || a.type === 'heal');
 }

@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
+import type { SavedEditPreset } from '../../features/scanner/types';
 import { getDefaultGoogleClientIds } from '../sync/googleDriveBackup';
 import type { ThemeMode } from '../theme';
 
@@ -33,6 +34,8 @@ export type SettingsState = {
   googleDrive: GoogleDriveSettings;
   security: SecuritySettings;
   savedSignatureSvg: string | null;
+  savedInkStampUri?: string | null;
+  savedEditPresets?: SavedEditPreset[];
 };
 
 const DEFAULT_SYNC_FILES: GoogleDriveSyncSelection = {
@@ -66,6 +69,8 @@ const initialState: SettingsState = {
     fallbackPin: null,
   },
   savedSignatureSvg: null,
+  savedInkStampUri: null,
+  savedEditPresets: [],
 };
 
 const settingsSlice = createSlice({
@@ -103,6 +108,17 @@ const settingsSlice = createSlice({
     },
     setSavedSignatureSvg(state, action: PayloadAction<string | null>) {
       state.savedSignatureSvg = action.payload;
+    },
+    setSavedInkStampUri(state, action: PayloadAction<string | null>) {
+      state.savedInkStampUri = action.payload;
+    },
+    saveEditPreset(state, action: PayloadAction<SavedEditPreset>) {
+      const current = state.savedEditPresets ?? [];
+      const filtered = current.filter((p) => p.id !== action.payload.id && p.name !== action.payload.name);
+      state.savedEditPresets = [action.payload, ...filtered].slice(0, 12);
+    },
+    deleteEditPreset(state, action: PayloadAction<string>) {
+      state.savedEditPresets = (state.savedEditPresets ?? []).filter((p) => p.id !== action.payload);
     },
     setGoogleClientIds(
       state,
@@ -155,6 +171,9 @@ export const {
   setAppLock,
   hydrateSecureSession,
   setSavedSignatureSvg,
+  setSavedInkStampUri,
+  saveEditPreset,
+  deleteEditPreset,
   setGoogleClientIds,
   setGoogleDriveSession,
   setGoogleLastBackedUpAt,

@@ -436,6 +436,7 @@ export async function signOrStampExistingPdf(
   options: {
     page1Based: number;
     signatureSvg?: string;
+    signatureImageUri?: string;
     stampText?: string;
     password?: string;
   },
@@ -451,7 +452,29 @@ export async function signOrStampExistingPdf(
   const targetPage = pages[pageIdx];
   const { width: pageW } = targetPage.getSize();
 
-  if (options.signatureSvg) {
+  if (options.signatureImageUri) {
+    let pngBytes: Uint8Array;
+    if (options.signatureImageUri.startsWith('data:')) {
+      const b64Img = options.signatureImageUri.split(',')[1] ?? '';
+      pngBytes = base64ToBytes(b64Img);
+    } else {
+      const f = new File(options.signatureImageUri);
+      const b64Img = await f.base64();
+      pngBytes = base64ToBytes(b64Img);
+    }
+    const pngImg = await pdfDoc.embedPng(pngBytes);
+    const maxW = Math.min(180, pageW * 0.35);
+    const maxH = 90;
+    const scale = Math.min(maxW / Math.max(1, pngImg.width), maxH / Math.max(1, pngImg.height));
+    const drawW = pngImg.width * scale;
+    const drawH = pngImg.height * scale;
+    targetPage.drawImage(pngImg, {
+      x: pageW - drawW - 36,
+      y: 44,
+      width: drawW,
+      height: drawH,
+    });
+  } else if (options.signatureSvg) {
     const vbMatch = options.signatureSvg.match(/viewBox="0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)"/);
     const svgW = vbMatch ? Math.max(1, parseFloat(vbMatch[1])) : 320;
     const svgH = vbMatch ? Math.max(1, parseFloat(vbMatch[2])) : 160;
@@ -510,7 +533,7 @@ export async function signOrStampExistingPdf(
   }
 
   const savedBytes = await pdfDoc.save();
-  const suffix = options.signatureSvg ? 'Signed' : pwd ? 'Locked' : 'Stamped';
+  const suffix = options.signatureImageUri || options.signatureSvg ? 'Signed' : pwd ? 'Locked' : 'Stamped';
   const title = `${pdf.title} (${suffix})`;
   const written = await writePdfBytesToLibrary(savedBytes, `${title}.pdf`);
 

@@ -12,12 +12,74 @@ export type PdfQuality = 'small' | 'medium' | 'high';
 
 export type PdfPageSize = 'a4' | 'letter' | 'fit';
 
+export type ExactPrintPreset =
+  | 'none'
+  | 'idCardCr80'
+  | 'passport4Eu'
+  | 'passport8Eu'
+  | 'passport4Us';
+
 export type PdfExtraOptions = {
   pageSize?: PdfPageSize;
   showPageNumbers?: boolean;
   watermarkText?: string;
   password?: string;
+  exactPrint?: ExactPrintPreset;
 };
+
+export type ToneCurvePreset = 'none' | 'sCurve' | 'liftShadows' | 'crispInk';
+
+export type ToneRecipe = {
+  blackPoint: number; // 0..100
+  whitePoint: number; // 150..255
+  gamma: number; // 0.4..2.5
+  curvePreset: ToneCurvePreset;
+  temperature: number; // -50..50
+  tint: number; // -50..50
+  autoWhiteBalance: boolean;
+  saturation: number; // 0..2
+  sharpen: number; // 0..1
+  deshadow: number; // 0..1
+};
+
+export const DEFAULT_TONE_RECIPE: ToneRecipe = {
+  blackPoint: 0,
+  whitePoint: 255,
+  gamma: 1,
+  curvePreset: 'none',
+  temperature: 0,
+  tint: 0,
+  autoWhiteBalance: false,
+  saturation: 1,
+  sharpen: 0,
+  deshadow: 0,
+};
+
+export type SavedEditPreset = {
+  id: string;
+  name: string;
+  filter: ScanFilter;
+  toneRecipe?: ToneRecipe;
+};
+
+export type RestoreOptions = {
+  removeBleedThrough: boolean;
+  despeckle: boolean;
+  preserveWarmPaper: boolean;
+  strength: number; // 0..1
+};
+
+export type CanvasExpandAspect = 'a4' | 'letter' | 'square';
+
+export type OcrTextBox = {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type ShapeKind = 'rect' | 'ellipse' | 'line' | 'arrow';
 
 type BoxAnnotationBase = {
   id: string;
@@ -26,16 +88,42 @@ type BoxAnnotationBase = {
   y: number;
   width: number;
   height: number;
+  opacity?: number;
 };
 
 export type PageAnnotation =
   | (BoxAnnotationBase & { type: 'redact' })
   | (BoxAnnotationBase & { type: 'whiteout' })
+  | (BoxAnnotationBase & { type: 'heal' })
   | (BoxAnnotationBase & { type: 'highlight' })
   | (BoxAnnotationBase & {
       type: 'signature';
       /** Self-contained SVG markup for vector rendering in preview & PDF */
       svgMarkup: string;
+    })
+  | (BoxAnnotationBase & {
+      type: 'stamp';
+      /** Transparent PNG file URI or data:image/png URL extracted from real ink/stamp photo */
+      imageUri: string;
+    })
+  | (BoxAnnotationBase & {
+      type: 'path';
+      /** Normalized [x, y] stroke points in [0..1] image space */
+      points: [number, number][];
+      color: string;
+      strokeWidth: number;
+    })
+  | (BoxAnnotationBase & {
+      type: 'shape';
+      shape: ShapeKind;
+      color: string;
+      strokeWidth: number;
+    })
+  | (BoxAnnotationBase & {
+      type: 'text';
+      text: string;
+      color: string;
+      bgColor?: string;
     });
 
 export type ScannedPage = {

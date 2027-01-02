@@ -18,21 +18,28 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.media.ExifInterface
 import android.net.Uri
+import android.util.Base64
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.URLDecoder
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -265,6 +272,329 @@ class ImageTransformModule(
     }
   }
 
+  private fun boxBlurRgb(pixels: IntArray, w: Int, h: Int, radius: Int): IntArray {
+    val tmp = IntArray(w * h)
+    val out = IntArray(w * h)
+    // Horizontal pass
+    for (y in 0 until h) {
+      val rowOff = y * w
+      for (x in 0 until w) {
+        var rSum = 0; var gSum = 0; var bSum = 0; var count = 0
+        val x0 = max(0, x - radius)
+        val x1 = min(w - 1, x + radius)
+        for (kx in x0..x1) {
+          val c = pixels[rowOff + kx]
+          rSum += Color.red(c); gSum += Color.green(c); bSum += Color.blue(c)
+          count++
+        }
+        tmp[rowOff + x] = Color.rgb(rSum / count, gSum / count, bSum / count)
+      }
+    }
+    // Vertical pass
+    for (y in 0 until h) {
+      val y0 = max(0, y - radius)
+      val y1 = min(h - 1, y + radius)
+      for (x in 0 until w) {
+        var rSum = 0; var gSum = 0; var bSum = 0; var count = 0
+        for (ky in y0..y1) {
+          val c = tmp[ky * w + x]
+          rSum += Color.red(c); gSum += Color.green(c); bSum += Color.blue(c)
+          count++
+        }
+        out[y * w + x] = Color.rgb(rSum / count, gSum / count, bSum / count)
+      }
+    }
+    return out
+  }
+
+  private fun dilate3x3Rgb(pixels: IntArray, w: Int, h: Int): IntArray {
+    val out = IntArray(w * h)
+    for (y in 0 until h) {
+      val y0 = max(0, y - 1)
+      val y1 = min(h - 1, y + 1)
+      for (x in 0 until w) {
+        val x0 = max(0, x - 1)
+        val x1 = min(w - 1, x + 1)
+        var maxR = 0; var maxG = 0; var maxB = 0
+        for (ky in y0..y1) {
+          val rowOff = ky * w
+          for (kx in x0..x1) {
+            val c = pixels[rowOff + kx]
+            val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+            if (r > maxR) maxR = r
+            if (g > maxG) maxG = g
+            if (b > maxB) maxB = b
+          }
+        }
+        out[y * w + x] = Color.rgb(maxR, maxG, maxB)
+      }
+    }
+    return out
+  }
+
+  private fun computeDeshadowedBitmap(srcBmp: Bitmap, strength: Float): Bitmap {
+    val w = srcBmp.width
+    val h = srcBmp.height
+    val s = strength.coerceIn(0f, 1f)
+    if (s < 0.01f) {
+      return srcBmp.copy(Bitmap.Config.ARGB_8888, true)
+    }
+
+    // 1. Downscale to ~1/16 width to estimate local paper illumination map B(x, y)
+    val smallW = (w / 16).coerceIn(24, 160)
+    val smallH = (h / 16).coerceIn(24, 160)
+    val small = Bitmap.createScaledBitmap(srcBmp, smallW, smallH, true)
+    var smallPx = IntArray(smallW * smallH)
+    small.getPixels(smallPx, 0, smallW, 0, 0, smallW, smallH)
+    // Remove dark text strokes via 3x3 max filter, then smooth with 2x box blur
+    smallPx = dilate3x3Rgb(smallPx, smallW, smallH)
+    smallPx = boxBlurRgb(smallPx, smallW, smallH, 3)
+    smallPx = boxBlurRgb(smallPx, smallW, smallH, 3)
+    val illumSmall = Bitmap.createBitmap(smallPx, smallW, smallH, Bitmap.Config.ARGB_8888)
+    small.recycle()
+
+    // 2. Upscale B(x, y) smoothly with bilinear filtering
+    val illumFull = Bitmap.createScaledBitmap(illumSmall, w, h, true)
+    illumSmall.recycle()
+
+    // 3. Normalize each pixel: out = clamp(255 * orig / max(B, 1)) blended by strength
+    val origPx = IntArray(w * h)
+    val bgPx = IntArray(w * h)
+    srcBmp.getPixels(origPx, 0, w, 0, 0, w, h)
+    illumFull.getPixels(bgPx, 0, w, 0, 0, w, h)
+    illumFull.recycle()
+
+    val outPx = IntArray(w * h)
+    val invS = 1f - s
+    for (i in origPx.indices) {
+      val oc = origPx[i]
+      val bc = bgPx[i]
+      val r = Color.red(oc); val g = Color.green(oc); val b = Color.blue(oc)
+      val br = Color.red(bc).coerceAtLeast(1)
+      val bg = Color.green(bc).coerceAtLeast(1)
+      val bb = Color.blue(bc).coerceAtLeast(1)
+
+      val nr = (r * 255 / br).coerceIn(0, 255)
+      val ng = (g * 255 / bg).coerceIn(0, 255)
+      val nb = (b * 255 / bb).coerceIn(0, 255)
+
+      val fr = (r * invS + nr * s).roundToInt().coerceIn(0, 255)
+      val fg = (g * invS + ng * s).roundToInt().coerceIn(0, 255)
+      val fb = (b * invS + nb * s).roundToInt().coerceIn(0, 255)
+      outPx[i] = Color.argb(Color.alpha(oc), fr, fg, fb)
+    }
+
+    return Bitmap.createBitmap(outPx, w, h, Bitmap.Config.ARGB_8888)
+  }
+
+  private fun medianFromHistogram(hist: IntArray, total: Int): Int {
+    if (total <= 0) return 255
+    val half = total / 2
+    var acc = 0
+    for (v in 0 until 256) {
+      acc += hist[v]
+      if (acc >= half) return v
+    }
+    return 255
+  }
+
+  private fun applyPaperHealRect(bitmap: Bitmap, canvas: Canvas, rect: RectF) {
+    val w = bitmap.width
+    val h = bitmap.height
+    val left = rect.left.roundToInt().coerceIn(0, w - 1)
+    val top = rect.top.roundToInt().coerceIn(0, h - 1)
+    val right = rect.right.roundToInt().coerceIn(left + 1, w)
+    val bottom = rect.bottom.roundToInt().coerceIn(top + 1, h)
+
+    val ring = max(8, min(16, (min(w, h) * 0.012f).roundToInt()))
+    val rHist = IntArray(256)
+    val gHist = IntArray(256)
+    val bHist = IntArray(256)
+    var count = 0
+
+    val x0 = max(0, left - ring)
+    val y0 = max(0, top - ring)
+    val x1 = min(w - 1, right + ring - 1)
+    val y1 = min(h - 1, bottom + ring - 1)
+
+    for (y in y0..y1) {
+      for (x in x0..x1) {
+        if (x in left until right && y in top until bottom) continue
+        val c = bitmap.getPixel(x, y)
+        rHist[Color.red(c)]++
+        gHist[Color.green(c)]++
+        bHist[Color.blue(c)]++
+        count++
+      }
+    }
+
+    val medR = if (count > 0) medianFromHistogram(rHist, count) else 255
+    val medG = if (count > 0) medianFromHistogram(gHist, count) else 255
+    val medB = if (count > 0) medianFromHistogram(bHist, count) else 255
+
+    // Soft feathered outer halo (2px) + solid matched paper fill
+    val featherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.FILL
+      color = Color.argb(140, medR, medG, medB)
+    }
+    val expanded = RectF(
+      (rect.left - 2f).coerceAtLeast(0f),
+      (rect.top - 2f).coerceAtLeast(0f),
+      (rect.right + 2f).coerceAtMost(w.toFloat()),
+      (rect.bottom + 2f).coerceAtMost(h.toFloat())
+    )
+    canvas.drawRoundRect(expanded, 4f, 4f, featherPaint)
+
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.FILL
+      color = Color.rgb(medR, medG, medB)
+    }
+    canvas.drawRoundRect(rect, 3f, 3f, fillPaint)
+  }
+
+  private fun decodeStampBitmap(imageUri: String): Bitmap? {
+    if (imageUri.startsWith("data:")) {
+      val comma = imageUri.indexOf(',')
+      if (comma < 0) return null
+      val b64 = imageUri.substring(comma + 1)
+      return try {
+        val bytes = Base64.decode(b64, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+      } catch (_: Throwable) {
+        null
+      }
+    }
+    return decodeOrientedBitmap(imageUri, 1600)
+  }
+
+  private fun drawStampImage(canvas: Canvas, imageUri: String, box: RectF) {
+    val stampBmp = decodeStampBitmap(imageUri) ?: return
+    try {
+      val sw = stampBmp.width.toFloat().coerceAtLeast(1f)
+      val sh = stampBmp.height.toFloat().coerceAtLeast(1f)
+      val scale = min(box.width() / sw, box.height() / sh)
+      val drawW = sw * scale
+      val drawH = sh * scale
+      val dx = box.left + (box.width() - drawW) / 2f
+      val dy = box.top + (box.height() - drawH) / 2f
+      val dst = RectF(dx, dy, dx + drawW, dy + drawH)
+      val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+      canvas.drawBitmap(stampBmp, null, dst, paint)
+    } finally {
+      stampBmp.recycle()
+    }
+  }
+
+  private fun parseColorSafe(hex: String?, fallback: Int): Int {
+    if (hex.isNullOrBlank()) return fallback
+    return try {
+      Color.parseColor(hex)
+    } catch (_: Throwable) {
+      fallback
+    }
+  }
+
+  private fun drawFreehandPath(canvas: Canvas, obj: JSONObject, outW: Int, outH: Int) {
+    val pts = obj.optJSONArray("points") ?: return
+    if (pts.length() == 0) return
+    val color = parseColorSafe(obj.optString("color"), Color.parseColor("#1D4ED8"))
+    val opacity = obj.optDouble("opacity", 1.0).coerceIn(0.05, 1.0)
+    val strokeNorm = obj.optDouble("strokeWidth", 0.006).coerceIn(0.001, 0.08)
+    val strokePx = (strokeNorm * min(outW, outH)).toFloat().coerceAtLeast(2f)
+
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeCap = Paint.Cap.ROUND
+      strokeJoin = Paint.Join.ROUND
+      this.color = color
+      alpha = (opacity * 255).roundToInt().coerceIn(10, 255)
+      strokeWidth = strokePx
+    }
+
+    val path = Path()
+    for (i in 0 until pts.length()) {
+      val pair = pts.optJSONArray(i) ?: continue
+      val px = (pair.optDouble(0, 0.0).coerceIn(0.0, 1.0) * outW).toFloat()
+      val py = (pair.optDouble(1, 0.0).coerceIn(0.0, 1.0) * outH).toFloat()
+      if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+    }
+    if (pts.length() == 1) {
+      val pair = pts.optJSONArray(0) ?: return
+      val px = (pair.optDouble(0, 0.0).coerceIn(0.0, 1.0) * outW).toFloat()
+      val py = (pair.optDouble(1, 0.0).coerceIn(0.0, 1.0) * outH).toFloat()
+      path.lineTo(px + 0.5f, py + 0.5f)
+    }
+    canvas.drawPath(path, paint)
+  }
+
+  private fun drawShapeAnnotation(canvas: Canvas, obj: JSONObject, rect: RectF, outW: Int, outH: Int) {
+    val shape = obj.optString("shape", "rect")
+    val color = parseColorSafe(obj.optString("color"), Color.parseColor("#DC2626"))
+    val opacity = obj.optDouble("opacity", 1.0).coerceIn(0.05, 1.0)
+    val strokeNorm = obj.optDouble("strokeWidth", 0.006).coerceIn(0.001, 0.05)
+    val strokePx = (strokeNorm * min(outW, outH)).toFloat().coerceAtLeast(2.5f)
+
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeCap = Paint.Cap.ROUND
+      strokeJoin = Paint.Join.ROUND
+      this.color = color
+      alpha = (opacity * 255).roundToInt().coerceIn(10, 255)
+      strokeWidth = strokePx
+    }
+
+    when (shape) {
+      "ellipse" -> canvas.drawOval(rect, paint)
+      "line" -> canvas.drawLine(rect.left, rect.bottom, rect.right, rect.top, paint)
+      "arrow" -> {
+        canvas.drawLine(rect.left, rect.bottom, rect.right, rect.top, paint)
+        val angle = atan2((rect.top - rect.bottom).toDouble(), (rect.right - rect.left).toDouble())
+        val headLen = max(14f, min(rect.width(), rect.height()) * 0.22f)
+        val x1 = (rect.right - headLen * cos(angle - 0.52)).toFloat()
+        val y1 = (rect.top - headLen * sin(angle - 0.52)).toFloat()
+        val x2 = (rect.right - headLen * cos(angle + 0.52)).toFloat()
+        val y2 = (rect.top - headLen * sin(angle + 0.52)).toFloat()
+        canvas.drawLine(rect.right, rect.top, x1, y1, paint)
+        canvas.drawLine(rect.right, rect.top, x2, y2, paint)
+      }
+      else -> canvas.drawRect(rect, paint)
+    }
+  }
+
+  private fun drawTextAnnotation(canvas: Canvas, obj: JSONObject, rect: RectF) {
+    val label = obj.optString("text", "").trim()
+    if (label.isEmpty()) return
+    val color = parseColorSafe(obj.optString("color"), Color.parseColor("#1D4ED8"))
+    val bgHex = obj.optString("bgColor", "")
+    val opacity = obj.optDouble("opacity", 1.0).coerceIn(0.05, 1.0)
+    val alphaInt = (opacity * 255).roundToInt().coerceIn(10, 255)
+
+    if (bgHex.isNotBlank()) {
+      val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        this.color = parseColorSafe(bgHex, Color.WHITE)
+        alpha = alphaInt
+      }
+      canvas.drawRoundRect(rect, 6f, 6f, bgPaint)
+    }
+
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.FILL
+      this.color = color
+      alpha = alphaInt
+      isFakeBoldText = true
+      textAlign = Paint.Align.CENTER
+      textSize = (rect.height() * 0.58f).coerceAtLeast(12f)
+    }
+    val measured = textPaint.measureText(label)
+    if (measured > rect.width() * 0.92f && measured > 0f) {
+      textPaint.textSize = (textPaint.textSize * (rect.width() * 0.92f / measured)).coerceAtLeast(10f)
+    }
+    val fm = textPaint.fontMetrics
+    val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
+    canvas.drawText(label, rect.centerX(), baseline, textPaint)
+  }
+
   @ReactMethod
   fun perspectiveCropAndStraighten(
     fileUri: String,
@@ -413,6 +743,568 @@ class ImageTransformModule(
   }
 
   /**
+   * 100% offline Shadow & Uneven Lighting Removal ("De-Shadow" / Flat Paper).
+   * Estimates local illumination B(x,y) and normalizes paper brightness while keeping ink & photos vivid.
+   */
+  @ReactMethod
+  fun deshadowImage(
+    fileUri: String,
+    strength: Double,
+    promise: Promise
+  ) {
+    try {
+      val srcBmp = decodeOrientedBitmap(fileUri)
+      if (srcBmp == null) {
+        promise.reject("ENOENT", "Source image could not be decoded")
+        return
+      }
+      val outBmp = computeDeshadowedBitmap(srcBmp, strength.toFloat().coerceIn(0f, 1f))
+      srcBmp.recycle()
+      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "deshadowed", "jpeg", 96)
+      outBmp.recycle()
+      promise.resolve(outUri)
+    } catch (e: Throwable) {
+      promise.reject("DESHADOW_FAILED", e.message ?: "Failed to remove shadows", e)
+    }
+  }
+
+  /**
+   * 100% offline Real Ink Signature & Rubber Stamp Extractor.
+   * Converts near-white paper background to alpha=0 with anti-aliased edges and auto-crops transparent padding.
+   */
+  @ReactMethod
+  fun extractInkStamp(
+    fileUri: String,
+    threshold: Double,
+    promise: Promise
+  ) {
+    try {
+      val srcBmp = decodeOrientedBitmap(fileUri, 1600)
+      if (srcBmp == null) {
+        promise.reject("ENOENT", "Source image could not be decoded")
+        return
+      }
+      val w = srcBmp.width
+      val h = srcBmp.height
+      val pixels = IntArray(w * h)
+      srcBmp.getPixels(pixels, 0, w, 0, 0, w, h)
+      srcBmp.recycle()
+
+      val t = threshold.coerceIn(0.4, 0.95)
+      val softStart = (t - 0.14).coerceAtLeast(0.15)
+      var minX = w; var minY = h; var maxX = -1; var maxY = -1
+
+      for (y in 0 until h) {
+        val rowOff = y * w
+        for (x in 0 until w) {
+          val c = pixels[rowOff + x]
+          val r = Color.red(c)
+          val g = Color.green(c)
+          val b = Color.blue(c)
+          val lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+          val maxC = max(r, max(g, b))
+          val minC = min(r, min(g, b))
+          val sat = if (maxC == 0) 0.0 else (maxC - minC).toDouble() / maxC.toDouble()
+
+          val alpha = when {
+            lum >= t && sat < 0.22 -> 0
+            lum > softStart && sat < 0.30 -> {
+              val frac = ((t - lum) / (t - softStart)).coerceIn(0.0, 1.0)
+              (frac * 255.0).roundToInt().coerceIn(0, 255)
+            }
+            else -> 255
+          }
+
+          pixels[rowOff + x] = Color.argb(alpha, r, g, b)
+          if (alpha > 12) {
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+          }
+        }
+      }
+
+      val fullOut = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+      val finalBmp = if (maxX >= minX && maxY >= minY) {
+        val pad = 4
+        val cx = max(0, minX - pad)
+        val cy = max(0, minY - pad)
+        val cw = min(w - cx, (maxX - minX + 1) + pad * 2).coerceAtLeast(1)
+        val ch = min(h - cy, (maxY - minY + 1) + pad * 2).coerceAtLeast(1)
+        val cropped = Bitmap.createBitmap(fullOut, cx, cy, cw, ch)
+        if (cropped !== fullOut) fullOut.recycle()
+        cropped
+      } else {
+        fullOut
+      }
+
+      val outUri = saveBitmap(finalBmp, File(reactCtx.filesDir, "signatures"), "ink_stamp", "png", 100)
+      finalBmp.recycle()
+      promise.resolve(outUri)
+    } catch (e: Throwable) {
+      promise.reject("EXTRACT_STAMP_FAILED", e.message ?: "Failed to extract ink signature or stamp", e)
+    }
+  }
+
+  /**
+   * 100% offline Book Spread Auto-Split (2-in-1 -> 2 Clean Pages).
+   * Splits vertically or horizontally at splitRatio and optionally cleans the center spine shadow.
+   */
+  @ReactMethod
+  fun splitSpreadImage(
+    fileUri: String,
+    orientation: String,
+    splitRatio: Double,
+    deshadowGutter: Boolean,
+    promise: Promise
+  ) {
+    try {
+      val srcBmp = decodeOrientedBitmap(fileUri)
+      if (srcBmp == null) {
+        promise.reject("ENOENT", "Source image could not be decoded")
+        return
+      }
+      val w = srcBmp.width
+      val h = srcBmp.height
+      val ratio = splitRatio.coerceIn(0.2, 0.8)
+      val isHorizontal = orientation.equals("horizontal", ignoreCase = true)
+
+      var firstBmp: Bitmap
+      var secondBmp: Bitmap
+      if (isHorizontal) {
+        val splitY = (h * ratio).roundToInt().coerceIn(32, h - 32)
+        firstBmp = Bitmap.createBitmap(srcBmp, 0, 0, w, splitY)
+        secondBmp = Bitmap.createBitmap(srcBmp, 0, splitY, w, h - splitY)
+      } else {
+        val splitX = (w * ratio).roundToInt().coerceIn(32, w - 32)
+        firstBmp = Bitmap.createBitmap(srcBmp, 0, 0, splitX, h)
+        secondBmp = Bitmap.createBitmap(srcBmp, splitX, 0, w - splitX, h)
+      }
+      srcBmp.recycle()
+
+      if (deshadowGutter) {
+        val cleanFirst = computeDeshadowedBitmap(firstBmp, 0.65f)
+        firstBmp.recycle()
+        firstBmp = cleanFirst
+        val cleanSecond = computeDeshadowedBitmap(secondBmp, 0.65f)
+        secondBmp.recycle()
+        secondBmp = cleanSecond
+      }
+
+      val outDir = File(reactCtx.filesDir, "scanned-docs")
+      val firstUri = saveBitmap(firstBmp, outDir, "split_a", "jpeg", 96)
+      val secondUri = saveBitmap(secondBmp, outDir, "split_b", "jpeg", 96)
+      firstBmp.recycle()
+      secondBmp.recycle()
+
+      val res = Arguments.createMap()
+      res.putString("firstUri", firstUri)
+      res.putString("secondUri", secondUri)
+      promise.resolve(res)
+    } catch (e: Throwable) {
+      promise.reject("SPLIT_FAILED", e.message ?: "Failed to split spread", e)
+    }
+  }
+
+  /**
+   * Computes a 64-bin luminance histogram + shadow/highlight clipping percentages.
+   */
+  @ReactMethod
+  fun computeHistogram(fileUri: String, promise: Promise) {
+    try {
+      val bmp = decodeOrientedBitmap(fileUri, 512)
+      if (bmp == null) {
+        promise.reject("ENOENT", "Source image could not be decoded")
+        return
+      }
+      val w = bmp.width
+      val h = bmp.height
+      val px = IntArray(w * h)
+      bmp.getPixels(px, 0, w, 0, 0, w, h)
+      bmp.recycle()
+
+      val bins = IntArray(64)
+      var clipLow = 0
+      var clipHigh = 0
+      for (c in px) {
+        val lum = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)).roundToInt().coerceIn(0, 255)
+        bins[(lum / 4).coerceIn(0, 63)]++
+        if (lum <= 4) clipLow++
+        if (lum >= 251) clipHigh++
+      }
+      val maxBin = bins.maxOrNull()?.coerceAtLeast(1) ?: 1
+      val normBins = Arguments.createArray()
+      for (v in bins) {
+        normBins.pushDouble(v.toDouble() / maxBin.toDouble())
+      }
+      val total = px.size.coerceAtLeast(1).toDouble()
+      val res = Arguments.createMap()
+      res.putArray("bins", normBins)
+      res.putDouble("clipLowPct", (clipLow / total) * 100.0)
+      res.putDouble("clipHighPct", (clipHigh / total) * 100.0)
+      promise.resolve(res)
+    } catch (e: Throwable) {
+      promise.reject("HISTOGRAM_FAILED", e.message ?: "Failed to compute histogram", e)
+    }
+  }
+
+  /**
+   * 100% offline Tone Lab: Levels (black/midtone gamma/white), curve presets,
+   * White Balance (temp/tint + grey-world Auto WB), saturation, De-Shadow, and Unsharp Mask.
+   */
+  @ReactMethod
+  fun applyToneRecipe(fileUri: String, recipeJson: String, promise: Promise) {
+    try {
+      var bmp = decodeOrientedBitmap(fileUri)
+      if (bmp == null) {
+        promise.reject("ENOENT", "Source image could not be decoded")
+        return
+      }
+      val cfg = JSONObject(recipeJson)
+      val deshadow = cfg.optDouble("deshadow", 0.0).toFloat().coerceIn(0f, 1f)
+      if (deshadow >= 0.01f) {
+        val ds = computeDeshadowedBitmap(bmp, deshadow)
+        bmp.recycle()
+        bmp = ds
+      }
+
+      val blackPt = cfg.optDouble("blackPoint", 0.0).coerceIn(0.0, 100.0)
+      val whitePt = cfg.optDouble("whitePoint", 255.0).coerceIn(blackPt + 16.0, 255.0)
+      val gamma = cfg.optDouble("gamma", 1.0).coerceIn(0.4, 2.5)
+      val curvePreset = cfg.optString("curvePreset", "none")
+      val temp = cfg.optDouble("temperature", 0.0).coerceIn(-50.0, 50.0)
+      val tint = cfg.optDouble("tint", 0.0).coerceIn(-50.0, 50.0)
+      val autoWb = cfg.optBoolean("autoWhiteBalance", false)
+      val saturation = cfg.optDouble("saturation", 1.0).coerceIn(0.0, 2.0)
+      val sharpen = cfg.optDouble("sharpen", 0.0).coerceIn(0.0, 1.0)
+
+      val lut = IntArray(256)
+      val span = (whitePt - blackPt).coerceAtLeast(1.0)
+      val invGamma = 1.0 / gamma
+      for (i in 0 until 256) {
+        var t = ((i - blackPt) / span).coerceIn(0.0, 1.0)
+        t = t.pow(invGamma)
+        t = when (curvePreset) {
+          "sCurve" -> t * t * (3.0 - 2.0 * t)
+          "liftShadows" -> t.pow(0.78)
+          "crispInk" -> if (t < 0.35) t * 0.72 else if (t > 0.72) min(1.0, 0.72 + (t - 0.72) * 1.45) else t
+          else -> t
+        }
+        lut[i] = (t * 255.0).roundToInt().coerceIn(0, 255)
+      }
+
+      val w = bmp.width
+      val h = bmp.height
+      val px = IntArray(w * h)
+      bmp.getPixels(px, 0, w, 0, 0, w, h)
+      bmp.recycle()
+
+      var wbR = 1.0
+      var wbG = 1.0
+      var wbB = 1.0
+      if (autoWb) {
+        var sumR = 0L; var sumG = 0L; var sumB = 0L; var cnt = 0L
+        val step = max(1, px.size / 12000)
+        var i = 0
+        while (i < px.size) {
+          val c = px[i]
+          sumR += Color.red(c); sumG += Color.green(c); sumB += Color.blue(c); cnt++
+          i += step
+        }
+        val avgR = (sumR.toDouble() / cnt.coerceAtLeast(1)).coerceAtLeast(1.0)
+        val avgG = (sumG.toDouble() / cnt.coerceAtLeast(1)).coerceAtLeast(1.0)
+        val avgB = (sumB.toDouble() / cnt.coerceAtLeast(1)).coerceAtLeast(1.0)
+        val gray = (avgR + avgG + avgB) / 3.0
+        wbR = (gray / avgR).coerceIn(0.75, 1.35)
+        wbG = (gray / avgG).coerceIn(0.75, 1.35)
+        wbB = (gray / avgB).coerceIn(0.75, 1.35)
+      }
+
+      val rShift = temp * 0.9
+      val bShift = -temp * 0.9
+      val gShift = tint * 0.7
+
+      for (i in px.indices) {
+        val c = px[i]
+        var r = (Color.red(c) * wbR + rShift).roundToInt().coerceIn(0, 255)
+        var g = (Color.green(c) * wbG + gShift).roundToInt().coerceIn(0, 255)
+        var b = (Color.blue(c) * wbB + bShift).roundToInt().coerceIn(0, 255)
+
+        r = lut[r]; g = lut[g]; b = lut[b]
+
+        if (abs(saturation - 1.0) > 0.01) {
+          val lum = 0.299 * r + 0.587 * g + 0.114 * b
+          r = (lum + (r - lum) * saturation).roundToInt().coerceIn(0, 255)
+          g = (lum + (g - lum) * saturation).roundToInt().coerceIn(0, 255)
+          b = (lum + (b - lum) * saturation).roundToInt().coerceIn(0, 255)
+        }
+        px[i] = Color.argb(Color.alpha(c), r, g, b)
+      }
+
+      if (sharpen >= 0.02) {
+        val blurred = boxBlurRgb(px, w, h, 1)
+        val amt = sharpen * 1.35
+        for (i in px.indices) {
+          val oc = px[i]
+          val bc = blurred[i]
+          val r = (Color.red(oc) + (Color.red(oc) - Color.red(bc)) * amt).roundToInt().coerceIn(0, 255)
+          val g = (Color.green(oc) + (Color.green(oc) - Color.green(bc)) * amt).roundToInt().coerceIn(0, 255)
+          val b = (Color.blue(oc) + (Color.blue(oc) - Color.blue(bc)) * amt).roundToInt().coerceIn(0, 255)
+          px[i] = Color.argb(Color.alpha(oc), r, g, b)
+        }
+      }
+
+      val outBmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "toned", "jpeg", 96)
+      outBmp.recycle()
+      promise.resolve(outUri)
+    } catch (e: Throwable) {
+      promise.reject("TONE_FAILED", e.message ?: "Failed to apply Tone Lab recipe", e)
+    }
+  }
+
+  /**
+   * 100% offline Scanner Restoration Suite:
+   * bleed-through removal, despeckle, and warm-paper-preserving shadow flattening.
+   */
+  @ReactMethod
+  fun restoreDocumentImage(fileUri: String, optionsJson: String, promise: Promise) {
+    try {
+      val origBmp = decodeOrientedBitmap(fileUri)
+      if (origBmp == null) {
+        promise.reject("ENOENT", "Source image could not be decoded")
+        return
+      }
+      val cfg = JSONObject(optionsJson)
+      val removeBleed = cfg.optBoolean("removeBleedThrough", false)
+      val despeckle = cfg.optBoolean("despeckle", false)
+      val preserveWarm = cfg.optBoolean("preserveWarmPaper", false)
+      val strength = cfg.optDouble("strength", 0.75).toFloat().coerceIn(0f, 1f)
+
+      val w = origBmp.width
+      val h = origBmp.height
+      // Sample original warm paper tint from outer border if requested
+      var warmR = 255; var warmG = 255; var warmB = 255
+      if (preserveWarm) {
+        val rH = IntArray(256); val gH = IntArray(256); val bH = IntArray(256); var cnt = 0
+        val step = max(1, min(w, h) / 40)
+        for (x in 0 until w step step) {
+          val c1 = origBmp.getPixel(x, min(h - 1, 6))
+          val c2 = origBmp.getPixel(x, max(0, h - 7))
+          rH[Color.red(c1)]++; gH[Color.green(c1)]++; bH[Color.blue(c1)]++; cnt++
+          rH[Color.red(c2)]++; gH[Color.green(c2)]++; bH[Color.blue(c2)]++; cnt++
+        }
+        warmR = medianFromHistogram(rH, cnt).coerceAtLeast(210)
+        warmG = medianFromHistogram(gH, cnt).coerceAtLeast(205)
+        warmB = medianFromHistogram(bH, cnt).coerceAtLeast(195)
+      }
+
+      val flatBmp = computeDeshadowedBitmap(origBmp, strength)
+      origBmp.recycle()
+
+      val px = IntArray(w * h)
+      flatBmp.getPixels(px, 0, w, 0, 0, w, h)
+      flatBmp.recycle()
+
+      if (removeBleed) {
+        for (i in px.indices) {
+          val c = px[i]
+          val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+          val lum = 0.299 * r + 0.587 * g + 0.114 * b
+          val sat = (max(r, max(g, b)) - min(r, min(g, b)))
+          // Suppress faint grey show-through from reverse side of thin paper
+          if (lum > 182.0 && sat < 28) {
+            val lift = ((lum - 182.0) / 73.0).coerceIn(0.0, 1.0)
+            val nr = (r + (255 - r) * lift).roundToInt().coerceIn(0, 255)
+            val ng = (g + (255 - g) * lift).roundToInt().coerceIn(0, 255)
+            val nb = (b + (255 - b) * lift).roundToInt().coerceIn(0, 255)
+            px[i] = Color.rgb(nr, ng, nb)
+          }
+        }
+      }
+
+      if (despeckle && w > 4 && h > 4) {
+        val copy = px.clone()
+        for (y in 1 until h - 1) {
+          val row = y * w
+          for (x in 1 until w - 1) {
+            val c = copy[row + x]
+            val lum = (Color.red(c) + Color.green(c) + Color.blue(c)) / 3
+            if (lum < 170) {
+              // Count bright orthogonal neighbors; isolated dark speck has >=3 bright neighbors
+              var brightN = 0
+              val n1 = copy[row + x - 1]
+              val n2 = copy[row + x + 1]
+              val n3 = copy[row - w + x]
+              val n4 = copy[row + w + x]
+              if ((Color.red(n1) + Color.green(n1) + Color.blue(n1)) / 3 > 215) brightN++
+              if ((Color.red(n2) + Color.green(n2) + Color.blue(n2)) / 3 > 215) brightN++
+              if ((Color.red(n3) + Color.green(n3) + Color.blue(n3)) / 3 > 215) brightN++
+              if ((Color.red(n4) + Color.green(n4) + Color.blue(n4)) / 3 > 215) brightN++
+              if (brightN >= 3) {
+                px[row + x] = Color.rgb(
+                  (Color.red(n1) + Color.red(n2) + Color.red(n3) + Color.red(n4)) / 4,
+                  (Color.green(n1) + Color.green(n2) + Color.green(n3) + Color.green(n4)) / 4,
+                  (Color.blue(n1) + Color.blue(n2) + Color.blue(n3) + Color.blue(n4)) / 4
+                )
+              }
+            }
+          }
+        }
+      }
+
+      if (preserveWarm) {
+        val tr = warmR / 255.0
+        val tg = warmG / 255.0
+        val tb = warmB / 255.0
+        for (i in px.indices) {
+          val c = px[i]
+          px[i] = Color.rgb(
+            (Color.red(c) * tr).roundToInt().coerceIn(0, 255),
+            (Color.green(c) * tg).roundToInt().coerceIn(0, 255),
+            (Color.blue(c) * tb).roundToInt().coerceIn(0, 255)
+          )
+        }
+      }
+
+      val outBmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "restored", "jpeg", 96)
+      outBmp.recycle()
+      promise.resolve(outUri)
+    } catch (e: Throwable) {
+      promise.reject("RESTORE_FAILED", e.message ?: "Failed to restore document", e)
+    }
+  }
+
+  /**
+   * 100% offline Canvas Expand / Paper Extension to A4, Letter, or Square using border-matched paper tone.
+   */
+  @ReactMethod
+  fun expandCanvasImage(
+    fileUri: String,
+    targetAspect: String,
+    offsetX: Double,
+    offsetY: Double,
+    scale: Double,
+    promise: Promise
+  ) {
+    try {
+      val srcBmp = decodeOrientedBitmap(fileUri)
+      if (srcBmp == null) {
+        promise.reject("ENOENT", "Source image could not be decoded")
+        return
+      }
+      val sw = srcBmp.width
+      val sh = srcBmp.height
+
+      // Sample outer 12px border median RGB for seamless paper extension
+      val rH = IntArray(256); val gH = IntArray(256); val bH = IntArray(256); var cnt = 0
+      val ring = min(12, max(2, min(sw, sh) / 20))
+      val step = max(1, min(sw, sh) / 60)
+      for (y in 0 until sh step step) {
+        for (x in 0 until sw step step) {
+          if (x < ring || x >= sw - ring || y < ring || y >= sh - ring) {
+            val c = srcBmp.getPixel(x, y)
+            rH[Color.red(c)]++; gH[Color.green(c)]++; bH[Color.blue(c)]++; cnt++
+          }
+        }
+      }
+      val paperColor = Color.rgb(
+        medianFromHistogram(rH, cnt),
+        medianFromHistogram(gH, cnt),
+        medianFromHistogram(bH, cnt)
+      )
+
+      val ratio = when (targetAspect) {
+        "letter" -> 8.5 / 11.0
+        "square" -> 1.0
+        else -> 210.0 / 297.0 // A4
+      }
+      val safeScale = scale.coerceIn(0.5, 1.0)
+      val minW = (sw / safeScale).roundToInt()
+      val minH = (sh / safeScale).roundToInt()
+      var outW = minW
+      var outH = (outW / ratio).roundToInt()
+      if (outH < minH) {
+        outH = minH
+        outW = (outH * ratio).roundToInt()
+      }
+      val maxDim = 3200.0
+      if (max(outW, outH) > maxDim) {
+        val ds = maxDim / max(outW, outH)
+        outW = (outW * ds).roundToInt().coerceAtLeast(64)
+        outH = (outH * ds).roundToInt().coerceAtLeast(64)
+      }
+
+      val drawScale = min(outW.toDouble() / sw, outH.toDouble() / sh) * safeScale
+      val drawW = (sw * drawScale).toFloat()
+      val drawH = (sh * drawScale).toFloat()
+      val ox = offsetX.coerceIn(-0.45, 0.45).toFloat()
+      val oy = offsetY.coerceIn(-0.45, 0.45).toFloat()
+      val left = ((outW - drawW) / 2f) + ox * (outW - drawW)
+      val top = ((outH - drawH) / 2f) + oy * (outH - drawH)
+
+      val outBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(outBmp)
+      canvas.drawColor(paperColor)
+      val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+      canvas.drawBitmap(srcBmp, null, RectF(left, top, left + drawW, top + drawH), paint)
+      srcBmp.recycle()
+
+      val outUri = saveBitmap(outBmp, File(reactCtx.filesDir, "scanned-docs"), "expanded", "jpeg", 96)
+      outBmp.recycle()
+      promise.resolve(outUri)
+    } catch (e: Throwable) {
+      promise.reject("EXPAND_FAILED", e.message ?: "Failed to expand page canvas", e)
+    }
+  }
+
+  /**
+   * On-device ML Kit OCR returning normalized [0..1] line & word bounding boxes for Offline Auto-Redact.
+   */
+  @ReactMethod
+  fun recognizeTextBlocks(fileUri: String, promise: Promise) {
+    try {
+      val bmp = decodeOrientedBitmap(fileUri, 2048)
+      if (bmp == null) {
+        promise.reject("ENOENT", "Source image could not be decoded")
+        return
+      }
+      val w = bmp.width.toDouble().coerceAtLeast(1.0)
+      val h = bmp.height.toDouble().coerceAtLeast(1.0)
+      val image = InputImage.fromBitmap(bmp, 0)
+      val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+      recognizer.process(image)
+        .addOnSuccessListener { visionText ->
+          val arr = Arguments.createArray()
+          for (block in visionText.textBlocks) {
+            for (line in block.lines) {
+              val box = line.boundingBox ?: continue
+              val item = Arguments.createMap()
+              item.putString("text", line.text)
+              item.putDouble("x", (box.left / w).coerceIn(0.0, 1.0))
+              item.putDouble("y", (box.top / h).coerceIn(0.0, 1.0))
+              item.putDouble("width", (box.width() / w).coerceIn(0.0, 1.0))
+              item.putDouble("height", (box.height() / h).coerceIn(0.0, 1.0))
+              arr.pushMap(item)
+            }
+          }
+          bmp.recycle()
+          recognizer.close()
+          promise.resolve(arr)
+        }
+        .addOnFailureListener { err ->
+          bmp.recycle()
+          recognizer.close()
+          promise.reject("OCR_BOX_FAILED", err.message ?: "On-device text detection failed", err)
+        }
+    } catch (e: Throwable) {
+      promise.reject("OCR_BOX_FAILED", e.message ?: "On-device text detection failed", e)
+    }
+  }
+
+  /**
    * Authoritative offline page rasterizer used by ALL exports (JPG, PNG, PDF, Word, Folder).
    * Permanently burns rotation, color filter, opaque black redaction, opaque whiteout,
    * translucent highlight, and vector signatures directly into the exported bitmap pixels.
@@ -492,6 +1384,9 @@ class ImageTransformModule(
               boxPaint.color = Color.WHITE
               canvas.drawRect(rect, boxPaint)
             }
+            "heal" -> {
+              applyPaperHealRect(outBmp, canvas, rect)
+            }
             "highlight" -> {
               boxPaint.color = Color.argb(97, 250, 204, 21)
               canvas.drawRect(rect, boxPaint)
@@ -501,6 +1396,21 @@ class ImageTransformModule(
               if (svg.isNotBlank()) {
                 drawSignatureSvg(canvas, svg, rect)
               }
+            }
+            "stamp" -> {
+              val imgUri = obj.optString("imageUri", "")
+              if (imgUri.isNotBlank()) {
+                drawStampImage(canvas, imgUri, rect)
+              }
+            }
+            "path" -> {
+              drawFreehandPath(canvas, obj, outW, outH)
+            }
+            "shape" -> {
+              drawShapeAnnotation(canvas, obj, rect, outW, outH)
+            }
+            "text" -> {
+              drawTextAnnotation(canvas, obj, rect)
             }
           }
         }

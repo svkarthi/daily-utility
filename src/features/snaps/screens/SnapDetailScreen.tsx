@@ -58,23 +58,6 @@ export default function SnapDetailScreen() {
     showToast(snap.isFavorite ? 'Removed from favorites' : 'Added to favorites ★', 'info');
   };
 
-  const handleRunOcr = async () => {
-    setOcrBusy(true);
-    try {
-      const text = await extractTextFromSnap(snap.imageUri);
-      if (!text) {
-        showToast('No readable text detected in this screenshot', 'info');
-      } else {
-        dispatch(setSnapOcrText({ id: snap.id, ocrText: text }));
-        showToast('Extracted text & indexed for Universal Search', 'success');
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'OCR failed', 'error');
-    } finally {
-      setOcrBusy(false);
-    }
-  };
-
   const handleCopyOcr = async () => {
     if (!snap.ocrText) return;
     await Clipboard.setStringAsync(snap.ocrText);
@@ -175,13 +158,6 @@ export default function SnapDetailScreen() {
               label: 'Share',
               icon: 'share-variant-outline',
               onPress: () => void handleShare(),
-            },
-            {
-              id: 'ocr',
-              label: ocrBusy ? 'Reading...' : 'Extract',
-              icon: 'text-recognition',
-              disabled: ocrBusy,
-              onPress: () => void handleRunOcr(),
             },
             {
               id: 'edit',

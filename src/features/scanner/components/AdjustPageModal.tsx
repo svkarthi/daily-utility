@@ -8,27 +8,42 @@ import { AppButton, AppText } from '@core/components/ui';
 import { radius, spacing, useTheme } from '@core/theme';
 import {
   applyImageAdjustments,
+  deshadowImage,
   isNativeAdjustAvailable,
+  isNativeDeshadowAvailable,
 } from '../services/imageTransformService';
+import { renderPageForExport } from '../services/pageRenderService';
 import type { ScannedPage } from '../types';
+import { hasSensitiveMarkup } from '../utils/imageGeometry';
+import BeforeAfterCompare from './BeforeAfterCompare';
 
 type AdjustPageModalProps = {
   visible: boolean;
   page: ScannedPage | undefined;
-  onApplyUri: (newUri: string) => void;
+  onApplyUri: (newUri: string, meta?: { burnedMarkup?: boolean }) => void;
   onClose: () => void;
 };
 
-function getLiveAdjustFilterStyle(brightness: number, contrast: number): ViewStyle | undefined {
-  if (Math.abs(brightness) < 0.01 && Math.abs(contrast - 1) < 0.01) {
+function getLiveAdjustFilterStyle(
+  brightness: number,
+  contrast: number,
+  deshadowStrength: number,
+): ViewStyle | undefined {
+  const hasBC = Math.abs(brightness) >= 0.01 || Math.abs(contrast - 1) >= 0.01;
+  const hasDs = deshadowStrength >= 0.01;
+  if (!hasBC && !hasDs) {
     return undefined;
   }
-  const bFactor = Math.max(0.4, 1 + brightness);
+  // Approximate live De-Shadow lift in preview until native illumination pass runs on Apply
+  const dsBoostB = hasDs ? 1 + deshadowStrength * 0.14 : 1;
+  const dsBoostC = hasDs ? 1 + deshadowStrength * 0.12 : 1;
+  const bFactor = Math.max(0.4, (1 + brightness) * dsBoostB);
+  const cFactor = contrast * dsBoostC;
   if (Platform.OS === 'web') {
-    return { filter: `contrast(${contrast}) brightness(${bFactor})` } as ViewStyle;
+    return { filter: `contrast(${cFactor.toFixed(2)}) brightness(${bFactor.toFixed(2)})` } as ViewStyle;
   }
   return {
-    filter: [{ contrast }, { brightness: bFactor }],
+    filter: [{ contrast: cFactor }, { brightness: bFactor }],
   };
 }
 
@@ -42,6 +57,8 @@ export default function AdjustPageModal({
   const { showToast } = useToast();
   const [brightness, setBrightness] = useState(0); // -0.4 .. +0.4
   const [contrast, setContrast] = useState(1); // 0.6 .. 1.6
+  const [deshadowStrength, setDeshadowStrength] = useState(0); // 0 .. 1
+  const [compareMode, setCompareMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const sessionRef = useRef(0);
 
@@ -50,12 +67,18 @@ export default function AdjustPageModal({
     if (visible) {
       setBrightness(0);
       setContrast(1);
+      setDeshadowStrength(0);
+      setCompareMode(false);
       setBusy(false);
     }
   }, [visible, page?.id]);
 
-  const supported = isNativeAdjustAvailable();
-  const hasChanges = Math.abs(brightness) >= 0.01 || Math.abs(contrast - 1) >= 0.01;
+  const adjustSupported = isNativeAdjustAvailable();
+  const deshadowSupported = isNativeDeshadowAvailable();
+  const supported = adjustSupported || deshadowSupported;
+  const hasBCChanges = Math.abs(brightness) >= 0.01 || Math.abs(contrast - 1) >= 0.01;
+  const hasDeshadow = deshadowStrength >= 0.01;
+  const hasChanges = hasBCChanges || hasDeshadow;
 
   const handleApply = async () => {
     if (!page || busy) return;
@@ -66,20 +89,53 @@ export default function AdjustPageModal({
     const sid = sessionRef.current;
     setBusy(true);
     try {
-      const result = await applyImageAdjustments(page.uri, brightness, contrast);
-      if (sessionRef.current !== sid) return;
-      if (result.status === 'applied') {
-        onApplyUri(result.uri);
-        onClose();
-      } else if (result.status === 'unchanged') {
-        onClose();
-      } else {
-        showToast(result.message, 'error');
+      let workingUri = page.uri;
+      let burnedMarkup = false;
+
+      // Safety invariant: burn existing sensitive redactions/whiteout/heal BEFORE destructive De-Shadow
+      if (hasDeshadow && hasSensitiveMarkup(page.annotations)) {
+        const sanitized = await renderPageForExport(
+          { ...page, filter: 'original' },
+          { format: 'jpeg', quality: 'high' },
+        );
+        workingUri = sanitized.uri;
+        burnedMarkup = true;
       }
+
+      if (hasDeshadow) {
+        const dsRes = await deshadowImage(workingUri, deshadowStrength);
+        if (sessionRef.current !== sid) return;
+        if (dsRes.status === 'applied') {
+          workingUri = dsRes.uri;
+        } else if (dsRes.status !== 'unchanged') {
+          showToast(dsRes.message, 'error');
+          return;
+        }
+      }
+
+      if (hasBCChanges) {
+        const adjRes = await applyImageAdjustments(workingUri, brightness, contrast);
+        if (sessionRef.current !== sid) return;
+        if (adjRes.status === 'applied') {
+          workingUri = adjRes.uri;
+        } else if (adjRes.status !== 'unchanged') {
+          showToast(adjRes.message, 'error');
+          return;
+        }
+      }
+
+      if (workingUri !== page.uri) {
+        if (burnedMarkup) {
+          onApplyUri(workingUri, { burnedMarkup: true });
+        } else {
+          onApplyUri(workingUri);
+        }
+      }
+      onClose();
     } catch (err) {
       if (sessionRef.current !== sid) return;
       showToast(
-        err instanceof Error ? err.message : 'Could not apply brightness & contrast',
+        err instanceof Error ? err.message : 'Could not apply light & shadow adjustments',
         'error',
       );
     } finally {
@@ -91,32 +147,49 @@ export default function AdjustPageModal({
 
   const brightnessPct = Math.round(brightness * 100);
   const contrastPct = Math.round((contrast - 1) * 100);
-  const liveFilterStyle = getLiveAdjustFilterStyle(brightness, contrast);
+  const deshadowPct = Math.round(deshadowStrength * 100);
+  const liveFilterStyle = getLiveAdjustFilterStyle(brightness, contrast, deshadowStrength);
+
+  const rawPreview = (
+    <Image
+      source={{ uri: page.uri }}
+      resizeMode="contain"
+      style={[
+        styles.previewImg,
+        page.rotation ? { transform: [{ rotate: `${page.rotation}deg` }] } : undefined,
+      ]}
+    />
+  );
+
+  const editedPreview = (
+    <View style={[styles.previewFilterWrap, liveFilterStyle]}>{rawPreview}</View>
+  );
 
   return (
     <BottomSheetModal
       visible={visible}
-      title="Adjust Light & Contrast"
-      subtitle="Fine-tune brightness and contrast 100% offline."
+      title="Adjust Light & De-Shadow"
+      subtitle="Flatten paper shadows and fine-tune light 100% offline."
       onClose={onClose}
     >
       {!supported ? (
         <View style={[styles.warnBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <MaterialCommunityIcons name="alert-circle-outline" size={16} color="#F59E0B" />
           <AppText size={12} color={colors.muted} style={styles.flex}>
-            Saving light &amp; contrast edits requires the native Android app build.
+            Saving light &amp; De-Shadow edits requires the native Android app build.
           </AppText>
         </View>
       ) : null}
 
-      {/* Quick Presets */}
+      {/* Quick Presets + Compare Toggle */}
       <View style={styles.presetRow}>
         {(
           [
-            { label: 'Reset', b: 0, c: 1 },
-            { label: 'Bright', b: 0.15, c: 1.1 },
-            { label: 'Crisp Text', b: 0.08, c: 1.35 },
-            { label: 'Soft', b: 0.05, c: 0.9 },
+            { label: 'Reset', b: 0, c: 1, ds: 0 },
+            { label: 'Flat Paper', b: 0, c: 1.05, ds: 0.8 },
+            { label: 'Bright', b: 0.15, c: 1.1, ds: 0 },
+            { label: 'Crisp Text', b: 0.08, c: 1.35, ds: 0.5 },
+            { label: 'Soft', b: 0.05, c: 0.9, ds: 0 },
           ] as const
         ).map((p) => (
           <Pressable
@@ -125,6 +198,7 @@ export default function AdjustPageModal({
             onPress={() => {
               setBrightness(p.b);
               setContrast(p.c);
+              setDeshadowStrength(p.ds);
             }}
             style={[
               styles.presetChip,
@@ -136,19 +210,93 @@ export default function AdjustPageModal({
             </AppText>
           </Pressable>
         ))}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Compare before and after"
+          onPress={() => setCompareMode((v) => !v)}
+          style={[
+            styles.presetChip,
+            styles.compareChip,
+            {
+              backgroundColor: compareMode ? colors.primary : colors.surface,
+              borderColor: compareMode ? colors.primary : colors.border,
+            },
+          ]}
+        >
+          <MaterialCommunityIcons
+            name="compare"
+            size={13}
+            color={compareMode ? '#FFFFFF' : colors.text}
+          />
+          <AppText size={12} semibold color={compareMode ? '#FFFFFF' : colors.text}>
+            Compare
+          </AppText>
+        </Pressable>
       </View>
 
-      {/* Live Preview using exact brightness + contrast filter math */}
+      {/* Live Preview or Split-Screen Before / After Compare Slider */}
       <View style={styles.previewWrap}>
-        <View style={[styles.previewFilterWrap, liveFilterStyle]}>
-          <Image
-            source={{ uri: page.uri }}
-            resizeMode="contain"
-            style={[
-              styles.previewImg,
-              page.rotation ? { transform: [{ rotate: `${page.rotation}deg` }] } : undefined,
-            ]}
+        {compareMode ? (
+          <BeforeAfterCompare
+            before={rawPreview}
+            after={editedPreview}
+            height={210}
+            beforeLabel="Original"
+            afterLabel="Adjusted"
           />
+        ) : (
+          editedPreview
+        )}
+      </View>
+
+      {/* One-Tap De-Shadow Toggle + Strength Stepper */}
+      <View style={[styles.controlRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Toggle De-Shadow"
+          onPress={() => setDeshadowStrength((v) => (v > 0 ? 0 : 0.75))}
+          style={styles.labelRow}
+        >
+          <MaterialCommunityIcons
+            name="white-balance-sunny"
+            size={16}
+            color={hasDeshadow ? colors.primary : colors.muted}
+          />
+          <AppText size={13} semibold color={colors.text}>
+            De-Shadow
+          </AppText>
+        </Pressable>
+        <View style={styles.stepper}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Decrease De-Shadow strength"
+            hitSlop={8}
+            onPress={() =>
+              setDeshadowStrength((v) => Math.max(0, Math.round((v - 0.1) * 100) / 100))
+            }
+            style={[styles.stepBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
+          >
+            <MaterialCommunityIcons name="minus" size={16} color={colors.text} />
+          </Pressable>
+          <AppText
+            size={13}
+            bold
+            color={deshadowPct === 0 ? colors.muted : colors.primary}
+            style={styles.val}
+          >
+            {deshadowPct}%
+          </AppText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Increase De-Shadow strength"
+            hitSlop={8}
+            onPress={() =>
+              setDeshadowStrength((v) => Math.min(1, Math.round((v + 0.1) * 100) / 100))
+            }
+            style={[styles.stepBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
+          >
+            <MaterialCommunityIcons name="plus" size={16} color={colors.text} />
+          </Pressable>
         </View>
       </View>
 
@@ -245,6 +393,7 @@ const styles = StyleSheet.create({
   presetRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8,
   },
   presetChip: {
@@ -252,6 +401,11 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
+  },
+  compareChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   previewWrap: {
     width: '100%',

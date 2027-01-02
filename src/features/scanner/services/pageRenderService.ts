@@ -113,12 +113,78 @@ function drawSvgSignatureOnCanvas(
   ctx.restore();
 }
 
-function drawAnnotationsOnCanvas(
+function sampleMedianBorderRgb(
+  ctx: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  w: number,
+  h: number,
+): { r: number; g: number; b: number } {
+  if (typeof ctx.getImageData !== 'function') {
+    return { r: 248, g: 247, b: 244 };
+  }
+  const left = Math.max(0, Math.min(w - 1, Math.round(ax)));
+  const top = Math.max(0, Math.min(h - 1, Math.round(ay)));
+  const right = Math.max(left + 1, Math.min(w, Math.round(ax + aw)));
+  const bottom = Math.max(top + 1, Math.min(h, Math.round(ay + ah)));
+  const ring = Math.max(8, Math.min(16, Math.round(Math.min(w, h) * 0.012)));
+
+  const x0 = Math.max(0, left - ring);
+  const y0 = Math.max(0, top - ring);
+  const x1 = Math.min(w, right + ring);
+  const y1 = Math.min(h, bottom + ring);
+  const sw = Math.max(1, x1 - x0);
+  const sh = Math.max(1, y1 - y0);
+
+  const data = ctx.getImageData(x0, y0, sw, sh).data;
+  const rHist = new Int32Array(256);
+  const gHist = new Int32Array(256);
+  const bHist = new Int32Array(256);
+  let count = 0;
+
+  for (let py = y0; py < y1; py++) {
+    for (let px = x0; px < x1; px++) {
+      if (px >= left && px < right && py >= top && py < bottom) continue;
+      const idx = ((py - y0) * sw + (px - x0)) * 4;
+      rHist[data[idx]]++;
+      gHist[data[idx + 1]]++;
+      bHist[data[idx + 2]]++;
+      count++;
+    }
+  }
+  if (count === 0) return { r: 248, g: 247, b: 244 };
+
+  const pickMedian = (hist: Int32Array) => {
+    const half = count / 2;
+    let acc = 0;
+    for (let i = 0; i < 256; i++) {
+      acc += hist[i];
+      if (acc >= half) return i;
+    }
+    return 255;
+  };
+  return { r: pickMedian(rHist), g: pickMedian(gHist), b: pickMedian(bHist) };
+}
+
+function loadHtmlImage(uri: string): Promise<HTMLImageElement | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = uri;
+  });
+}
+
+async function drawAnnotationsOnCanvas(
   ctx: CanvasRenderingContext2D,
   annotations: PageAnnotation[] | undefined,
   w: number,
   h: number,
-): void {
+): Promise<void> {
   if (!annotations || annotations.length === 0) return;
   for (const ann of annotations) {
     const ax = Math.max(0, Math.min(1, ann.x)) * w;
@@ -132,11 +198,89 @@ function drawAnnotationsOnCanvas(
     } else if (ann.type === 'whiteout') {
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(ax, ay, aw, ah);
+    } else if (ann.type === 'heal') {
+      const { r, g, b } = sampleMedianBorderRgb(ctx, ax, ay, aw, ah, w, h);
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.55)`;
+      ctx.fillRect(Math.max(0, ax - 2), Math.max(0, ay - 2), aw + 4, ah + 4);
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.fillRect(ax, ay, aw, ah);
     } else if (ann.type === 'highlight') {
       ctx.fillStyle = 'rgba(250, 204, 21, 0.38)';
       ctx.fillRect(ax, ay, aw, ah);
     } else if (ann.type === 'signature') {
       drawSvgSignatureOnCanvas(ctx, ann.svgMarkup, ax, ay, aw, ah);
+    } else if (ann.type === 'stamp') {
+      const stampImg = await loadHtmlImage(ann.imageUri);
+      if (stampImg && stampImg.naturalWidth > 0 && stampImg.naturalHeight > 0) {
+        const scale = Math.min(aw / stampImg.naturalWidth, ah / stampImg.naturalHeight);
+        const drawW = stampImg.naturalWidth * scale;
+        const drawH = stampImg.naturalHeight * scale;
+        ctx.drawImage(
+          stampImg,
+          ax + (aw - drawW) / 2,
+          ay + (ah - drawH) / 2,
+          drawW,
+          drawH,
+        );
+      }
+    } else if (ann.type === 'path' && ann.points.length > 0) {
+      ctx.save();
+      ctx.globalAlpha = ann.opacity ?? 1;
+      ctx.strokeStyle = ann.color;
+      ctx.lineWidth = Math.max(2, ann.strokeWidth * Math.min(w, h));
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ann.points.forEach(([px, py], idx) => {
+        const sx = Math.max(0, Math.min(1, px)) * w;
+        const sy = Math.max(0, Math.min(1, py)) * h;
+        if (idx === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      });
+      ctx.stroke();
+      ctx.restore();
+    } else if (ann.type === 'shape') {
+      ctx.save();
+      ctx.globalAlpha = ann.opacity ?? 1;
+      ctx.strokeStyle = ann.color;
+      ctx.lineWidth = Math.max(2, ann.strokeWidth * Math.min(w, h));
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (ann.shape === 'ellipse') {
+        ctx.beginPath();
+        ctx.ellipse(ax + aw / 2, ay + ah / 2, aw / 2, ah / 2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (ann.shape === 'line' || ann.shape === 'arrow') {
+        ctx.beginPath();
+        ctx.moveTo(ax, ay + ah);
+        ctx.lineTo(ax + aw, ay);
+        if (ann.shape === 'arrow') {
+          const angle = Math.atan2(-ah, aw);
+          const head = Math.max(12, Math.min(aw, ah) * 0.22);
+          ctx.moveTo(ax + aw, ay);
+          ctx.lineTo(ax + aw - head * Math.cos(angle - 0.52), ay - head * Math.sin(angle - 0.52));
+          ctx.moveTo(ax + aw, ay);
+          ctx.lineTo(ax + aw - head * Math.cos(angle + 0.52), ay - head * Math.sin(angle + 0.52));
+        }
+        ctx.stroke();
+      } else {
+        ctx.strokeRect(ax, ay, aw, ah);
+      }
+      ctx.restore();
+    } else if (ann.type === 'text') {
+      ctx.save();
+      ctx.globalAlpha = ann.opacity ?? 1;
+      if (ann.bgColor) {
+        ctx.fillStyle = ann.bgColor;
+        ctx.fillRect(ax, ay, aw, ah);
+      }
+      ctx.fillStyle = ann.color;
+      const fontSize = Math.max(12, Math.round(ah * 0.58));
+      ctx.font = `700 ${fontSize}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ann.text, ax + aw / 2, ay + ah / 2, aw * 0.92);
+      ctx.restore();
     }
   }
 }
@@ -158,7 +302,7 @@ async function renderWebPageDataUrl(
   return new Promise((resolve, reject) => {
     const img = new window.Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => {
+    img.onload = async () => {
       try {
         const rot = ((page.rotation || 0) % 360 + 360) % 360;
         const canvas = document.createElement('canvas');
@@ -205,7 +349,7 @@ async function renderWebPageDataUrl(
         }
         if (hasSave) ctx.restore();
 
-        drawAnnotationsOnCanvas(ctx, page.annotations, outW, outH);
+        await drawAnnotationsOnCanvas(ctx, page.annotations, outW, outH);
 
         const mime = format === 'png' ? 'image/png' : 'image/jpeg';
         const dataUrl = format === 'png' ? canvas.toDataURL(mime) : canvas.toDataURL(mime, jpegQuality);

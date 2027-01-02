@@ -43,6 +43,8 @@ const settingsPersistTransform = createTransform<SettingsState, SettingsState>(
     googleDrive: { ...inbound.googleDrive, accessToken: null },
     security: { ...inbound.security, fallbackPin: null },
     savedSignatureSvg: inbound.savedSignatureSvg,
+    savedInkStampUri: inbound.savedInkStampUri ?? null,
+    savedEditPresets: inbound.savedEditPresets ?? [],
   }),
   (outbound) => outbound,
   { whitelist: ['settings'] },

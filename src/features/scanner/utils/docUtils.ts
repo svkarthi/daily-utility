@@ -146,8 +146,36 @@ function renderAnnotationHtml(ann: PageAnnotation): string {
   if (ann.type === 'whiteout') {
     return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:#ffffff;border-radius:2px;"></div>`;
   }
+  if (ann.type === 'heal') {
+    return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:#f8f7f4;border-radius:3px;"></div>`;
+  }
   if (ann.type === 'highlight') {
     return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};background:rgba(250,204,21,0.38);border-radius:2px;"></div>`;
+  }
+  if (ann.type === 'stamp') {
+    return `<img src="${escapeHtml(ann.imageUri)}" style="position:absolute;left:${left};top:${top};width:${width};height:${height};object-fit:contain;pointer-events:none;opacity:${ann.opacity ?? 1};" />`;
+  }
+  if (ann.type === 'text') {
+    const bg = ann.bgColor ? `background:${escapeHtml(ann.bgColor)};` : '';
+    return `<div style="position:absolute;left:${left};top:${top};width:${width};height:${height};${bg}color:${escapeHtml(ann.color)};opacity:${ann.opacity ?? 1};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;border-radius:4px;text-align:center;">${escapeHtml(ann.text)}</div>`;
+  }
+  if (ann.type === 'shape') {
+    const shapeSvg =
+      ann.shape === 'ellipse'
+        ? `<ellipse cx="50" cy="50" rx="46" ry="46" stroke="${escapeHtml(ann.color)}" stroke-width="6" fill="none" />`
+        : ann.shape === 'line'
+          ? `<line x1="4" y1="96" x2="96" y2="4" stroke="${escapeHtml(ann.color)}" stroke-width="6" stroke-linecap="round" />`
+          : ann.shape === 'arrow'
+            ? `<line x1="6" y1="94" x2="94" y2="6" stroke="${escapeHtml(ann.color)}" stroke-width="6" stroke-linecap="round" /><path d="M 70 6 L 94 6 L 94 30" stroke="${escapeHtml(ann.color)}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none" />`
+            : `<rect x="4" y="4" width="92" height="92" stroke="${escapeHtml(ann.color)}" stroke-width="6" fill="none" />`;
+    return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;left:${left};top:${top};width:${width};height:${height};opacity:${ann.opacity ?? 1};pointer-events:none;">${shapeSvg}</svg>`;
+  }
+  if (ann.type === 'path') {
+    const d = ann.points
+      .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
+      .join(' ');
+    const sw = Math.max(4, ann.strokeWidth * 1000).toFixed(1);
+    return `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;opacity:${ann.opacity ?? 1};pointer-events:none;"><path d="${d}" stroke="${escapeHtml(ann.color)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>`;
   }
 
   const encodedSvg = encodeURIComponent(ann.svgMarkup);
@@ -205,12 +233,21 @@ export function buildPdfHtml(
 ): string {
   const layout: DocLayout = overrideLayout ?? doc.layout ?? 'standard';
   const pageSize = extra.pageSize ?? 'a4';
+  const exactPrint = extra.exactPrint ?? 'none';
   const showPageNumbers = Boolean(extra.showPageNumbers);
   const watermarkText = (extra.watermarkText ?? '').trim();
 
   const pageCssSize =
-    pageSize === 'letter' ? 'letter' : pageSize === 'fit' ? 'auto' : 'A4';
-  const pageCssMargin = pageSize === 'fit' ? '4mm' : '10mm';
+    exactPrint !== 'none'
+      ? pageSize === 'letter'
+        ? 'letter'
+        : 'A4'
+      : pageSize === 'letter'
+        ? 'letter'
+        : pageSize === 'fit'
+          ? 'auto'
+          : 'A4';
+  const pageCssMargin = exactPrint !== 'none' ? '10mm' : pageSize === 'fit' ? '4mm' : '10mm';
 
   const watermarkHtml = watermarkText
     ? `<div class="watermark-overlay"><span>${escapeHtml(watermarkText)}</span></div>`
@@ -221,9 +258,68 @@ export function buildPdfHtml(
       ? `<div class="page-number">Page ${sheetIndex + 1} of ${totalSheets}</div>`
       : '';
 
+  const renderCutMarkCell = (
+    page: ScannedPage,
+    dataUri: string,
+    burnedIn: boolean,
+    cellClass: string,
+    label?: string,
+  ) => {
+    const inner = renderAnnotatedPageBlock(page, dataUri, true, burnedIn);
+    return `<div class="cut-cell-wrap">
+      ${label ? `<div class="id-label">${label}</div>` : ''}
+      <div class="cut-cell ${cellClass}">
+        <span class="cm tl"></span><span class="cm tr"></span>
+        <span class="cm bl"></span><span class="cm br"></span>
+        ${inner}
+      </div>
+    </div>`;
+  };
+
   let sectionsHtml = '';
 
-  if (layout === 'idCard') {
+  if (exactPrint === 'idCardCr80') {
+    // CR80 exact physical size: 85.6 mm x 54.0 mm (242.6 x 153.1 pt) centered on A4/Letter
+    const sheets: string[] = [];
+    const totalSheets = Math.ceil(resolvedPages.length / 2);
+    for (let i = 0; i < resolvedPages.length; i += 2) {
+      const sheetIdx = Math.floor(i / 2);
+      const front = resolvedPages[i];
+      const back = resolvedPages[i + 1];
+      sheets.push(
+        `<section class="page exact-sheet">
+          ${renderCutMarkCell(front.page, front.dataUri, Boolean(front.burnedIn), 'cr80-cell', 'FRONT · 85.6 × 54.0 mm')}
+          ${back ? renderCutMarkCell(back.page, back.dataUri, Boolean(back.burnedIn), 'cr80-cell', 'BACK · 85.6 × 54.0 mm') : ''}
+          ${watermarkHtml}
+          ${buildFooter(sheetIdx, totalSheets)}
+        </section>`,
+      );
+    }
+    sectionsHtml = sheets.join('\n');
+  } else if (
+    exactPrint === 'passport4Eu' ||
+    exactPrint === 'passport8Eu' ||
+    exactPrint === 'passport4Us'
+  ) {
+    const isUs = exactPrint === 'passport4Us';
+    const count = exactPrint === 'passport8Eu' ? 8 : 4;
+    const cellClass = isUs ? 'passport-us-cell' : 'passport-eu-cell';
+    const gridClass = exactPrint === 'passport8Eu' ? 'passport-grid-8' : 'passport-grid-4';
+    const totalSheets = resolvedPages.length;
+    sectionsHtml = resolvedPages
+      .map(({ page, dataUri, burnedIn }, idx) => {
+        const cells = Array.from({ length: count })
+          .map(() => renderCutMarkCell(page, dataUri, Boolean(burnedIn), cellClass))
+          .join('');
+        return `<section class="page exact-sheet">
+          <div class="id-label">${isUs ? 'US PASSPORT · 2 × 2 in (50.8 × 50.8 mm)' : 'PASSPORT · 35 × 45 mm'}</div>
+          <div class="${gridClass}">${cells}</div>
+          ${watermarkHtml}
+          ${buildFooter(idx, totalSheets)}
+        </section>`;
+      })
+      .join('\n');
+  } else if (layout === 'idCard') {
     const sheets: string[] = [];
     const totalSheets = Math.ceil(resolvedPages.length / 2);
     for (let i = 0; i < resolvedPages.length; i += 2) {
@@ -316,6 +412,70 @@ export function buildPdfHtml(
       justify-content: center;
       overflow: hidden;
     }
+    .exact-sheet {
+      gap: 10mm;
+      padding: 8mm;
+    }
+    .cut-cell-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2.5mm;
+    }
+    .cut-cell {
+      position: relative;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cut-cell .card-slot {
+      width: 100%;
+      height: 100%;
+      border: none;
+      border-radius: 0;
+      padding: 0;
+    }
+    .cr80-cell {
+      width: 85.6mm;
+      height: 54.0mm;
+    }
+    .passport-eu-cell {
+      width: 35mm;
+      height: 45mm;
+    }
+    .passport-us-cell {
+      width: 50.8mm;
+      height: 50.8mm;
+    }
+    .passport-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(2, auto);
+      gap: 6mm;
+      justify-content: center;
+      align-content: center;
+    }
+    .passport-grid-8 {
+      display: grid;
+      grid-template-columns: repeat(2, auto);
+      gap: 5mm 8mm;
+      justify-content: center;
+      align-content: center;
+    }
+    .cm {
+      position: absolute;
+      width: 4mm;
+      height: 4mm;
+      border-color: rgba(100, 116, 139, 0.55);
+      border-style: solid;
+      border-width: 0;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .cm.tl { top: -1.5mm; left: -1.5mm; border-top-width: 0.4pt; border-left-width: 0.4pt; }
+    .cm.tr { top: -1.5mm; right: -1.5mm; border-top-width: 0.4pt; border-right-width: 0.4pt; }
+    .cm.bl { bottom: -1.5mm; left: -1.5mm; border-bottom-width: 0.4pt; border-left-width: 0.4pt; }
+    .cm.br { bottom: -1.5mm; right: -1.5mm; border-bottom-width: 0.4pt; border-right-width: 0.4pt; }
     .watermark-overlay {
       position: absolute;
       inset: 0;

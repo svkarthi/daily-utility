@@ -276,12 +276,9 @@ describe('ScanEditorScreen full toolbar', () => {
     await fireEvent.press(screen.getByText('Crop'));
     await fireEvent.press(screen.getByText('Apply Mock Crop'));
 
-    // 2. Rotate 90°
+    // 2. Rotate 90° (Edit text OCR button removed)
     await fireEvent.press(screen.getByText('Rotate'));
-
-    // 3. Edit text (OCR)
-    await fireEvent.press(screen.getByText('Edit text'));
-    expect(mockExtractOcr).toHaveBeenCalled();
+    expect(screen.queryByText('Edit text')).toBeNull();
 
     // 4. Filters -> select B&W -> Apply to all
     await fireEvent.press(screen.getByText('Filters'));
@@ -305,8 +302,7 @@ describe('ScanEditorScreen full toolbar', () => {
     await fireEvent.press(screen.getByText('Paste'));
     await fireEvent.press(screen.getByText('Duplicate'));
 
-    // 9. Confirm reviewed text & Save updated document
-    await fireEvent.press(screen.getByText('Confirm reviewed text'));
+    // 9. Save updated document
     await fireEvent.press(screen.getByText('Save'));
     expect(mockPopTo).toHaveBeenCalledWith('ScannerList');
   });

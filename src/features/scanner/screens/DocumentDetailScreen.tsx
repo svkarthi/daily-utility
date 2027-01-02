@@ -161,36 +161,6 @@ export default function DocumentDetailScreen() {
     }
   };
 
-  const handleRunOcr = async () => {
-    setOcrBusy(true);
-    try {
-      const text = await extractTextFromPages(doc.pages);
-      if (store.getState().documents.items.find((item) => item.id === doc.id) !== doc) {
-        showToast('Document changed. Run OCR again to refresh the text.', 'info');
-        return;
-      }
-      if (!text) {
-        const hadOld = Boolean(doc.ocrText?.trim());
-        if (hadOld) {
-          dispatch(setDocumentOcrText({ id: doc.id, ocrText: '' }));
-        }
-        showToast(
-          hadOld
-            ? 'No readable text detected — cleared previous extracted text'
-            : 'No readable text detected on these pages',
-          'info',
-        );
-      } else {
-        dispatch(setDocumentOcrText({ id: doc.id, ocrText: text }));
-        showToast('Text extracted & indexed for search', 'success');
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'OCR failed', 'error');
-    } finally {
-      setOcrBusy(false);
-    }
-  };
-
   const handleCopyOcrText = async () => {
     if (!safeOcrText) return;
     await Clipboard.setStringAsync(safeOcrText);
@@ -344,13 +314,6 @@ export default function DocumentDetailScreen() {
 
         <ActionStrip
           items={[
-            {
-              id: 'ocr',
-              label: ocrBusy ? 'Reading...' : 'Extract',
-              icon: 'text-recognition',
-              disabled: ocrBusy,
-              onPress: () => void handleRunOcr(),
-            },
             {
               id: 'duplicate',
               label: 'Duplicate',

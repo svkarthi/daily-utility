@@ -111,35 +111,6 @@ export default function SaveSnapScreen() {
     }
   }, [existing, initialSource, route.params?.uri, route.params?.uris, handlePick]);
 
-  const handleRunOcr = async () => {
-    const primaryUri = imageUris[0];
-    if (!primaryUri) return;
-    const sid = (ocrSessionRef.current += 1);
-    setOcrBusy(true);
-    setOcrStatus('Reading screenshot text...');
-    try {
-      const text = await extractTextFromSnap(primaryUri, (_p, st) => {
-        if (ocrSessionRef.current === sid) setOcrStatus(st);
-      });
-      if (ocrSessionRef.current !== sid) return;
-      if (!text) {
-        setOcrText('');
-        showToast('No readable text detected in this image', 'info');
-      } else {
-        setOcrText(text);
-        showToast('Extracted text offline (OCR)', 'success');
-      }
-    } catch (err) {
-      if (ocrSessionRef.current !== sid) return;
-      showToast(err instanceof Error ? err.message : 'OCR failed', 'error');
-    } finally {
-      if (ocrSessionRef.current === sid) {
-        setOcrBusy(false);
-        setOcrStatus('');
-      }
-    }
-  };
-
   const handleSave = async () => {
     if (imageUris.length === 0) {
       showToast('Pick at least one screenshot or photo first', 'error');
@@ -365,26 +336,6 @@ export default function SaveSnapScreen() {
                   </View>
                   <AppText size={11} semibold color={colors.text} numberOfLines={1}>
                     Camera
-                  </AppText>
-                </Pressable>
-              ) : null}
-
-              {imageUris.length === 1 ? (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={ocrBusy}
-                  onPress={() => void handleRunOcr()}
-                  style={({ pressed }) => [styles.dockItem, pressed && styles.pressed]}
-                >
-                  <View style={[styles.dockIconWrap, { backgroundColor: colors.surface }]}>
-                    <MaterialCommunityIcons
-                      name="text-recognition"
-                      size={20}
-                      color={ocrText ? colors.success : colors.primaryDark}
-                    />
-                  </View>
-                  <AppText size={11} semibold color={colors.text} numberOfLines={1}>
-                    {ocrBusy ? ocrStatus || 'Reading…' : 'Extract'}
                   </AppText>
                 </Pressable>
               ) : null}

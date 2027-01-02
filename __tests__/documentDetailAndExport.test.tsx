@@ -164,6 +164,7 @@ describe('DocumentDetailScreen actions', () => {
         title: 'Electricity Bill',
         category: 'bills',
         layout: 'idCard',
+        ocrText: 'Amount due: $42',
         pages: [
           {
             id: 'p1',
@@ -200,14 +201,14 @@ describe('DocumentDetailScreen actions', () => {
     expect(mockReplace).toHaveBeenCalledWith('DocumentDetail', { documentId: expect.any(String) });
 
     // 3. Copy page
-    await fireEvent.press(screen.getByText('Copy'));
+    await fireEvent.press(screen.getByLabelText('Copy page 1'));
     expect(store.getState().documents.copiedPage?.uri).toBe('file:///scanned-docs/p1.jpg');
 
     // 4. Quick Share JPG & Gallery Save (success + failure)
-    await fireEvent.press(screen.getByText('Share'));
+    await fireEvent.press(screen.getByLabelText('Share page 1 as JPG'));
     expect(mockExportPageImage).toHaveBeenCalled();
     mockExportPageImage.mockRejectedValueOnce(new Error('Share failed'));
-    await fireEvent.press(screen.getByText('Share'));
+    await fireEvent.press(screen.getByLabelText('Share page 1 as JPG'));
     expect(mockToast).toHaveBeenCalledWith('Share failed', 'error');
 
     await fireEvent.press(screen.getByText('Gallery'));
@@ -216,20 +217,13 @@ describe('DocumentDetailScreen actions', () => {
     await fireEvent.press(screen.getByText('Gallery'));
     expect(mockToast).toHaveBeenCalledWith('Gallery denied', 'error');
 
-    // 5. Extract OCR -> Copy OCR -> Share OCR -> Empty OCR clears old text
-    mockExtractOcr.mockResolvedValueOnce('Amount due: $42');
-    await fireEvent.press(screen.getByText('Extract'));
-    expect(store.getState().documents.items[0].ocrText).toBe('Amount due: $42');
-
+    // 5. Copy & Share existing OCR text (Extract button removed)
+    expect(screen.queryByText('Extract')).toBeNull();
     await fireEvent.press(screen.getByLabelText('Copy extracted text'));
     expect(mockClipboard).toHaveBeenCalledWith('Amount due: $42');
 
     await fireEvent.press(screen.getByLabelText('Share extracted text'));
     expect(shareSpy).toHaveBeenCalledWith({ title: 'Power Bill Jan', message: 'Amount due: $42' });
-
-    mockExtractOcr.mockResolvedValueOnce('');
-    await fireEvent.press(screen.getByLabelText('Extract'));
-    expect(store.getState().documents.items[0].ocrText).toBeUndefined();
 
     // 6. Export PDF via ExportPdfSheet + Favorite + Edit
     await fireEvent.press(screen.getByLabelText('Add favorite'));

@@ -1,7 +1,7 @@
 import { File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { PDFDocument } from '@cantoo/pdf-lib';
+import { PDFDocument, rgb } from '@cantoo/pdf-lib';
 import { Platform } from 'react-native';
 
 import {
@@ -74,32 +74,14 @@ export async function exportDocumentAsPdf(
     pageSize: options.pageSize,
     showPageNumbers: options.showPageNumbers,
     watermarkText: options.watermarkText,
+    exactPrint: options.exactPrint,
   });
 
   const password = (options.password ?? '').trim();
 
   if (Platform.OS === 'web') {
     if (password) {
-      const pdfDoc = await PDFDocument.create();
-      const A4_W = 595.28;
-      const A4_H = 841.89;
-      const MARGIN = 28;
-
-      for (const item of resolvedPages) {
-        const bytes = dataUrlToBytes(item.dataUri);
-        const isPng = item.dataUri.startsWith('data:image/png');
-        const img = isPng ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
-        const page = pdfDoc.addPage([A4_W, A4_H]);
-        const scale = Math.min((A4_W - MARGIN * 2) / img.width, (A4_H - MARGIN * 2) / img.height);
-        const drawW = img.width * scale;
-        const drawH = img.height * scale;
-        page.drawImage(img, {
-          x: (A4_W - drawW) / 2,
-          y: (A4_H - drawH) / 2,
-          width: drawW,
-          height: drawH,
-        });
-      }
+      const pdfDoc = await buildWebPdfDocument(resolvedPages, options);
 
       pdfDoc.encrypt({
         userPassword: password,
@@ -209,25 +191,7 @@ export async function generatePdfBytes(
   );
 
   if (Platform.OS === 'web') {
-    const pdfDoc = await PDFDocument.create();
-    const A4_W = 595.28;
-    const A4_H = 841.89;
-    const MARGIN = 28;
-    for (const item of resolvedPages) {
-      const imgBytes = dataUrlToBytes(item.dataUri);
-      const isPng = item.dataUri.startsWith('data:image/png');
-      const img = isPng ? await pdfDoc.embedPng(imgBytes) : await pdfDoc.embedJpg(imgBytes);
-      const page = pdfDoc.addPage([A4_W, A4_H]);
-      const scale = Math.min((A4_W - MARGIN * 2) / img.width, (A4_H - MARGIN * 2) / img.height);
-      const drawW = img.width * scale;
-      const drawH = img.height * scale;
-      page.drawImage(img, {
-        x: (A4_W - drawW) / 2,
-        y: (A4_H - drawH) / 2,
-        width: drawW,
-        height: drawH,
-      });
-    }
+    const pdfDoc = await buildWebPdfDocument(resolvedPages, options);
     if (password) {
       pdfDoc.encrypt({
         userPassword: password,
@@ -242,6 +206,7 @@ export async function generatePdfBytes(
     pageSize: options.pageSize,
     showPageNumbers: options.showPageNumbers,
     watermarkText: options.watermarkText,
+    exactPrint: options.exactPrint,
   });
 
   const { uri: tempPdfUri } = await Print.printToFileAsync({ html });
@@ -260,6 +225,142 @@ export async function generatePdfBytes(
   }
 
   return { filename, bytes: rawBytes };
+}
+
+const MM_TO_PT = 72 / 25.4;
+
+function drawCornerCutMarks(
+  page: ReturnType<PDFDocument['addPage']>,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  const len = 8;
+  const gap = 2;
+  const color = rgb(0.45, 0.5, 0.58);
+  const opts = { thickness: 0.5, color };
+  // Bottom-left
+  page.drawLine({ start: { x: x - gap, y: y - gap }, end: { x: x + len, y: y - gap }, ...opts });
+  page.drawLine({ start: { x: x - gap, y: y - gap }, end: { x: x - gap, y: y + len }, ...opts });
+  // Bottom-right
+  page.drawLine({ start: { x: x + w + gap, y: y - gap }, end: { x: x + w - len, y: y - gap }, ...opts });
+  page.drawLine({ start: { x: x + w + gap, y: y - gap }, end: { x: x + w + gap, y: y + len }, ...opts });
+  // Top-left
+  page.drawLine({ start: { x: x - gap, y: y + h + gap }, end: { x: x + len, y: y + h + gap }, ...opts });
+  page.drawLine({ start: { x: x - gap, y: y + h + gap }, end: { x: x - gap, y: y + h - len }, ...opts });
+  // Top-right
+  page.drawLine({ start: { x: x + w + gap, y: y + h + gap }, end: { x: x + w - len, y: y + h + gap }, ...opts });
+  page.drawLine({ start: { x: x + w + gap, y: y + h + gap }, end: { x: x + w + gap, y: y + h - len }, ...opts });
+}
+
+async function buildWebPdfDocument(
+  resolvedPages: { page: ScannedPage; dataUri: string; burnedIn: boolean }[],
+  options: PdfExportOptions,
+): Promise<PDFDocument> {
+  const pdfDoc = await PDFDocument.create();
+  const isLetter = options.pageSize === 'letter';
+  const PAGE_W = isLetter ? 612 : 595.28;
+  const PAGE_H = isLetter ? 792 : 841.89;
+  const MARGIN = 28;
+  const exactPrint = options.exactPrint ?? 'none';
+
+  const embedItem = async (dataUri: string) => {
+    const bytes = dataUrlToBytes(dataUri);
+    return dataUri.startsWith('data:image/png')
+      ? pdfDoc.embedPng(bytes)
+      : pdfDoc.embedJpg(bytes);
+  };
+
+  if (exactPrint === 'idCardCr80') {
+    const cardW = 85.6 * MM_TO_PT;
+    const cardH = 54.0 * MM_TO_PT;
+    const gapY = 12 * MM_TO_PT;
+    for (let i = 0; i < resolvedPages.length; i += 2) {
+      const page = pdfDoc.addPage([PAGE_W, PAGE_H]);
+      const front = await embedItem(resolvedPages[i].dataUri);
+      const back = resolvedPages[i + 1] ? await embedItem(resolvedPages[i + 1].dataUri) : null;
+      const totalH = back ? cardH * 2 + gapY : cardH;
+      const startY = (PAGE_H - totalH) / 2;
+      const cardX = (PAGE_W - cardW) / 2;
+
+      const drawSlot = (img: Awaited<ReturnType<typeof embedItem>>, slotY: number) => {
+        const s = Math.min(cardW / img.width, cardH / img.height);
+        const dw = img.width * s;
+        const dh = img.height * s;
+        page.drawImage(img, {
+          x: cardX + (cardW - dw) / 2,
+          y: slotY + (cardH - dh) / 2,
+          width: dw,
+          height: dh,
+        });
+        drawCornerCutMarks(page, cardX, slotY, cardW, cardH);
+      };
+
+      if (back) {
+        drawSlot(front, startY + cardH + gapY);
+        drawSlot(back, startY);
+      } else {
+        drawSlot(front, startY);
+      }
+    }
+    return pdfDoc;
+  }
+
+  if (
+    exactPrint === 'passport4Eu' ||
+    exactPrint === 'passport8Eu' ||
+    exactPrint === 'passport4Us'
+  ) {
+    const isUs = exactPrint === 'passport4Us';
+    const cellW = (isUs ? 50.8 : 35) * MM_TO_PT;
+    const cellH = (isUs ? 50.8 : 45) * MM_TO_PT;
+    const cols = 2;
+    const rows = exactPrint === 'passport8Eu' ? 4 : 2;
+    const gapX = 8 * MM_TO_PT;
+    const gapY = 6 * MM_TO_PT;
+    const gridW = cols * cellW + (cols - 1) * gapX;
+    const gridH = rows * cellH + (rows - 1) * gapY;
+    const startX = (PAGE_W - gridW) / 2;
+    const startY = (PAGE_H - gridH) / 2;
+
+    for (const item of resolvedPages) {
+      const img = await embedItem(item.dataUri);
+      const page = pdfDoc.addPage([PAGE_W, PAGE_H]);
+      const s = Math.min(cellW / img.width, cellH / img.height);
+      const dw = img.width * s;
+      const dh = img.height * s;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cx = startX + c * (cellW + gapX);
+          const cy = startY + r * (cellH + gapY);
+          page.drawImage(img, {
+            x: cx + (cellW - dw) / 2,
+            y: cy + (cellH - dh) / 2,
+            width: dw,
+            height: dh,
+          });
+          drawCornerCutMarks(page, cx, cy, cellW, cellH);
+        }
+      }
+    }
+    return pdfDoc;
+  }
+
+  for (const item of resolvedPages) {
+    const img = await embedItem(item.dataUri);
+    const page = pdfDoc.addPage([PAGE_W, PAGE_H]);
+    const scale = Math.min((PAGE_W - MARGIN * 2) / img.width, (PAGE_H - MARGIN * 2) / img.height);
+    const drawW = img.width * scale;
+    const drawH = img.height * scale;
+    page.drawImage(img, {
+      x: (PAGE_W - drawW) / 2,
+      y: (PAGE_H - drawH) / 2,
+      width: drawW,
+      height: drawH,
+    });
+  }
+  return pdfDoc;
 }
 
 function dataUrlToBytes(dataUrl: string): Uint8Array {
@@ -300,28 +401,7 @@ export async function saveScannedDocToPdfReader(
   );
 
   if (Platform.OS === 'web') {
-    const pdfDoc = await PDFDocument.create();
-    const A4_W = 595.28;
-    const A4_H = 841.89;
-    const MARGIN = 28;
-
-    for (const item of resolvedPages) {
-      const bytes = dataUrlToBytes(item.dataUri);
-      const isPng = item.dataUri.startsWith('data:image/png');
-      const img = isPng ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
-      const page = pdfDoc.addPage([A4_W, A4_H]);
-      const maxW = A4_W - MARGIN * 2;
-      const maxH = A4_H - MARGIN * 2;
-      const scale = Math.min(maxW / img.width, maxH / img.height);
-      const drawW = img.width * scale;
-      const drawH = img.height * scale;
-      page.drawImage(img, {
-        x: (A4_W - drawW) / 2,
-        y: (A4_H - drawH) / 2,
-        width: drawW,
-        height: drawH,
-      });
-    }
+    const pdfDoc = await buildWebPdfDocument(resolvedPages, options);
 
     const pdfBytes = await pdfDoc.save();
     return {
@@ -338,6 +418,7 @@ export async function saveScannedDocToPdfReader(
     pageSize: options.pageSize,
     showPageNumbers: options.showPageNumbers,
     watermarkText: options.watermarkText,
+    exactPrint: options.exactPrint,
   });
   const { uri: tempPdfUri } = await Print.printToFileAsync({ html });
   const persisted = await persistExternalPdfUri(tempPdfUri, filename);

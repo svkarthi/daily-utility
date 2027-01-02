@@ -20,8 +20,9 @@ import { useToast } from '@core/components/ToastProvider';
 import { AppButton, AppText, Chip, useBottomInset } from '@core/components/ui';
 import { deleteManagedFile } from '@core/storage/fileCleanup';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
-import { setSavedSignatureSvg } from '@core/store/settingsSlice';
+import { setSavedInkStampUri, setSavedSignatureSvg } from '@core/store/settingsSlice';
 import { radius, spacing, useTheme } from '@core/theme';
+import InkStampExtractorModal from '../../scanner/components/InkStampExtractorModal';
 import SignaturePadModal from '../../scanner/components/SignaturePadModal';
 import PdfJsCanvasViewer, {
   type PdfOutlineItem,
@@ -126,8 +127,10 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
   const [splitting, setSplitting] = useState(false);
 
   const [signPadOpen, setSignPadOpen] = useState(false);
+  const [inkStampOpen, setInkStampOpen] = useState(false);
   const [signingBusy, setSigningBusy] = useState(false);
   const savedSignatureSvg = useAppSelector((s) => s.settings.savedSignatureSvg);
+  const savedInkStampUri = useAppSelector((s) => s.settings.savedInkStampUri ?? null);
 
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordIncorrect, setPasswordIncorrect] = useState(false);
@@ -348,6 +351,27 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
     );
     setNoteText('');
     showToast(noteKind === 'highlight' ? 'Highlight saved' : 'Note saved', 'success');
+  };
+
+  const handleApplyInkStampToPdf = async (stampUri: string) => {
+    if (!pdf) return;
+    setInkStampOpen(false);
+    setSigningBusy(true);
+    try {
+      dispatch(setSavedInkStampUri(stampUri));
+      const created = await signOrStampExistingPdf(pdf, {
+        page1Based: currentPage,
+        signatureImageUri: stampUri,
+      });
+      const id = `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      dispatch(addPdfFile({ ...created, id, allowDuplicate: true }));
+      showToast(`Stamped Page ${currentPage} — saved new PDF`, 'success');
+      navigation.replace('PdfViewer', { pdfId: id });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not stamp PDF', 'error');
+    } finally {
+      setSigningBusy(false);
+    }
   };
 
   const handleApplySignatureToPdf = async (svgMarkup: string) => {
@@ -926,6 +950,24 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
             />
           ) : null}
           <AppButton
+            label={
+              savedInkStampUri
+                ? `Place Ink Stamp on Page ${currentPage}`
+                : 'Extract Real Ink Stamp'
+            }
+            icon="stamper"
+            variant="secondary"
+            disabled={signingBusy}
+            onPress={() => {
+              setToolsOpen(false);
+              if (savedInkStampUri) {
+                void handleApplyInkStampToPdf(savedInkStampUri);
+              } else {
+                setInkStampOpen(true);
+              }
+            }}
+          />
+          <AppButton
             label={`Copy Text From Page ${currentPage}`}
             icon="content-copy"
             variant="secondary"
@@ -1048,6 +1090,13 @@ function PdfViewer({ pdfId, uri, name }: PdfReaderStackParamList['PdfViewer']) {
         visible={signPadOpen}
         onClose={() => setSignPadOpen(false)}
         onSaveSignature={(svg) => void handleApplySignatureToPdf(svg)}
+      />
+
+      <InkStampExtractorModal
+        visible={inkStampOpen}
+        initialStampUri={savedInkStampUri}
+        onClose={() => setInkStampOpen(false)}
+        onSaveStamp={(uri) => void handleApplyInkStampToPdf(uri)}
       />
     </View>
   );

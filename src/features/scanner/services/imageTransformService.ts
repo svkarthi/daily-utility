@@ -1,7 +1,15 @@
 import * as ImageManipulator from 'expo-image-manipulator';
 import { Image, NativeModules, Platform } from 'react-native';
 
-import type { PageAnnotation, PageRotation, ScanFilter } from '../types';
+import type {
+  CanvasExpandAspect,
+  OcrTextBox,
+  PageAnnotation,
+  PageRotation,
+  RestoreOptions,
+  ScanFilter,
+  ToneRecipe,
+} from '../types';
 import {
   isConvexQuad,
   type NormalizedPoint,
@@ -63,6 +71,27 @@ type NativeImageTransformModule = {
     brightness: number,
     contrast: number,
   ) => Promise<string>;
+  deshadowImage?: (fileUri: string, strength: number) => Promise<string>;
+  extractInkStamp?: (fileUri: string, threshold: number) => Promise<string>;
+  splitSpreadImage?: (
+    fileUri: string,
+    orientation: string,
+    splitRatio: number,
+    deshadowGutter: boolean,
+  ) => Promise<{ firstUri: string; secondUri: string }>;
+  computeHistogram?: (
+    fileUri: string,
+  ) => Promise<{ bins: number[]; clipLowPct: number; clipHighPct: number }>;
+  applyToneRecipe?: (fileUri: string, recipeJson: string) => Promise<string>;
+  restoreDocumentImage?: (fileUri: string, optionsJson: string) => Promise<string>;
+  expandCanvasImage?: (
+    fileUri: string,
+    targetAspect: string,
+    offsetX: number,
+    offsetY: number,
+    scale: number,
+  ) => Promise<string>;
+  recognizeTextBlocks?: (fileUri: string) => Promise<OcrTextBox[]>;
   detectDocumentCorners?: (fileUri: string) => Promise<NativeDetectPayload>;
   renderEditedPage?: (
     fileUri: string,
@@ -87,6 +116,34 @@ export function isNativePerspectiveAvailable(): boolean {
 
 export function isNativeAdjustAvailable(): boolean {
   return Platform.OS === 'web' || Boolean(getNativeTransform()?.adjustImage);
+}
+
+export function isNativeDeshadowAvailable(): boolean {
+  return Platform.OS === 'web' || Boolean(getNativeTransform()?.deshadowImage);
+}
+
+export function isNativeExtractInkStampAvailable(): boolean {
+  return Platform.OS === 'web' || Boolean(getNativeTransform()?.extractInkStamp);
+}
+
+export function isNativeSplitSpreadAvailable(): boolean {
+  return true;
+}
+
+export function isNativeToneLabAvailable(): boolean {
+  return Platform.OS === 'web' || Boolean(getNativeTransform()?.applyToneRecipe);
+}
+
+export function isNativeRestoreAvailable(): boolean {
+  return Platform.OS === 'web' || Boolean(getNativeTransform()?.restoreDocumentImage);
+}
+
+export function isNativeCanvasExpandAvailable(): boolean {
+  return Platform.OS === 'web' || Boolean(getNativeTransform()?.expandCanvasImage);
+}
+
+export function isNativeOcrBoxesAvailable(): boolean {
+  return Platform.OS === 'web' || Boolean(getNativeTransform()?.recognizeTextBlocks);
 }
 
 export function isNativePageRenderAvailable(): boolean {
@@ -254,6 +311,713 @@ export async function applyImageAdjustments(
     status: 'unavailable',
     message: 'Offline brightness & contrast adjustment requires the native Android app build.',
   };
+}
+
+function boxBlurRgba(data: Uint8ClampedArray, w: number, h: number, radius: number): Uint8ClampedArray {
+  const tmp = new Uint8ClampedArray(data.length);
+  const out = new Uint8ClampedArray(data.length);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let cnt = 0;
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(w - 1, x + radius);
+      for (let kx = x0; kx <= x1; kx++) {
+        const idx = (y * w + kx) * 4;
+        r += data[idx];
+        g += data[idx + 1];
+        b += data[idx + 2];
+        cnt++;
+      }
+      const o = (y * w + x) * 4;
+      tmp[o] = Math.round(r / cnt);
+      tmp[o + 1] = Math.round(g / cnt);
+      tmp[o + 2] = Math.round(b / cnt);
+      tmp[o + 3] = 255;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - radius);
+    const y1 = Math.min(h - 1, y + radius);
+    for (let x = 0; x < w; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let cnt = 0;
+      for (let ky = y0; ky <= y1; ky++) {
+        const idx = (ky * w + x) * 4;
+        r += tmp[idx];
+        g += tmp[idx + 1];
+        b += tmp[idx + 2];
+        cnt++;
+      }
+      const o = (y * w + x) * 4;
+      out[o] = Math.round(r / cnt);
+      out[o + 1] = Math.round(g / cnt);
+      out[o + 2] = Math.round(b / cnt);
+      out[o + 3] = 255;
+    }
+  }
+  return out;
+}
+
+function dilate3x3Rgba(data: Uint8ClampedArray, w: number, h: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(data.length);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - 1);
+    const y1 = Math.min(h - 1, y + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - 1);
+      const x1 = Math.min(w - 1, x + 1);
+      let mr = 0;
+      let mg = 0;
+      let mb = 0;
+      for (let ky = y0; ky <= y1; ky++) {
+        for (let kx = x0; kx <= x1; kx++) {
+          const idx = (ky * w + kx) * 4;
+          if (data[idx] > mr) mr = data[idx];
+          if (data[idx + 1] > mg) mg = data[idx + 1];
+          if (data[idx + 2] > mb) mb = data[idx + 2];
+        }
+      }
+      const o = (y * w + x) * 4;
+      out[o] = mr;
+      out[o + 1] = mg;
+      out[o + 2] = mb;
+      out[o + 3] = 255;
+    }
+  }
+  return out;
+}
+
+async function applyWebCanvasDeshadow(uri: string, strength: number): Promise<string> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    throw new Error('Browser canvas unavailable.');
+  }
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = Math.max(1, img.naturalWidth);
+        const h = Math.max(1, img.naturalHeight);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Could not initialize canvas context.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const origData = ctx.getImageData(0, 0, w, h);
+
+        // Downscale to ~1/16 to estimate illumination map B(x,y)
+        const sw = Math.max(24, Math.min(160, Math.round(w / 16)));
+        const sh = Math.max(24, Math.min(160, Math.round(h / 16)));
+        const smallCanvas = document.createElement('canvas');
+        smallCanvas.width = sw;
+        smallCanvas.height = sh;
+        const sCtx = smallCanvas.getContext('2d');
+        if (!sCtx) {
+          reject(new Error('Could not initialize illumination canvas.'));
+          return;
+        }
+        sCtx.drawImage(img, 0, 0, sw, sh);
+        const sImg = sCtx.getImageData(0, 0, sw, sh);
+        let px = dilate3x3Rgba(sImg.data, sw, sh);
+        px = boxBlurRgba(px, sw, sh, 3);
+        px = boxBlurRgba(px, sw, sh, 3);
+        sImg.data.set(px);
+        sCtx.putImageData(sImg, 0, 0);
+
+        // Upscale smoothly with bilinear filtering
+        const bgCanvas = document.createElement('canvas');
+        bgCanvas.width = w;
+        bgCanvas.height = h;
+        const bCtx = bgCanvas.getContext('2d');
+        if (!bCtx) {
+          reject(new Error('Could not initialize background canvas.'));
+          return;
+        }
+        bCtx.imageSmoothingEnabled = true;
+        bCtx.drawImage(smallCanvas, 0, 0, w, h);
+        const bgData = bCtx.getImageData(0, 0, w, h).data;
+
+        const d = origData.data;
+        const s = clamp01(strength);
+        const invS = 1 - s;
+        for (let i = 0; i < d.length; i += 4) {
+          const br = Math.max(1, bgData[i]);
+          const bg = Math.max(1, bgData[i + 1]);
+          const bb = Math.max(1, bgData[i + 2]);
+          const nr = Math.min(255, Math.round((d[i] * 255) / br));
+          const ng = Math.min(255, Math.round((d[i + 1] * 255) / bg));
+          const nb = Math.min(255, Math.round((d[i + 2] * 255) / bb));
+          d[i] = Math.max(0, Math.min(255, Math.round(d[i] * invS + nr * s)));
+          d[i + 1] = Math.max(0, Math.min(255, Math.round(d[i + 1] * invS + ng * s)));
+          d[i + 2] = Math.max(0, Math.min(255, Math.round(d[i + 2] * invS + nb * s)));
+        }
+        ctx.putImageData(origData, 0, 0);
+        resolve(canvas.toDataURL('image/jpeg', 0.96));
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('Failed to remove shadows.'));
+      }
+    };
+    img.onerror = () => reject(new Error('Could not load image for shadow removal.'));
+    img.src = uri;
+  });
+}
+
+/**
+ * 100% offline Shadow & Uneven Lighting Removal ("De-Shadow" / Flat Paper).
+ * `strength` is 0..1 (0 = unchanged, 1 = full illumination flattening).
+ */
+export async function deshadowImage(
+  uri: string,
+  strength: number,
+): Promise<AdjustImageResult> {
+  const safeStrength = clamp01(strength);
+  if (safeStrength < 0.01) {
+    return { status: 'unchanged', uri };
+  }
+
+  const native = getNativeTransform();
+  if (native?.deshadowImage) {
+    const outUri = await native.deshadowImage(uri, safeStrength);
+    return { status: 'applied', uri: outUri };
+  }
+
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    const outUri = await applyWebCanvasDeshadow(uri, safeStrength);
+    return { status: 'applied', uri: outUri };
+  }
+
+  return {
+    status: 'unavailable',
+    message: 'Offline De-Shadow requires the native Android app build.',
+  };
+}
+
+async function extractWebCanvasInkStamp(uri: string, threshold: number): Promise<string> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    throw new Error('Browser canvas unavailable.');
+  }
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const maxSide = 1200;
+        const scale = Math.min(1, maxSide / Math.max(1, img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Could not initialize canvas context.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+
+        const t = Math.max(0.4, Math.min(0.95, threshold));
+        const softStart = Math.max(0.15, t - 0.14);
+        let minX = w;
+        let minY = h;
+        let maxX = -1;
+        let maxY = -1;
+
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const idx = (y * w + x) * 4;
+            const r = d[idx];
+            const g = d[idx + 1];
+            const b = d[idx + 2];
+            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            const maxC = Math.max(r, g, b);
+            const minC = Math.min(r, g, b);
+            const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
+
+            let alpha = 255;
+            if (lum >= t && sat < 0.22) {
+              alpha = 0;
+            } else if (lum > softStart && sat < 0.3) {
+              alpha = Math.max(0, Math.min(255, Math.round(((t - lum) / (t - softStart)) * 255)));
+            }
+            d[idx + 3] = alpha;
+            if (alpha > 12) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+
+        if (maxX >= minX && maxY >= minY) {
+          const pad = 4;
+          const cx = Math.max(0, minX - pad);
+          const cy = Math.max(0, minY - pad);
+          const cw = Math.max(1, Math.min(w - cx, maxX - minX + 1 + pad * 2));
+          const ch = Math.max(1, Math.min(h - cy, maxY - minY + 1 + pad * 2));
+          const cropCanvas = document.createElement('canvas');
+          cropCanvas.width = cw;
+          cropCanvas.height = ch;
+          const cCtx = cropCanvas.getContext('2d');
+          if (cCtx) {
+            cCtx.drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+            resolve(cropCanvas.toDataURL('image/png'));
+            return;
+          }
+        }
+        resolve(canvas.toDataURL('image/png'));
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('Failed to extract ink stamp.'));
+      }
+    };
+    img.onerror = () => reject(new Error('Could not load photo for ink extraction.'));
+    img.src = uri;
+  });
+}
+
+/**
+ * 100% offline Real Ink Signature & Rubber Stamp Extractor.
+ * Converts white paper background to transparent PNG and auto-crops padding.
+ */
+export async function extractInkStamp(
+  uri: string,
+  threshold: number = 0.78,
+): Promise<string> {
+  const safeThreshold = Math.max(0.4, Math.min(0.95, threshold));
+  const native = getNativeTransform();
+  if (native?.extractInkStamp) {
+    return await native.extractInkStamp(uri, safeThreshold);
+  }
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    return await extractWebCanvasInkStamp(uri, safeThreshold);
+  }
+  throw new Error('Offline ink signature extraction requires the native Android app build.');
+}
+
+export type SplitSpreadOptions = {
+  orientation: 'vertical' | 'horizontal';
+  splitRatio: number;
+  deshadowGutter?: boolean;
+};
+
+/**
+ * 100% offline Book Spread Auto-Split (2-in-1 -> 2 Clean Pages).
+ */
+export async function splitSpreadImage(
+  uri: string,
+  options: SplitSpreadOptions,
+): Promise<{ firstUri: string; secondUri: string }> {
+  const ratio = Math.max(0.2, Math.min(0.8, options.splitRatio));
+  const deshadowGutter = options.deshadowGutter ?? true;
+
+  const native = getNativeTransform();
+  if (native?.splitSpreadImage) {
+    return await native.splitSpreadImage(uri, options.orientation, ratio, deshadowGutter);
+  }
+
+  if (Platform.OS === 'web' && typeof document !== 'undefined' && typeof window !== 'undefined') {
+    const splitOnCanvas = (): Promise<{ firstUri: string; secondUri: string }> =>
+      new Promise((resolve, reject) => {
+        const img = new window.Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          try {
+            const w = Math.max(2, img.naturalWidth);
+            const h = Math.max(2, img.naturalHeight);
+            const isH = options.orientation === 'horizontal';
+            const sx = isH ? w : Math.max(1, Math.round(w * ratio));
+            const sy = isH ? Math.max(1, Math.round(h * ratio)) : h;
+
+            const c1 = document.createElement('canvas');
+            c1.width = isH ? w : sx;
+            c1.height = isH ? sy : h;
+            c1.getContext('2d')?.drawImage(img, 0, 0, c1.width, c1.height, 0, 0, c1.width, c1.height);
+
+            const c2 = document.createElement('canvas');
+            c2.width = isH ? w : Math.max(1, w - sx);
+            c2.height = isH ? Math.max(1, h - sy) : h;
+            c2
+              .getContext('2d')
+              ?.drawImage(
+                img,
+                isH ? 0 : sx,
+                isH ? sy : 0,
+                c2.width,
+                c2.height,
+                0,
+                0,
+                c2.width,
+                c2.height,
+              );
+
+            resolve({
+              firstUri: c1.toDataURL('image/jpeg', 0.96),
+              secondUri: c2.toDataURL('image/jpeg', 0.96),
+            });
+          } catch (err) {
+            reject(err instanceof Error ? err : new Error('Failed to split spread.'));
+          }
+        };
+        img.onerror = () => reject(new Error('Could not load image to split spread.'));
+        img.src = uri;
+      });
+
+    const halves = await splitOnCanvas();
+    if (!deshadowGutter) return halves;
+    const [d1, d2] = await Promise.all([
+      deshadowImage(halves.firstUri, 0.65),
+      deshadowImage(halves.secondUri, 0.65),
+    ]);
+    return {
+      firstUri: d1.status === 'applied' ? d1.uri : halves.firstUri,
+      secondUri: d2.status === 'applied' ? d2.uri : halves.secondUri,
+    };
+  }
+
+  // Fallback via ImageManipulator crop
+  const { width, height } = await getImageSize(uri);
+  const isH = options.orientation === 'horizontal';
+  const splitX = Math.max(32, Math.min(width - 32, Math.round(width * ratio)));
+  const splitY = Math.max(32, Math.min(height - 32, Math.round(height * ratio)));
+
+  const firstCrop = isH
+    ? { originX: 0, originY: 0, width, height: splitY }
+    : { originX: 0, originY: 0, width: splitX, height };
+  const secondCrop = isH
+    ? { originX: 0, originY: splitY, width, height: height - splitY }
+    : { originX: splitX, originY: 0, width: width - splitX, height };
+
+  const [r1, r2] = await Promise.all([
+    ImageManipulator.manipulateAsync(uri, [{ crop: firstCrop }], {
+      compress: 0.96,
+      format: ImageManipulator.SaveFormat.JPEG,
+    }),
+    ImageManipulator.manipulateAsync(uri, [{ crop: secondCrop }], {
+      compress: 0.96,
+      format: ImageManipulator.SaveFormat.JPEG,
+    }),
+  ]);
+  return { firstUri: r1.uri, secondUri: r2.uri };
+}
+
+export type HistogramResult = {
+  bins: number[];
+  clipLowPct: number;
+  clipHighPct: number;
+};
+
+/**
+ * Computes a 64-bin luminance histogram + shadow/highlight clipping warnings offline.
+ */
+export async function computeHistogram(uri: string): Promise<HistogramResult | null> {
+  const native = getNativeTransform();
+  if (native?.computeHistogram) {
+    return await native.computeHistogram(uri);
+  }
+  if (Platform.OS === 'web' && typeof document !== 'undefined' && typeof window !== 'undefined') {
+    return new Promise((resolve) => {
+      const img = new window.Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const maxSide = 320;
+          const s = Math.min(1, maxSide / Math.max(1, img.naturalWidth, img.naturalHeight));
+          const w = Math.max(1, Math.round(img.naturalWidth * s));
+          const h = Math.max(1, Math.round(img.naturalHeight * s));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          const d = ctx.getImageData(0, 0, w, h).data;
+          const counts = new Array<number>(64).fill(0);
+          let clipLow = 0;
+          let clipHigh = 0;
+          const total = Math.max(1, w * h);
+          for (let i = 0; i < d.length; i += 4) {
+            const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+            counts[Math.min(63, Math.max(0, Math.floor(lum / 4)))]++;
+            if (lum <= 4) clipLow++;
+            if (lum >= 251) clipHigh++;
+          }
+          const maxBin = Math.max(1, ...counts);
+          resolve({
+            bins: counts.map((v) => v / maxBin),
+            clipLowPct: (clipLow / total) * 100,
+            clipHighPct: (clipHigh / total) * 100,
+          });
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = uri;
+    });
+  }
+  return null;
+}
+
+async function applyWebToneRecipe(uri: string, recipe: ToneRecipe): Promise<string> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    throw new Error('Browser canvas unavailable.');
+  }
+  let working = uri;
+  if (recipe.deshadow >= 0.01) {
+    working = await applyWebCanvasDeshadow(working, recipe.deshadow);
+  }
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = Math.max(1, img.naturalWidth);
+        const h = Math.max(1, img.naturalHeight);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Could not initialize canvas context.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+
+        const blackPt = Math.max(0, Math.min(100, recipe.blackPoint));
+        const whitePt = Math.max(blackPt + 16, Math.min(255, recipe.whitePoint));
+        const gamma = Math.max(0.4, Math.min(2.5, recipe.gamma));
+        const span = Math.max(1, whitePt - blackPt);
+        const invGamma = 1 / gamma;
+        const lut = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) {
+          let t = Math.max(0, Math.min(1, (i - blackPt) / span));
+          t = Math.pow(t, invGamma);
+          if (recipe.curvePreset === 'sCurve') {
+            t = t * t * (3 - 2 * t);
+          } else if (recipe.curvePreset === 'liftShadows') {
+            t = Math.pow(t, 0.78);
+          } else if (recipe.curvePreset === 'crispInk') {
+            t = t < 0.35 ? t * 0.72 : t > 0.72 ? Math.min(1, 0.72 + (t - 0.72) * 1.45) : t;
+          }
+          lut[i] = Math.max(0, Math.min(255, Math.round(t * 255)));
+        }
+
+        let wbR = 1;
+        let wbG = 1;
+        let wbB = 1;
+        if (recipe.autoWhiteBalance) {
+          let sR = 0;
+          let sG = 0;
+          let sB = 0;
+          let cnt = 0;
+          for (let i = 0; i < d.length; i += 16) {
+            sR += d[i];
+            sG += d[i + 1];
+            sB += d[i + 2];
+            cnt++;
+          }
+          const aR = Math.max(1, sR / Math.max(1, cnt));
+          const aG = Math.max(1, sG / Math.max(1, cnt));
+          const aB = Math.max(1, sB / Math.max(1, cnt));
+          const gray = (aR + aG + aB) / 3;
+          wbR = Math.max(0.75, Math.min(1.35, gray / aR));
+          wbG = Math.max(0.75, Math.min(1.35, gray / aG));
+          wbB = Math.max(0.75, Math.min(1.35, gray / aB));
+        }
+
+        const rShift = recipe.temperature * 0.9;
+        const bShift = -recipe.temperature * 0.9;
+        const gShift = recipe.tint * 0.7;
+
+        for (let i = 0; i < d.length; i += 4) {
+          let r = lut[Math.max(0, Math.min(255, Math.round(d[i] * wbR + rShift)))];
+          let g = lut[Math.max(0, Math.min(255, Math.round(d[i + 1] * wbG + gShift)))];
+          let b = lut[Math.max(0, Math.min(255, Math.round(d[i + 2] * wbB + bShift)))];
+          if (Math.abs(recipe.saturation - 1) > 0.01) {
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = Math.max(0, Math.min(255, Math.round(lum + (r - lum) * recipe.saturation)));
+            g = Math.max(0, Math.min(255, Math.round(lum + (g - lum) * recipe.saturation)));
+            b = Math.max(0, Math.min(255, Math.round(lum + (b - lum) * recipe.saturation)));
+          }
+          d[i] = r;
+          d[i + 1] = g;
+          d[i + 2] = b;
+        }
+        ctx.putImageData(imgData, 0, 0);
+        resolve(canvas.toDataURL('image/jpeg', 0.96));
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('Failed to apply Tone Lab recipe.'));
+      }
+    };
+    img.onerror = () => reject(new Error('Could not load image for Tone Lab.'));
+    img.src = working;
+  });
+}
+
+/**
+ * 100% offline Tone Lab recipe applier (Levels, Curves, White Balance, Saturation, Sharpen, De-Shadow).
+ */
+export async function applyToneRecipe(
+  uri: string,
+  recipe: ToneRecipe,
+): Promise<AdjustImageResult> {
+  const native = getNativeTransform();
+  if (native?.applyToneRecipe) {
+    const outUri = await native.applyToneRecipe(uri, JSON.stringify(recipe));
+    return { status: 'applied', uri: outUri };
+  }
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    const outUri = await applyWebToneRecipe(uri, recipe);
+    return { status: 'applied', uri: outUri };
+  }
+  return {
+    status: 'unavailable',
+    message: 'Offline Tone Lab requires the native Android app build.',
+  };
+}
+
+/**
+ * 100% offline Scanner Restoration Suite (bleed-through removal, despeckle, preserve warm paper).
+ */
+export async function restoreDocumentImage(
+  uri: string,
+  options: RestoreOptions,
+): Promise<AdjustImageResult> {
+  const native = getNativeTransform();
+  if (native?.restoreDocumentImage) {
+    const outUri = await native.restoreDocumentImage(uri, JSON.stringify(options));
+    return { status: 'applied', uri: outUri };
+  }
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    const outUri = await applyWebCanvasDeshadow(uri, clamp01(options.strength));
+    return { status: 'applied', uri: outUri };
+  }
+  return {
+    status: 'unavailable',
+    message: 'Offline Document Restoration requires the native Android app build.',
+  };
+}
+
+/**
+ * 100% offline Canvas Expand / Paper Extension to A4, Letter, or Square.
+ */
+export async function expandCanvasImage(
+  uri: string,
+  targetAspect: CanvasExpandAspect,
+  offsetX: number = 0,
+  offsetY: number = 0,
+  scale: number = 0.88,
+): Promise<AdjustImageResult> {
+  const safeOx = Math.max(-0.45, Math.min(0.45, offsetX));
+  const safeOy = Math.max(-0.45, Math.min(0.45, offsetY));
+  const safeScale = Math.max(0.5, Math.min(1, scale));
+  const native = getNativeTransform();
+  if (native?.expandCanvasImage) {
+    const outUri = await native.expandCanvasImage(uri, targetAspect, safeOx, safeOy, safeScale);
+    return { status: 'applied', uri: outUri };
+  }
+  if (Platform.OS === 'web' && typeof document !== 'undefined' && typeof window !== 'undefined') {
+    const outUri = await new Promise<string>((resolve, reject) => {
+      const img = new window.Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const sw = Math.max(1, img.naturalWidth);
+          const sh = Math.max(1, img.naturalHeight);
+          const ratio = targetAspect === 'letter' ? 8.5 / 11 : targetAspect === 'square' ? 1 : 210 / 297;
+          let outW = Math.round(sw / safeScale);
+          let outH = Math.round(outW / ratio);
+          if (outH < Math.round(sh / safeScale)) {
+            outH = Math.round(sh / safeScale);
+            outW = Math.round(outH * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = outW;
+          canvas.height = outH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas context unavailable.'));
+            return;
+          }
+          ctx.fillStyle = '#F8F7F4';
+          ctx.fillRect(0, 0, outW, outH);
+          const drawScale = Math.min(outW / sw, outH / sh) * safeScale;
+          const dw = sw * drawScale;
+          const dh = sh * drawScale;
+          const left = (outW - dw) / 2 + safeOx * (outW - dw);
+          const top = (outH - dh) / 2 + safeOy * (outH - dh);
+          ctx.drawImage(img, left, top, dw, dh);
+          resolve(canvas.toDataURL('image/jpeg', 0.96));
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error('Failed to expand canvas.'));
+        }
+      };
+      img.onerror = () => reject(new Error('Could not load image for canvas expansion.'));
+      img.src = uri;
+    });
+    return { status: 'applied', uri: outUri };
+  }
+  return {
+    status: 'unavailable',
+    message: 'Offline Canvas Expand requires the native Android app build.',
+  };
+}
+
+/**
+ * On-device OCR returning normalized [0..1] text bounding boxes for Offline Auto-Redact.
+ */
+export async function recognizeTextBlocks(uri: string): Promise<OcrTextBox[]> {
+  const native = getNativeTransform();
+  if (native?.recognizeTextBlocks) {
+    return await native.recognizeTextBlocks(uri);
+  }
+  if (Platform.OS === 'web') {
+    try {
+      const Tesseract = await import('tesseract.js');
+      const worker = await Tesseract.createWorker('eng', 1);
+      try {
+        const res = await worker.recognize(uri);
+        const data = res.data as unknown as {
+          lines?: { text: string; bbox: { x0: number; y0: number; x1: number; y1: number } }[];
+        };
+        const img = await new Promise<{ w: number; h: number }>((resolve) => {
+          const el = new window.Image();
+          el.onload = () => resolve({ w: Math.max(1, el.naturalWidth), h: Math.max(1, el.naturalHeight) });
+          el.onerror = () => resolve({ w: 1000, h: 1400 });
+          el.src = uri;
+        });
+        return (data.lines ?? []).map((line) => ({
+          text: line.text.trim(),
+          x: clamp01(line.bbox.x0 / img.w),
+          y: clamp01(line.bbox.y0 / img.h),
+          width: clamp01((line.bbox.x1 - line.bbox.x0) / img.w),
+          height: clamp01((line.bbox.y1 - line.bbox.y0) / img.h),
+        }));
+      } finally {
+        await worker.terminate();
+      }
+    } catch {
+      return [];
+    }
+  }
+  throw new Error('Offline Auto-Redact requires the native Android app build.');
 }
 
 /**

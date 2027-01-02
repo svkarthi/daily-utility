@@ -2,27 +2,43 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Image,
   PanResponder,
   Pressable,
+  ScrollView,
   StyleSheet,
+  Text,
+  TextInput,
   View,
   type LayoutChangeEvent,
 } from 'react-native';
+import Svg, { Ellipse, Line, Path, Rect } from 'react-native-svg';
 
 import { BottomSheetModal } from '@core/components/BottomSheetModal';
 import { AppButton, AppText, Chip } from '@core/components/ui';
 import { radius, spacing, useTheme } from '@core/theme';
-import type { PageAnnotation, ScannedPage } from '../types';
+import type { PageAnnotation, ScannedPage, ShapeKind } from '../types';
 import { computeContainedRect } from '../utils/imageGeometry';
+import InkStampExtractorModal from './InkStampExtractorModal';
 import PagePreviewImage, { SignatureOverlay } from './PagePreviewImage';
 import SignaturePadModal from './SignaturePadModal';
 
-type MarkupTool = 'redact' | 'whiteout' | 'highlight' | 'signature';
-type BoxTool = 'redact' | 'whiteout' | 'highlight';
+type MarkupTool =
+  | 'select'
+  | 'redact'
+  | 'whiteout'
+  | 'heal'
+  | 'highlight'
+  | 'pen'
+  | 'shape'
+  | 'text'
+  | 'signature'
+  | 'stamp';
+type BoxTool = 'redact' | 'whiteout' | 'heal' | 'highlight' | 'shape';
 type StampSize = 'small' | 'medium' | 'large';
 
 function isBoxTool(t: MarkupTool): t is BoxTool {
-  return t === 'redact' || t === 'whiteout' || t === 'highlight';
+  return t === 'redact' || t === 'whiteout' || t === 'heal' || t === 'highlight' || t === 'shape';
 }
 
 const STAMP_SIZES: Record<StampSize, { width: number; height: number; label: string }> = {
@@ -30,6 +46,22 @@ const STAMP_SIZES: Record<StampSize, { width: number; height: number; label: str
   medium: { width: 0.34, height: 0.15, label: 'Medium' },
   large: { width: 0.46, height: 0.2, label: 'Large' },
 };
+
+const INK_COLORS = [
+  { label: 'Blue', hex: '#1D4ED8' },
+  { label: 'Black', hex: '#111827' },
+  { label: 'Red', hex: '#DC2626' },
+  { label: 'Green', hex: '#15803D' },
+];
+
+const QUICK_TEXT_STAMPS = [
+  { label: 'Date', value: () => new Date().toLocaleDateString() },
+  { label: '✓', value: () => '✓' },
+  { label: '✗', value: () => '✗' },
+  { label: 'APPROVED', value: () => 'APPROVED' },
+  { label: 'PAID', value: () => 'PAID' },
+];
+
 const MAX_MARKUP_ZOOM = 5;
 type TouchPoint = { locationX: number; locationY: number };
 
@@ -37,7 +69,9 @@ type PageMarkupModalProps = {
   visible: boolean;
   page: ScannedPage | undefined;
   savedSignatureSvg: string | null;
+  savedInkStampUri?: string | null;
   onSaveSignatureTemplate: (svgMarkup: string) => void;
+  onSaveInkStampUri?: (uri: string) => void;
   onApplyAnnotations: (annotations: PageAnnotation[]) => void;
   onClose: () => void;
 };
@@ -46,15 +80,24 @@ export default function PageMarkupModal({
   visible,
   page,
   savedSignatureSvg,
+  savedInkStampUri = null,
   onSaveSignatureTemplate,
+  onSaveInkStampUri,
   onApplyAnnotations,
   onClose,
 }: PageMarkupModalProps) {
   const { colors } = useTheme();
   const [tool, setTool] = useState<MarkupTool>('redact');
   const [stampSize, setStampSize] = useState<StampSize>('medium');
-  const [annotations, setAnnotations] = useState<PageAnnotation[]>([]);
+  const [inkColor, setInkColor] = useState('#1D4ED8');
+  const [shapeKind, setShapeKind] = useState<ShapeKind>('rect');
+  const [textDraft, setTextDraft] = useState('APPROVED');
+  const [annotations, setAnnotationsState] = useState<PageAnnotation[]>([]);
+  const [redoStack, setRedoStack] = useState<PageAnnotation[][]>([]);
+  const [undoStack, setUndoStack] = useState<PageAnnotation[][]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sigPadOpen, setSigPadOpen] = useState(false);
+  const [inkModalOpen, setInkModalOpen] = useState(false);
   const [zoomPercent, setZoomPercent] = useState(100);
 
   const [canvasSize, setCanvasSize] = useState({ width: 300, height: 360 });
@@ -65,12 +108,25 @@ export default function PageMarkupModal({
     width: number;
     height: number;
   } | null>(null);
-  const draftRef = useRef<{
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  } | null>(null);
+  const [draftPath, setDraftPath] = useState<[number, number][] | null>(null);
+  const draftRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const draftPathRef = useRef<[number, number][] | null>(null);
+
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+
+  const commitAnnotations = (updater: (prev: PageAnnotation[]) => PageAnnotation[]) => {
+    setAnnotationsState((prev) => {
+      const next = updater(prev);
+      if (next !== prev) {
+        setUndoStack((u) => [...u.slice(-24), prev]);
+        setRedoStack([]);
+      }
+      return next;
+    });
+  };
 
   const imgRect = useMemo(
     () =>
@@ -91,17 +147,34 @@ export default function PageMarkupModal({
   toolRef.current = tool;
   const sigRef = useRef(savedSignatureSvg);
   sigRef.current = savedSignatureSvg;
+  const inkStampRef = useRef(savedInkStampUri);
+  inkStampRef.current = savedInkStampUri;
   const sizeRef = useRef(stampSize);
   sizeRef.current = stampSize;
+  const colorRef = useRef(inkColor);
+  colorRef.current = inkColor;
+  const shapeRef = useRef(shapeKind);
+  shapeRef.current = shapeKind;
+  const textRef = useRef(textDraft);
+  textRef.current = textDraft;
   const canvasRef = useRef(canvasSize);
   canvasRef.current = canvasSize;
   const imgRectRef = useRef(imgRect);
   imgRectRef.current = imgRect;
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const tapPointRef = useRef<{ x: number; y: number } | null>(null);
+  const moveOriginRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origW: number;
+    origH: number;
+    mode: 'move' | 'resize';
+    snapshot: PageAnnotation[];
+  } | null>(null);
 
-  // Canvas zoom / pan state. The transform maps viewport touches back into
-  // page coordinates so redactions and signatures stay accurate while zoomed.
   const zoomScaleAnim = useRef(new Animated.Value(1)).current;
   const panAnim = useRef(new Animated.ValueXY()).current;
   const zoomRef = useRef({ scale: 1, x: 0, y: 0 });
@@ -113,7 +186,7 @@ export default function PageMarkupModal({
     midX: number;
     midY: number;
   } | null>(null);
-  const gestureModeRef = useRef<'idle' | 'draw' | 'pinch' | 'ignore'>('idle');
+  const gestureModeRef = useRef<'idle' | 'draw' | 'select' | 'pinch' | 'ignore'>('idle');
 
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
@@ -183,7 +256,9 @@ export default function PageMarkupModal({
     gestureModeRef.current = 'pinch';
     dragStartRef.current = null;
     draftRef.current = null;
+    draftPathRef.current = null;
     setDraftRect(null);
+    setDraftPath(null);
   };
 
   const updatePinch = (touches: ReadonlyArray<TouchPoint>) => {
@@ -219,17 +294,39 @@ export default function PageMarkupModal({
 
   useEffect(() => {
     if (!visible || !page) return;
-    setAnnotations(page.annotations ?? []);
+    setAnnotationsState(page.annotations ?? []);
+    setUndoStack([]);
+    setRedoStack([]);
+    setSelectedId(null);
     setNaturalSize(null);
     setDraftRect(null);
+    setDraftPath(null);
     draftRef.current = null;
+    draftPathRef.current = null;
     dragStartRef.current = null;
     tapPointRef.current = null;
+    moveOriginRef.current = null;
     pinchRef.current = null;
     gestureModeRef.current = 'idle';
     applyZoomValues(1, 0, 0);
     setZoomPercent(100);
   }, [visible, page]);
+
+  const hitTestAnnotation = (pt: { x: number; y: number }): PageAnnotation | null => {
+    const list = annotationsRef.current;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const ann = list[i];
+      if (
+        pt.x >= ann.x - 0.02 &&
+        pt.x <= ann.x + ann.width + 0.02 &&
+        pt.y >= ann.y - 0.02 &&
+        pt.y <= ann.y + ann.height + 0.02
+      ) {
+        return ann;
+      }
+    }
+    return null;
+  };
 
   const panResponder = useMemo(
     () =>
@@ -242,9 +339,42 @@ export default function PageMarkupModal({
             beginPinch(touches);
             return;
           }
-          gestureModeRef.current = 'draw';
           const point = toPagePoint(evt.nativeEvent.locationX, evt.nativeEvent.locationY);
           tapPointRef.current = point;
+
+          if (toolRef.current === 'select') {
+            gestureModeRef.current = 'select';
+            const hit = hitTestAnnotation(point);
+            if (!hit) {
+              setSelectedId(null);
+              moveOriginRef.current = null;
+              return;
+            }
+            setSelectedId(hit.id);
+            const nearBR =
+              Math.abs(point.x - (hit.x + hit.width)) < 0.05 &&
+              Math.abs(point.y - (hit.y + hit.height)) < 0.05;
+            moveOriginRef.current = {
+              id: hit.id,
+              startX: point.x,
+              startY: point.y,
+              origX: hit.x,
+              origY: hit.y,
+              origW: hit.width,
+              origH: hit.height,
+              mode: nearBR && hit.type !== 'path' ? 'resize' : 'move',
+              snapshot: annotationsRef.current,
+            };
+            return;
+          }
+
+          gestureModeRef.current = 'draw';
+          if (toolRef.current === 'pen') {
+            const pts: [number, number][] = [[point.x, point.y]];
+            draftPathRef.current = pts;
+            setDraftPath(pts);
+            return;
+          }
           if (isBoxTool(toolRef.current)) {
             dragStartRef.current = point;
             const draft = { x: point.x, y: point.y, width: 0.02, height: 0.02 };
@@ -269,10 +399,57 @@ export default function PageMarkupModal({
             if (gestureModeRef.current === 'pinch') gestureModeRef.current = 'ignore';
             return;
           }
-          if (gestureModeRef.current !== 'draw') return;
-          if (!isBoxTool(toolRef.current) || !dragStartRef.current) return;
-
           const cur = toPagePoint(evt.nativeEvent.locationX, evt.nativeEvent.locationY);
+
+          if (gestureModeRef.current === 'select' && moveOriginRef.current) {
+            const m = moveOriginRef.current;
+            const dx = cur.x - m.startX;
+            const dy = cur.y - m.startY;
+            setAnnotationsState((prev) =>
+              prev.map((ann) => {
+                if (ann.id !== m.id) return ann;
+                if (m.mode === 'resize') {
+                  return {
+                    ...ann,
+                    width: Math.max(0.05, Math.min(1 - ann.x, m.origW + dx)),
+                    height: Math.max(0.03, Math.min(1 - ann.y, m.origH + dy)),
+                  };
+                }
+                const nx = clamp01(Math.min(1 - ann.width, m.origX + dx));
+                const ny = clamp01(Math.min(1 - ann.height, m.origY + dy));
+                if (ann.type === 'path') {
+                  const sdx = nx - ann.x;
+                  const sdy = ny - ann.y;
+                  return {
+                    ...ann,
+                    x: nx,
+                    y: ny,
+                    points: ann.points.map(([px, py]): [number, number] => [
+                      clamp01(px + sdx),
+                      clamp01(py + sdy),
+                    ]),
+                  };
+                }
+                return { ...ann, x: nx, y: ny };
+              }),
+            );
+            return;
+          }
+
+          if (gestureModeRef.current !== 'draw') return;
+
+          if (toolRef.current === 'pen' && draftPathRef.current) {
+            const prevPts = draftPathRef.current;
+            const last = prevPts[prevPts.length - 1];
+            if (!last || Math.hypot(cur.x - last[0], cur.y - last[1]) >= 0.008) {
+              const nextPts: [number, number][] = [...prevPts, [cur.x, cur.y]];
+              draftPathRef.current = nextPts;
+              setDraftPath(nextPts);
+            }
+            return;
+          }
+
+          if (!isBoxTool(toolRef.current) || !dragStartRef.current) return;
           const start = dragStartRef.current;
           const draft = {
             x: Math.min(start.x, cur.x),
@@ -288,11 +465,91 @@ export default function PageMarkupModal({
           gestureModeRef.current = 'idle';
           pinchRef.current = null;
 
+          if (mode === 'select') {
+            if (moveOriginRef.current) {
+              const snap = moveOriginRef.current.snapshot;
+              moveOriginRef.current = null;
+              if (snap !== annotationsRef.current) {
+                setUndoStack((u) => [...u.slice(-24), snap]);
+                setRedoStack([]);
+              }
+            }
+            return;
+          }
+
           if (mode === 'pinch' || mode === 'ignore') {
             dragStartRef.current = null;
             draftRef.current = null;
+            draftPathRef.current = null;
             setDraftRect(null);
+            setDraftPath(null);
             setZoomPercent(Math.round(zoomRef.current.scale * 100));
+            return;
+          }
+
+          if (toolRef.current === 'pen' && draftPathRef.current) {
+            const pts = draftPathRef.current;
+            draftPathRef.current = null;
+            setDraftPath(null);
+            if (pts.length > 0) {
+              let minX = 1;
+              let minY = 1;
+              let maxX = 0;
+              let maxY = 0;
+              pts.forEach(([px, py]) => {
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+              });
+              commitAnnotations((prev) => [
+                ...prev,
+                {
+                  id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  type: 'path',
+                  x: minX,
+                  y: minY,
+                  width: Math.max(0.02, maxX - minX),
+                  height: Math.max(0.02, maxY - minY),
+                  points: pts,
+                  color: colorRef.current,
+                  strokeWidth: 0.007,
+                },
+              ]);
+            }
+            return;
+          }
+
+          if (toolRef.current === 'text') {
+            const fallback = tapPointRef.current;
+            tapPointRef.current = null;
+            const point =
+              evt?.nativeEvent && typeof evt.nativeEvent.locationX === 'number'
+                ? toPagePoint(evt.nativeEvent.locationX, evt.nativeEvent.locationY)
+                : fallback;
+            const label = textRef.current.trim();
+            if (!point || !label) return;
+            const dims = STAMP_SIZES[sizeRef.current];
+            const w = dims.width;
+            const h = Math.max(0.055, dims.height * 0.48);
+            const x = clamp01(Math.min(point.x - w / 2, 1 - w));
+            const y = clamp01(Math.min(point.y - h / 2, 1 - h));
+            const id = `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            commitAnnotations((prev) => [
+              ...prev,
+              {
+                id,
+                type: 'text',
+                x,
+                y,
+                width: w,
+                height: h,
+                text: label,
+                color: colorRef.current,
+                bgColor: 'rgba(255,255,255,0.88)',
+              },
+            ]);
+            setSelectedId(id);
             return;
           }
 
@@ -311,7 +568,7 @@ export default function PageMarkupModal({
             const dims = STAMP_SIZES[sizeRef.current];
             const x = clamp01(Math.min(point.x - dims.width / 2, 1 - dims.width));
             const y = clamp01(Math.min(point.y - dims.height / 2, 1 - dims.height));
-            setAnnotations((prev) => [
+            commitAnnotations((prev) => [
               ...prev,
               {
                 id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -326,6 +583,36 @@ export default function PageMarkupModal({
             return;
           }
 
+          if (toolRef.current === 'stamp') {
+            const fallback = tapPointRef.current;
+            tapPointRef.current = null;
+            const point =
+              evt?.nativeEvent && typeof evt.nativeEvent.locationX === 'number'
+                ? toPagePoint(evt.nativeEvent.locationX, evt.nativeEvent.locationY)
+                : fallback;
+            if (!point) return;
+            if (!inkStampRef.current) {
+              setInkModalOpen(true);
+              return;
+            }
+            const dims = STAMP_SIZES[sizeRef.current];
+            const x = clamp01(Math.min(point.x - dims.width / 2, 1 - dims.width));
+            const y = clamp01(Math.min(point.y - dims.height / 2, 1 - dims.height));
+            commitAnnotations((prev) => [
+              ...prev,
+              {
+                id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                type: 'stamp',
+                x,
+                y,
+                width: dims.width,
+                height: dims.height,
+                imageUri: inkStampRef.current as string,
+              },
+            ]);
+            return;
+          }
+
           if (!isBoxTool(toolRef.current) || !dragStartRef.current) return;
           const activeBoxTool: BoxTool = toolRef.current;
           dragStartRef.current = null;
@@ -333,27 +620,51 @@ export default function PageMarkupModal({
           draftRef.current = null;
           setDraftRect(null);
           if (!current) return;
-          // If user simply tapped instead of dragging, create a handy default bar
           const finalWidth = current.width < 0.04 ? 0.28 : current.width;
-          const finalHeight = current.height < 0.03 ? 0.05 : current.height;
-          setAnnotations((prev) => [
-            ...prev,
-            {
-              id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              type: activeBoxTool,
-              x: clamp01(Math.min(current.x, 1 - finalWidth)),
-              y: clamp01(Math.min(current.y, 1 - finalHeight)),
-              width: finalWidth,
-              height: finalHeight,
-            },
-          ]);
+          const finalHeight =
+            current.height < 0.03 ? (activeBoxTool === 'shape' ? 0.14 : 0.05) : current.height;
+          const id = `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const x = clamp01(Math.min(current.x, 1 - finalWidth));
+          const y = clamp01(Math.min(current.y, 1 - finalHeight));
+
+          if (activeBoxTool === 'shape') {
+            commitAnnotations((prev) => [
+              ...prev,
+              {
+                id,
+                type: 'shape',
+                shape: shapeRef.current,
+                color: colorRef.current,
+                strokeWidth: 0.007,
+                x,
+                y,
+                width: finalWidth,
+                height: finalHeight,
+              },
+            ]);
+          } else {
+            commitAnnotations((prev) => [
+              ...prev,
+              {
+                id,
+                type: activeBoxTool,
+                x,
+                y,
+                width: finalWidth,
+                height: finalHeight,
+              },
+            ]);
+          }
         },
         onPanResponderTerminate: () => {
           gestureModeRef.current = 'idle';
           pinchRef.current = null;
           dragStartRef.current = null;
+          moveOriginRef.current = null;
           draftRef.current = null;
+          draftPathRef.current = null;
           setDraftRect(null);
+          setDraftPath(null);
           setZoomPercent(Math.round(zoomRef.current.scale * 100));
         },
       }),
@@ -377,6 +688,67 @@ export default function PageMarkupModal({
     }
   };
 
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((u) => u.slice(0, -1));
+    setRedoStack((r) => [annotations, ...r.slice(0, 24)]);
+    setAnnotationsState(prev);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[0];
+    setRedoStack((r) => r.slice(1));
+    setUndoStack((u) => [...u.slice(-24), annotations]);
+    setAnnotationsState(next);
+  };
+
+  const selectedAnn = annotations.find((a) => a.id === selectedId) ?? null;
+
+  const handleDeleteSelected = () => {
+    if (!selectedId) return;
+    commitAnnotations((prev) => prev.filter((a) => a.id !== selectedId));
+    setSelectedId(null);
+  };
+
+  const handleDuplicateSelected = () => {
+    if (!selectedAnn) return;
+    const copy: PageAnnotation = {
+      ...selectedAnn,
+      id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      x: clamp01(Math.min(1 - selectedAnn.width, selectedAnn.x + 0.04)),
+      y: clamp01(Math.min(1 - selectedAnn.height, selectedAnn.y + 0.04)),
+    };
+    commitAnnotations((prev) => [...prev, copy]);
+    setSelectedId(copy.id);
+  };
+
+  const handleReorderSelected = (dir: 'front' | 'back') => {
+    if (!selectedId) return;
+    commitAnnotations((prev) => {
+      const idx = prev.findIndex((a) => a.id === selectedId);
+      if (idx < 0) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      if (dir === 'front') copy.push(item);
+      else copy.unshift(item);
+      return copy;
+    });
+  };
+
+  const handleScaleSelected = (delta: number) => {
+    if (!selectedId) return;
+    commitAnnotations((prev) =>
+      prev.map((a) => {
+        if (a.id !== selectedId || a.type === 'path') return a;
+        const nw = Math.max(0.06, Math.min(1 - a.x, a.width + delta));
+        const nh = Math.max(0.03, Math.min(1 - a.y, a.height + delta * 0.6));
+        return { ...a, width: nw, height: nh };
+      }),
+    );
+  };
+
   if (!page) return null;
 
   return (
@@ -385,37 +757,41 @@ export default function PageMarkupModal({
         visible={visible}
         title="Markup Page"
         subtitle={
-          tool === 'redact'
-            ? 'Drag or tap over sensitive details to black them out.'
-            : tool === 'whiteout'
-              ? 'Drag or tap over stains, marks, or stray text to clean them white.'
-              : tool === 'highlight'
-                ? 'Drag or tap over key lines to highlight them in yellow.'
-                : savedSignatureSvg
-                  ? 'Tap anywhere on the page to stamp your signature.'
-                  : 'Draw your signature once, then tap anywhere on the page to stamp it.'
+          tool === 'select'
+            ? 'Tap any markup item to move, resize, reorder, duplicate, or delete it.'
+            : tool === 'redact'
+              ? 'Drag or tap over sensitive details to black them out.'
+              : tool === 'whiteout'
+                ? 'Drag or tap over stains, marks, or stray text to clean them white.'
+                : tool === 'heal'
+                  ? 'Drag or tap over fingers, stains, or marks to erase with color-matched paper.'
+                  : tool === 'highlight'
+                    ? 'Drag or tap over key lines to highlight them in yellow.'
+                    : tool === 'pen'
+                      ? 'Draw freehand annotations directly onto the page.'
+                      : tool === 'shape'
+                        ? 'Drag on the page to place a rectangle, ellipse, line, or arrow.'
+                        : tool === 'text'
+                          ? 'Choose a label or date, then tap anywhere on the page to place it.'
+                          : tool === 'stamp'
+                            ? savedInkStampUri
+                              ? 'Tap anywhere on the page to place your extracted real ink signature or stamp.'
+                              : 'Extract a transparent PNG from a photo of your pen signature or stamp.'
+                            : savedSignatureSvg
+                              ? 'Tap anywhere on the page to stamp your signature.'
+                              : 'Draw your signature once, then tap anywhere on the page to stamp it.'
         }
         onClose={onClose}
       >
-        <View style={styles.chipRow}>
-          <Chip
-            label="Redact"
-            icon="marker"
-            active={tool === 'redact'}
-            onPress={() => setTool('redact')}
-          />
-          <Chip
-            label="Whiteout"
-            icon="eraser"
-            active={tool === 'whiteout'}
-            onPress={() => setTool('whiteout')}
-          />
-          <Chip
-            label="Highlight"
-            icon="format-color-highlight"
-            active={tool === 'highlight'}
-            onPress={() => setTool('highlight')}
-          />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+          <Chip label="Select" icon="cursor-default-outline" active={tool === 'select'} onPress={() => setTool('select')} />
+          <Chip label="Redact" icon="marker" active={tool === 'redact'} onPress={() => setTool('redact')} />
+          <Chip label="Whiteout" icon="eraser" active={tool === 'whiteout'} onPress={() => setTool('whiteout')} />
+          <Chip label="Magic Eraser" icon="auto-fix" active={tool === 'heal'} onPress={() => setTool('heal')} />
+          <Chip label="Highlight" icon="format-color-highlight" active={tool === 'highlight'} onPress={() => setTool('highlight')} />
+          <Chip label="Pen" icon="pencil" active={tool === 'pen'} onPress={() => setTool('pen')} />
+          <Chip label="Shapes" icon="shape-outline" active={tool === 'shape'} onPress={() => setTool('shape')} />
+          <Chip label="Text" icon="format-text" active={tool === 'text'} onPress={() => setTool('text')} />
           <Chip
             label="Sign"
             icon="draw-pen"
@@ -425,9 +801,89 @@ export default function PageMarkupModal({
               if (!savedSignatureSvg) setSigPadOpen(true);
             }}
           />
-        </View>
+          <Chip
+            label="Ink Stamp"
+            icon="stamper"
+            active={tool === 'stamp'}
+            onPress={() => {
+              setTool('stamp');
+              if (!savedInkStampUri) setInkModalOpen(true);
+            }}
+          />
+        </ScrollView>
 
-        {tool === 'signature' ? (
+        {/* Selected Object Transform Inspector */}
+        {tool === 'select' && selectedAnn ? (
+          <View style={[styles.inspectorRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Chip label="− Size" onPress={() => handleScaleSelected(-0.05)} active={false} />
+            <Chip label="+ Size" onPress={() => handleScaleSelected(0.05)} active={false} />
+            <Chip label="Front" onPress={() => handleReorderSelected('front')} active={false} />
+            <Chip label="Back" onPress={() => handleReorderSelected('back')} active={false} />
+            <Chip label="Copy" icon="content-copy" onPress={handleDuplicateSelected} active={false} />
+            <Chip label="Delete" icon="trash-can-outline" onPress={handleDeleteSelected} active={false} />
+          </View>
+        ) : null}
+
+        {/* Color / Shape / Text Sub-Controls */}
+        {tool === 'pen' || tool === 'shape' || tool === 'text' ? (
+          <View style={styles.sigControls}>
+            <View style={styles.chipRow}>
+              {INK_COLORS.map((c) => (
+                <Chip
+                  key={c.hex}
+                  label={c.label}
+                  active={inkColor === c.hex}
+                  onPress={() => setInkColor(c.hex)}
+                />
+              ))}
+            </View>
+            {tool === 'shape' ? (
+              <View style={styles.chipRow}>
+                {(
+                  [
+                    { id: 'rect', label: 'Rect' },
+                    { id: 'ellipse', label: 'Circle' },
+                    { id: 'line', label: 'Line' },
+                    { id: 'arrow', label: 'Arrow' },
+                  ] as const
+                ).map((s) => (
+                  <Chip
+                    key={s.id}
+                    label={s.label}
+                    active={shapeKind === s.id}
+                    onPress={() => setShapeKind(s.id)}
+                  />
+                ))}
+              </View>
+            ) : null}
+            {tool === 'text' ? (
+              <>
+                <View style={styles.chipRow}>
+                  {QUICK_TEXT_STAMPS.map((q) => (
+                    <Chip
+                      key={q.label}
+                      label={q.label}
+                      active={textDraft === q.value()}
+                      onPress={() => setTextDraft(q.value())}
+                    />
+                  ))}
+                </View>
+                <TextInput
+                  value={textDraft}
+                  onChangeText={setTextDraft}
+                  placeholder="Label text to stamp"
+                  placeholderTextColor={colors.muted}
+                  style={[
+                    styles.textInput,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                  ]}
+                />
+              </>
+            ) : null}
+          </View>
+        ) : null}
+
+        {tool === 'signature' || tool === 'stamp' ? (
           <View style={styles.sigControls}>
             <View style={styles.chipRow}>
               <AppText size={11} bold color={colors.muted}>
@@ -442,12 +898,21 @@ export default function PageMarkupModal({
                 />
               ))}
             </View>
-            <AppButton
-              label={savedSignatureSvg ? 'Redraw' : 'Draw'}
-              icon="draw"
-              variant="secondary"
-              onPress={() => setSigPadOpen(true)}
-            />
+            {tool === 'signature' ? (
+              <AppButton
+                label={savedSignatureSvg ? 'Redraw' : 'Draw'}
+                icon="draw"
+                variant="secondary"
+                onPress={() => setSigPadOpen(true)}
+              />
+            ) : (
+              <AppButton
+                label={savedInkStampUri ? 'Change Ink Stamp' : 'Extract From Photo'}
+                icon="stamper"
+                variant="secondary"
+                onPress={() => setInkModalOpen(true)}
+              />
+            )}
           </View>
         ) : null}
 
@@ -500,10 +965,7 @@ export default function PageMarkupModal({
         <View
           onLayout={handleLayout}
           {...panResponder.panHandlers}
-          style={[
-            styles.canvas,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
+          style={[styles.canvas, { backgroundColor: colors.surface, borderColor: colors.border }]}
         >
           <Animated.View
             style={[
@@ -538,6 +1000,7 @@ export default function PageMarkupModal({
               }}
             >
               {annotations.map((ann) => {
+                const isSelected = ann.id === selectedId;
                 const boxStyle = {
                   position: 'absolute' as const,
                   left: `${ann.x * 100}%` as const,
@@ -545,23 +1008,107 @@ export default function PageMarkupModal({
                   width: `${ann.width * 100}%` as const,
                   height: `${ann.height * 100}%` as const,
                 };
+                const selOutline = isSelected ? styles.selectedOutline : undefined;
 
                 if (ann.type === 'redact') {
-                  return <View key={ann.id} style={[boxStyle, styles.redactBox]} />;
+                  return <View key={ann.id} style={[boxStyle, styles.redactBox, selOutline]} />;
                 }
                 if (ann.type === 'whiteout') {
-                  return <View key={ann.id} style={[boxStyle, styles.whiteoutBox]} />;
+                  return <View key={ann.id} style={[boxStyle, styles.whiteoutBox, selOutline]} />;
+                }
+                if (ann.type === 'heal') {
+                  return <View key={ann.id} style={[boxStyle, styles.healBox, selOutline]} />;
                 }
                 if (ann.type === 'highlight') {
-                  return <View key={ann.id} style={[boxStyle, styles.highlightBox]} />;
+                  return <View key={ann.id} style={[boxStyle, styles.highlightBox, selOutline]} />;
+                }
+                if (ann.type === 'stamp') {
+                  return (
+                    <View key={ann.id} style={[boxStyle, selOutline]}>
+                      <Image source={{ uri: ann.imageUri }} resizeMode="contain" style={styles.stampImg} />
+                    </View>
+                  );
+                }
+                if (ann.type === 'text') {
+                  return (
+                    <View
+                      key={ann.id}
+                      style={[
+                        boxStyle,
+                        styles.textAnnBox,
+                        ann.bgColor ? { backgroundColor: ann.bgColor } : undefined,
+                        selOutline,
+                      ]}
+                    >
+                      <Text numberOfLines={1} style={[styles.textAnnLabel, { color: ann.color }]}>
+                        {ann.text}
+                      </Text>
+                    </View>
+                  );
+                }
+                if (ann.type === 'shape') {
+                  return (
+                    <View key={ann.id} style={[boxStyle, selOutline]}>
+                      <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                        {ann.shape === 'ellipse' ? (
+                          <Ellipse cx="50" cy="50" rx="46" ry="46" stroke={ann.color} strokeWidth="6" fill="none" />
+                        ) : ann.shape === 'line' ? (
+                          <Line x1="4" y1="96" x2="96" y2="4" stroke={ann.color} strokeWidth="6" strokeLinecap="round" />
+                        ) : ann.shape === 'arrow' ? (
+                          <>
+                            <Line x1="6" y1="94" x2="94" y2="6" stroke={ann.color} strokeWidth="6" strokeLinecap="round" />
+                            <Path d="M 70 6 L 94 6 L 94 30" stroke={ann.color} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                          </>
+                        ) : (
+                          <Rect x="4" y="4" width="92" height="92" stroke={ann.color} strokeWidth="6" fill="none" />
+                        )}
+                      </Svg>
+                    </View>
+                  );
+                }
+                if (ann.type === 'path') {
+                  const d = ann.points
+                    .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
+                    .join(' ');
+                  return (
+                    <View key={ann.id} style={StyleSheet.absoluteFill}>
+                      <Svg width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+                        <Path
+                          d={d}
+                          stroke={ann.color}
+                          strokeWidth={Math.max(4, ann.strokeWidth * 1000)}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          fill="none"
+                        />
+                      </Svg>
+                    </View>
+                  );
                 }
 
                 return (
-                  <View key={ann.id} style={boxStyle}>
+                  <View key={ann.id} style={[boxStyle, selOutline]}>
                     <SignatureOverlay svgMarkup={ann.svgMarkup} />
                   </View>
                 );
               })}
+
+              {draftPath && draftPath.length > 0 ? (
+                <View style={StyleSheet.absoluteFill}>
+                  <Svg width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+                    <Path
+                      d={draftPath
+                        .map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${(px * 1000).toFixed(1)} ${(py * 1000).toFixed(1)}`)
+                        .join(' ')}
+                      stroke={inkColor}
+                      strokeWidth={7}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                  </Svg>
+                </View>
+              ) : null}
 
               {draftRect ? (
                 <View
@@ -569,9 +1116,11 @@ export default function PageMarkupModal({
                     styles.draftBox,
                     tool === 'whiteout'
                       ? styles.draftWhiteout
-                      : tool === 'highlight'
-                        ? styles.draftHighlight
-                        : undefined,
+                      : tool === 'heal'
+                        ? styles.draftHeal
+                        : tool === 'highlight'
+                          ? styles.draftHighlight
+                          : undefined,
                     {
                       left: `${draftRect.x * 100}%`,
                       top: `${draftRect.y * 100}%`,
@@ -590,8 +1139,19 @@ export default function PageMarkupModal({
             label="Undo"
             icon="undo"
             variant="secondary"
-            disabled={annotations.length === 0}
-            onPress={() => setAnnotations((prev) => prev.slice(0, -1))}
+            disabled={undoStack.length === 0 && annotations.length === 0}
+            onPress={() => {
+              if (undoStack.length > 0) handleUndo();
+              else setAnnotationsState((prev) => prev.slice(0, -1));
+            }}
+            style={styles.flex}
+          />
+          <AppButton
+            label="Redo"
+            icon="redo"
+            variant="secondary"
+            disabled={redoStack.length === 0}
+            onPress={handleRedo}
             style={styles.flex}
           />
           <AppButton
@@ -599,7 +1159,10 @@ export default function PageMarkupModal({
             icon="eraser"
             variant="secondary"
             disabled={annotations.length === 0}
-            onPress={() => setAnnotations([])}
+            onPress={() => {
+              commitAnnotations(() => []);
+              setSelectedId(null);
+            }}
             style={styles.flex}
           />
         </View>
@@ -622,6 +1185,16 @@ export default function PageMarkupModal({
           setSigPadOpen(false);
         }}
       />
+
+      <InkStampExtractorModal
+        visible={inkModalOpen}
+        initialStampUri={savedInkStampUri}
+        onClose={() => setInkModalOpen(false)}
+        onSaveStamp={(uri) => {
+          onSaveInkStampUri?.(uri);
+          setInkModalOpen(false);
+        }}
+      />
     </>
   );
 }
@@ -629,13 +1202,28 @@ export default function PageMarkupModal({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   chipRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.xs + 2 },
-  sigControls: { gap: spacing.sm },
+  inspectorRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    padding: 6,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  sigControls: { gap: spacing.xs + 2 },
+  textInput: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 13,
+  },
   zoomRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   zoomBtn: { padding: 4 },
   zoomReset: { paddingHorizontal: 6, paddingVertical: 4, minWidth: 44, alignItems: 'center' },
   canvas: {
     width: '100%',
-    height: 320,
+    height: 300,
     borderRadius: radius.md,
     borderWidth: 1,
     overflow: 'hidden',
@@ -646,6 +1234,11 @@ const styles = StyleSheet.create({
     borderWidth: 0,
     borderRadius: 0,
   },
+  selectedOutline: {
+    borderWidth: 2,
+    borderColor: '#7C3AED',
+    borderStyle: 'dashed',
+  },
   redactBox: {
     backgroundColor: '#000000',
     borderRadius: 2,
@@ -653,6 +1246,28 @@ const styles = StyleSheet.create({
   whiteoutBox: {
     backgroundColor: '#FFFFFF',
     borderRadius: 2,
+  },
+  healBox: {
+    backgroundColor: '#F8F7F4',
+    borderWidth: 1,
+    borderColor: 'rgba(124, 58, 237, 0.45)',
+    borderStyle: 'dashed',
+    borderRadius: 3,
+  },
+  stampImg: {
+    width: '100%',
+    height: '100%',
+  },
+  textAnnBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 4,
+    paddingHorizontal: 4,
+  },
+  textAnnLabel: {
+    fontWeight: '700',
+    fontSize: 13,
+    textAlign: 'center',
   },
   highlightBox: {
     backgroundColor: 'rgba(250, 204, 21, 0.38)',
@@ -667,6 +1282,10 @@ const styles = StyleSheet.create({
   },
   draftWhiteout: {
     backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    borderColor: '#7C3AED',
+  },
+  draftHeal: {
+    backgroundColor: 'rgba(248, 247, 244, 0.85)',
     borderColor: '#7C3AED',
   },
   draftHighlight: {

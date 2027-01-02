@@ -19,6 +19,7 @@ import {
 import {
   PDF_QUALITY_PRESETS,
   type DocLayout,
+  type ExactPrintPreset,
   type PdfExtraOptions,
   type PdfPageSize,
   type PdfQuality,
@@ -56,6 +57,7 @@ export default function ExportPdfSheet({
   const [quality, setQuality] = useState<PdfQuality>('medium');
   const [layout, setLayout] = useState<DocLayout>(doc?.layout ?? 'standard');
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4');
+  const [exactPrint, setExactPrint] = useState<ExactPrintPreset>('none');
   const [showPageNumbers, setShowPageNumbers] = useState(false);
   const [stampPreset, setStampPreset] = useState<StampPreset>('none');
   const [customStamp, setCustomStamp] = useState('');
@@ -150,6 +152,7 @@ export default function ExportPdfSheet({
           : STAMP_LABELS[stampPreset];
     return {
       pageSize,
+      exactPrint: exactPrint === 'none' ? undefined : exactPrint,
       showPageNumbers,
       watermarkText,
       password: lockPdf ? pdfPassword.trim() || undefined : undefined,
@@ -351,6 +354,44 @@ export default function ExportPdfSheet({
                 ]}
               />
             ) : null}
+          </View>
+
+          {/* Exact Size Print Sheet (True-Scale ID Card & Passport Photos) */}
+          <View style={styles.section}>
+            <AppText size={12} bold color={colors.muted}>
+              EXACT SIZE PRINT
+            </AppText>
+            <View style={styles.chipRow}>
+              <Chip
+                label="Off"
+                active={exactPrint === 'none'}
+                onPress={() => setExactPrint('none')}
+              />
+              <Chip
+                label="ID Card (CR80)"
+                icon="card-account-details-outline"
+                active={exactPrint === 'idCardCr80'}
+                onPress={() => setExactPrint('idCardCr80')}
+              />
+              <Chip
+                label="Passport 4-up"
+                icon="account-box-multiple-outline"
+                active={exactPrint === 'passport4Eu'}
+                onPress={() => setExactPrint('passport4Eu')}
+              />
+              <Chip
+                label="Passport 8-up"
+                icon="grid"
+                active={exactPrint === 'passport8Eu'}
+                onPress={() => setExactPrint('passport8Eu')}
+              />
+              <Chip
+                label="US 2×2 in (4-up)"
+                icon="account-box-outline"
+                active={exactPrint === 'passport4Us'}
+                onPress={() => setExactPrint('passport4Us')}
+              />
+            </View>
           </View>
 
           {/* Anti-Theft Stamp / Watermark */}

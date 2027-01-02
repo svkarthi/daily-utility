@@ -19,13 +19,22 @@ import { ImageLightboxModal } from '@core/components/ImageLightboxModal';
 import { ZoomablePreview, type PreviewZoom } from '@core/components/ZoomablePreview';
 import { AppButton, AppText, Card, Chip, useStickyFooterPadding } from '@core/components/ui';
 import { useAppDispatch, useAppSelector } from '@core/store/hooks';
-import { setSavedSignatureSvg } from '@core/store/settingsSlice';
+import {
+  saveEditPreset,
+  setSavedInkStampUri,
+  setSavedSignatureSvg,
+} from '@core/store/settingsSlice';
 import { radius, spacing, useTheme } from '@core/theme';
 import AdjustPageModal from '../components/AdjustPageModal';
+import AutoRedactModal from '../components/AutoRedactModal';
+import BeforeAfterCompare from '../components/BeforeAfterCompare';
 import CropStraightenModal from '../components/CropStraightenModal';
 import ExportPdfSheet from '../components/ExportPdfSheet';
 import PageMarkupModal from '../components/PageMarkupModal';
 import PagePreviewImage from '../components/PagePreviewImage';
+import RestoreAndExpandModal from '../components/RestoreAndExpandModal';
+import SplitSpreadModal from '../components/SplitSpreadModal';
+import ToneLabModal from '../components/ToneLabModal';
 import type { ScannerStackParamList } from '../navigation/types';
 import { extractTextFromPages } from '../services/ocrService';
 import { pageNeedsLegacyMarkupReview } from '../services/pageRenderService';
@@ -53,7 +62,10 @@ import {
   type ScanFilter,
   type ScannedDocument,
   type ScannedPage,
+  type ToneRecipe,
 } from '../types';
+import { applyToneRecipe } from '../services/imageTransformService';
+import { renderPageForExport } from '../services/pageRenderService';
 import { getSafeDocumentOcrText, movePage, nextRotation } from '../utils/docUtils';
 import { hasSensitiveMarkup, rotateAnnotations90Cw } from '../utils/imageGeometry';
 
@@ -81,6 +93,8 @@ export default function ScanEditorScreen() {
     editingId ? s.documents.items.find((d) => d.id === editingId) : undefined,
   );
   const savedSignatureSvg = useAppSelector((s) => s.settings.savedSignatureSvg);
+  const savedInkStampUri = useAppSelector((s) => s.settings.savedInkStampUri ?? null);
+  const savedEditPresets = useAppSelector((s) => s.settings.savedEditPresets ?? []);
   const copiedPage = useAppSelector((s) => s.documents.copiedPage);
   const titleInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -98,11 +112,28 @@ export default function ScanEditorScreen() {
     () => Boolean(existing?.ocrText?.trim() && !getSafeDocumentOcrText(existing)),
   );
   const [pages, updatePages] = useState<ScannedPage[]>(existing?.pages ?? []);
+  const [historyPast, setHistoryPast] = useState<ScannedPage[][]>([]);
+  const [historyFuture, setHistoryFuture] = useState<ScannedPage[][]>([]);
+  const originalPagesRef = useRef<Map<string, ScannedPage>>(
+    new Map((existing?.pages ?? []).map((p) => [p.id, p])),
+  );
   // Invalidate pending extraction synchronously, including edits batched by React.
   const ocrRevision = useRef(0);
   const setPages = useCallback((next: React.SetStateAction<ScannedPage[]>) => {
     ocrRevision.current += 1;
-    updatePages(next);
+    updatePages((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      if (resolved !== prev) {
+        for (const p of resolved) {
+          if (!originalPagesRef.current.has(p.id)) {
+            originalPagesRef.current.set(p.id, p);
+          }
+        }
+        setHistoryPast((past) => [...past.slice(-24), prev]);
+        setHistoryFuture([]);
+      }
+      return resolved;
+    });
   }, []);
   const [selectedIdx, setSelectedIdx] = useState(0);
 
@@ -110,7 +141,17 @@ export default function ScanEditorScreen() {
   const [markupOpen, setMarkupOpen] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const [toneLabOpen, setToneLabOpen] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [autoRedactOpen, setAutoRedactOpen] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [compareMode, setCompareMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [copiedEdits, setCopiedEdits] = useState<{
+    filter: ScanFilter;
+    toneRecipe?: ToneRecipe;
+  } | null>(null);
+  const lastToneByPageRef = useRef<Map<string, ToneRecipe>>(new Map());
   const [ocrRunning, setOcrRunning] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
   const [exportSheetDoc, setExportSheetDoc] = useState<ScannedDocument | null>(null);
@@ -231,12 +272,159 @@ export default function ScanEditorScreen() {
     );
   };
 
-  const handleApplyAdjustedUri = (newUri: string) => {
-    // Brightness & contrast preserve exact page geometry, so keep rotation & markup intact
+  const handleApplyAdjustedUri = (newUri: string, meta?: { burnedMarkup?: boolean }) => {
+    // Brightness & contrast preserve exact page geometry; if De-Shadow burned sensitive
+    // markup into pixels, clear rotation & annotations so they are not double-applied.
     setPages((prev) =>
-      prev.map((p, idx) => (idx === selectedIdx ? { ...p, uri: newUri } : p)),
+      prev.map((p, idx) =>
+        idx === selectedIdx
+          ? meta?.burnedMarkup
+            ? {
+                ...p,
+                uri: newUri,
+                rotation: 0,
+                annotations: undefined,
+                annotationSpace: undefined,
+              }
+            : { ...p, uri: newUri }
+          : p,
+      ),
     );
     showToast('Adjustments applied', 'success');
+  };
+
+  const handleApplyToneLabUri = (
+    newUri: string,
+    recipe: ToneRecipe,
+    meta?: { burnedMarkup?: boolean },
+  ) => {
+    if (activePage) {
+      lastToneByPageRef.current.set(activePage.id, recipe);
+    }
+    handleApplyAdjustedUri(newUri, meta);
+  };
+
+  const handleCopyEdits = () => {
+    if (!activePage) return;
+    setCopiedEdits({
+      filter: activePage.filter,
+      toneRecipe: lastToneByPageRef.current.get(activePage.id),
+    });
+    showToast('Copied page edits — tap Paste Edits on any page', 'success');
+  };
+
+  const handlePasteEdits = async () => {
+    if (!activePage || !copiedEdits || busy) return;
+    setBusy(true);
+    try {
+      let nextUri = activePage.uri;
+      let burnedMarkup = false;
+      if (copiedEdits.toneRecipe) {
+        let sourceUri = activePage.uri;
+        if (hasSensitiveMarkup(activePage.annotations)) {
+          const sanitized = await renderPageForExport(
+            { ...activePage, filter: 'original' },
+            { format: 'jpeg', quality: 'high' },
+          );
+          sourceUri = sanitized.uri;
+          burnedMarkup = true;
+        }
+        const res = await applyToneRecipe(sourceUri, copiedEdits.toneRecipe);
+        if (res.status === 'applied') {
+          nextUri = res.uri;
+          lastToneByPageRef.current.set(activePage.id, copiedEdits.toneRecipe);
+        }
+      }
+      setPages((prev) =>
+        prev.map((p, idx) =>
+          idx === selectedIdx
+            ? burnedMarkup
+              ? {
+                  ...p,
+                  uri: nextUri,
+                  filter: copiedEdits.filter,
+                  rotation: 0,
+                  annotations: undefined,
+                  annotationSpace: undefined,
+                }
+              : { ...p, uri: nextUri, filter: copiedEdits.filter }
+            : p,
+        ),
+      );
+      showToast('Pasted edits onto page', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not paste edits', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApplyAutoRedactions = (newRedactions: PageAnnotation[]) => {
+    if (!activePage || newRedactions.length === 0) return;
+    setPages((prev) =>
+      prev.map((p, idx) =>
+        idx === selectedIdx
+          ? {
+              ...p,
+              annotations: [...(p.annotations ?? []), ...newRedactions],
+              annotationSpace: 'image',
+            }
+          : p,
+      ),
+    );
+    if (ocrText.trim()) setOcrStale(true);
+    showToast(
+      `Redacted ${newRedactions.length} sensitive item${newRedactions.length === 1 ? '' : 's'}`,
+      'success',
+    );
+  };
+
+  const handleApplySplit = (firstUri: string, secondUri: string) => {
+    if (!activePage) return;
+    const now = new Date().toISOString();
+    const firstPage: ScannedPage = {
+      id: `page_${Date.now()}_a_${Math.random().toString(36).slice(2, 6)}`,
+      uri: firstUri,
+      rotation: 0,
+      filter: activePage.filter,
+      addedAt: now,
+    };
+    const secondPage: ScannedPage = {
+      id: `page_${Date.now()}_b_${Math.random().toString(36).slice(2, 6)}`,
+      uri: secondUri,
+      rotation: 0,
+      filter: activePage.filter,
+      addedAt: now,
+    };
+    setPages((prev) => {
+      const next = [...prev];
+      next.splice(selectedIdx, 1, firstPage, secondPage);
+      return next;
+    });
+    if (ocrText.trim()) setOcrStale(true);
+    showToast('Split spread into 2 clean pages', 'success');
+  };
+
+  const handleUndo = () => {
+    if (historyPast.length === 0) return;
+    const previous = historyPast[historyPast.length - 1];
+    ocrRevision.current += 1;
+    setHistoryPast((past) => past.slice(0, -1));
+    setHistoryFuture((future) => [pages, ...future.slice(0, 24)]);
+    updatePages(previous);
+    setSelectedIdx((idx) => Math.max(0, Math.min(idx, Math.max(0, previous.length - 1))));
+    showToast('Undid last change', 'info');
+  };
+
+  const handleRedo = () => {
+    if (historyFuture.length === 0) return;
+    const next = historyFuture[0];
+    ocrRevision.current += 1;
+    setHistoryFuture((future) => future.slice(1));
+    setHistoryPast((past) => [...past.slice(-24), pages]);
+    updatePages(next);
+    setSelectedIdx((idx) => Math.max(0, Math.min(idx, Math.max(0, next.length - 1))));
+    showToast('Redid change', 'info');
   };
 
   const handleDuplicatePage = () => {
@@ -311,42 +499,6 @@ export default function ScanEditorScreen() {
     setSelectedIdx(Math.max(0, Math.min(selectedIdx, nextPages.length - 1)));
     if (ocrText.trim()) setOcrStale(true);
     showToast('Page removed', 'info');
-  };
-
-  const handleRunOcr = async () => {
-    if (pages.length === 0) return;
-    const revision = ++ocrRevision.current;
-    setOcrRunning(true);
-    setOcrStatus('Starting OCR...');
-    try {
-      const text = await extractTextFromPages(pages, (_pct, status) => {
-        if (ocrRevision.current === revision) setOcrStatus(status);
-      });
-      if (ocrRevision.current !== revision) {
-        showToast('Scan changed. Run OCR again to extract the current text.', 'info');
-        return;
-      }
-      if (!text) {
-        const hadOldText = Boolean(ocrText.trim());
-        setOcrText('');
-        setOcrStale(false);
-        showToast(
-          hadOldText
-            ? 'No readable text detected — cleared previous extracted text'
-            : 'No readable text detected on these pages',
-          'info',
-        );
-      } else {
-        setOcrText(text);
-        setOcrStale(false);
-        showToast('Extracted text offline (OCR)', 'success');
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'OCR failed', 'error');
-    } finally {
-      setOcrRunning(false);
-      setOcrStatus('');
-    }
   };
 
   const persistCurrentDocument = (): ScannedDocument => {
@@ -440,6 +592,15 @@ export default function ScanEditorScreen() {
   };
 
   const activeMarkupCount = activePage?.annotations?.length ?? 0;
+  const originalActivePage = activePage ? originalPagesRef.current.get(activePage.id) : undefined;
+  const canCompare = Boolean(
+    activePage &&
+      originalActivePage &&
+      (originalActivePage.uri !== activePage.uri ||
+        originalActivePage.filter !== activePage.filter ||
+        originalActivePage.rotation !== activePage.rotation ||
+        (originalActivePage.annotations?.length ?? 0) !== (activePage.annotations?.length ?? 0)),
+  );
 
   return (
     <KeyboardAvoidingView
@@ -482,15 +643,41 @@ export default function ScanEditorScreen() {
           {activePage ? (
             <>
               <View style={styles.stageCanvasWrap}>
-                <ZoomablePreview label="Zoom scanned page" onOpen={setPreviewZoom}>
-                  <PagePreviewImage
-                    uri={activePage.uri}
-                    filter={activePage.filter}
-                    rotation={activePage.rotation}
-                    annotations={activePage.annotations}
+                {compareMode && originalActivePage ? (
+                  <BeforeAfterCompare
                     height={320}
+                    beforeLabel="Before"
+                    afterLabel="After"
+                    before={
+                      <PagePreviewImage
+                        uri={originalActivePage.uri}
+                        filter={originalActivePage.filter}
+                        rotation={originalActivePage.rotation}
+                        annotations={originalActivePage.annotations}
+                        height={320}
+                      />
+                    }
+                    after={
+                      <PagePreviewImage
+                        uri={activePage.uri}
+                        filter={activePage.filter}
+                        rotation={activePage.rotation}
+                        annotations={activePage.annotations}
+                        height={320}
+                      />
+                    }
                   />
-                </ZoomablePreview>
+                ) : (
+                  <ZoomablePreview label="Zoom scanned page" onOpen={setPreviewZoom}>
+                    <PagePreviewImage
+                      uri={activePage.uri}
+                      filter={activePage.filter}
+                      rotation={activePage.rotation}
+                      annotations={activePage.annotations}
+                      height={320}
+                    />
+                  </ZoomablePreview>
+                )}
 
                 {/* Floating Page Counter Pill (Top-Left) */}
                 <View pointerEvents="none" style={styles.stagePageBadge}>
@@ -612,32 +799,6 @@ export default function ScanEditorScreen() {
 
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Extract and edit text with OCR"
-                  disabled={ocrRunning}
-                  onPress={() => void handleRunOcr()}
-                  style={({ pressed }) => [
-                    styles.toolBtn,
-                    Boolean(ocrText) && styles.toolBtnActive,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <MaterialCommunityIcons
-                    name="square-edit-outline"
-                    size={22}
-                    color={ocrText ? '#FFFFFF' : '#E2E8F0'}
-                  />
-                  <AppText
-                    size={11}
-                    semibold
-                    color={ocrText ? '#FFFFFF' : '#CBD5E1'}
-                    numberOfLines={1}
-                  >
-                    {ocrRunning ? ocrStatus || 'Reading…' : 'Edit text'}
-                  </AppText>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
                   accessibilityLabel="Filters"
                   onPress={() => setFiltersOpen((v) => !v)}
                   style={({ pressed }) => [
@@ -670,6 +831,153 @@ export default function ScanEditorScreen() {
                   <MaterialCommunityIcons name="brightness-6" size={22} color="#E2E8F0" />
                   <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
                     Adjust
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Tone Lab"
+                  onPress={() => setToneLabOpen(true)}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="tune-vertical" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Tone Lab
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Restore or expand page"
+                  onPress={() => setRestoreOpen(true)}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="broom" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Restore
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Auto redact sensitive PII"
+                  onPress={() => setAutoRedactOpen(true)}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="shield-search" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Auto-Redact
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Copy page edits"
+                  onPress={handleCopyEdits}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="content-copy" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Copy Edits
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Paste page edits"
+                  disabled={!copiedEdits || busy}
+                  onPress={() => void handlePasteEdits()}
+                  style={({ pressed }) => [
+                    styles.toolBtn,
+                    copiedEdits ? styles.toolBtnActive : styles.dockDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="clipboard-check-outline"
+                    size={22}
+                    color={copiedEdits ? '#FFFFFF' : '#E2E8F0'}
+                  />
+                  <AppText
+                    size={11}
+                    semibold
+                    color={copiedEdits ? '#FFFFFF' : '#CBD5E1'}
+                    numberOfLines={1}
+                  >
+                    Paste Edits
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Split book spread"
+                  onPress={() => setSplitOpen(true)}
+                  style={({ pressed }) => [styles.toolBtn, pressed && styles.pressed]}
+                >
+                  <MaterialCommunityIcons name="book-open-page-variant-outline" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Split
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Compare before and after"
+                  disabled={!canCompare && !compareMode}
+                  onPress={() => setCompareMode((v) => !v)}
+                  style={({ pressed }) => [
+                    styles.toolBtn,
+                    compareMode && styles.toolBtnActive,
+                    !canCompare && !compareMode && styles.dockDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name="compare"
+                    size={22}
+                    color={compareMode ? '#FFFFFF' : '#E2E8F0'}
+                  />
+                  <AppText
+                    size={11}
+                    semibold
+                    color={compareMode ? '#FFFFFF' : '#CBD5E1'}
+                    numberOfLines={1}
+                  >
+                    Compare
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Undo edit"
+                  disabled={historyPast.length === 0}
+                  onPress={handleUndo}
+                  style={({ pressed }) => [
+                    styles.toolBtn,
+                    historyPast.length === 0 && styles.dockDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons name="undo" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Undo
+                  </AppText>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Redo edit"
+                  disabled={historyFuture.length === 0}
+                  onPress={handleRedo}
+                  style={({ pressed }) => [
+                    styles.toolBtn,
+                    historyFuture.length === 0 && styles.dockDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <MaterialCommunityIcons name="redo" size={22} color="#E2E8F0" />
+                  <AppText size={11} semibold color="#CBD5E1" numberOfLines={1}>
+                    Redo
                   </AppText>
                 </Pressable>
 
@@ -1044,9 +1352,14 @@ export default function ScanEditorScreen() {
         visible={markupOpen}
         page={activePage}
         savedSignatureSvg={savedSignatureSvg}
+        savedInkStampUri={savedInkStampUri}
         onSaveSignatureTemplate={(svg) => {
           dispatch(setSavedSignatureSvg(svg));
           showToast('Signature saved for reuse', 'success');
+        }}
+        onSaveInkStampUri={(uri) => {
+          dispatch(setSavedInkStampUri(uri));
+          showToast('Real ink stamp saved for reuse', 'success');
         }}
         onApplyAnnotations={handleApplyAnnotations}
         onClose={() => setMarkupOpen(false)}
@@ -1064,6 +1377,36 @@ export default function ScanEditorScreen() {
         page={activePage}
         onApplyUri={handleApplyAdjustedUri}
         onClose={() => setAdjustOpen(false)}
+      />
+
+      <ToneLabModal
+        visible={toneLabOpen}
+        page={activePage}
+        savedPresets={savedEditPresets}
+        onSavePreset={(preset) => dispatch(saveEditPreset(preset))}
+        onApplyUri={handleApplyToneLabUri}
+        onClose={() => setToneLabOpen(false)}
+      />
+
+      <RestoreAndExpandModal
+        visible={restoreOpen}
+        page={activePage}
+        onApplyUri={handleApplyAdjustedUri}
+        onClose={() => setRestoreOpen(false)}
+      />
+
+      <AutoRedactModal
+        visible={autoRedactOpen}
+        page={activePage}
+        onApplyRedactions={handleApplyAutoRedactions}
+        onClose={() => setAutoRedactOpen(false)}
+      />
+
+      <SplitSpreadModal
+        visible={splitOpen}
+        page={activePage}
+        onApplySplit={handleApplySplit}
+        onClose={() => setSplitOpen(false)}
       />
 
       <ExportPdfSheet
